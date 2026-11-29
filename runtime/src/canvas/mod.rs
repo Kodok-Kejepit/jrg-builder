@@ -199,6 +199,7 @@ unsafe fn isi_dict(a: &KotakAny, kait: KaitBuram, kata_kanvas: i32) -> Vec<(Stri
 fn ke_kotak(n: NilaiK) -> KotakAny {
     let k = |tag: i32, a: u64, b: u64| KotakAny { tag, sela: 0, a, b };
     match n {
+        NilaiK::Nil => k(0, 0, 0),
         NilaiK::Unit => k(8, 0, 0),
         NilaiK::Bool(b) => k(1, b as u64, 0),
         NilaiK::Int(i) => k(2, i as i64 as u64, 0),

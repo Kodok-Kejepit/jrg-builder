@@ -1887,6 +1887,9 @@ fn salinan_json_inti_di_runtime_identik() {
         ("src/canvas/pena.rs", "runtime/src/canvas/pena.rs", include_str!("../src/canvas/pena.rs"), include_str!("../runtime/src/canvas/pena.rs")),
         ("src/canvas/png.rs", "runtime/src/canvas/png.rs", include_str!("../src/canvas/png.rs"), include_str!("../runtime/src/canvas/png.rs")),
         ("src/canvas/png_baca.rs", "runtime/src/canvas/png_baca.rs", include_str!("../src/canvas/png_baca.rs"), include_str!("../runtime/src/canvas/png_baca.rs")),
+        ("src/nilai_k.rs", "runtime/src/nilai_k.rs", include_str!("../src/nilai_k.rs"), include_str!("../runtime/src/nilai_k.rs")),
+        ("src/kalimat_inti.rs", "runtime/src/kalimat_inti.rs", include_str!("../src/kalimat_inti.rs"), include_str!("../runtime/src/kalimat_inti.rs")),
+        ("src/numerik_inti.rs", "runtime/src/numerik_inti.rs", include_str!("../src/numerik_inti.rs"), include_str!("../runtime/src/numerik_inti.rs")),
     ] {
         assert!(isi_asli == isi_salinan, "{} berbeda dari {} — salin ulang: cp {} {}", salinan, asli, asli, salinan);
     }

@@ -16,6 +16,8 @@ extern "C" {
     fn sqrt(x: f64) -> f64;
     fn sin(x: f64) -> f64;
     fn cos(x: f64) -> f64;
+    fn acos(x: f64) -> f64;
+    fn exp(x: f64) -> f64;
 }
 
 pub trait Matek: Copy {
@@ -28,6 +30,17 @@ pub trait Matek: Copy {
     fn sin(self) -> Self;
     fn cos(self) -> Self;
     fn powi(self, n: i32) -> Self;
+}
+
+/// Cuma dipakai inti numerik (`f64`).
+pub trait Matek64 {
+    fn acos(self) -> f64;
+    fn exp(self) -> f64;
+}
+
+impl Matek64 for f64 {
+    fn acos(self) -> f64 { unsafe { acos(self) } }
+    fn exp(self) -> f64 { unsafe { exp(self) } }
 }
 
 impl Matek for f32 {

@@ -779,9 +779,7 @@ pub fn pesan_len_tak_bisa(tipe: &str) -> String {
 
 /// Bentuk path atas method ber-`self` (`P::tambah(p, 4)`) dipanggil dengan
 /// penerima bertipe lain.
-pub fn pesan_arg_harus_array(fname: &str, ke: usize, dapat: &str) -> String {
-    format!("{}: argumen ke-{} harus array, dapat `{}`", fname, ke, dapat)
-}
+pub use crate::kalimat_inti::pesan_arg_harus_array;
 
 /// Satu kalimat untuk "argumen ini harus teks", dipakai argumen PERTAMA
 /// seluruh `str::` dan argumen POLA-nya, di dua mesin. `peran` menyebut
@@ -1491,9 +1489,7 @@ pub fn pesan_pembanding_bukan_angka(tipe: &str) -> String {
 
 /// Pesan untuk urutan yang memuat NaN: ia tidak punya urutan terhadap apa pun,
 /// jadi "median"/"persentil" dari data begitu tidak berarti apa-apa.
-pub fn pesan_nan_tak_terurut(nama: &str) -> String {
-    format!("{}: array mengandung NaN, urutannya tidak terdefinisi", nama)
-}
+pub use crate::kalimat_inti::pesan_nan_tak_terurut;
 
 pub fn pesan_koleksi_kosong(nama: &str, apa: &str) -> String {
     format!("{}: array kosong tidak punya {}", nama, apa)

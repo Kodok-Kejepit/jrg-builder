@@ -88,6 +88,19 @@ fn main() {
 }
 "#),
     ("exit dengan kode", "fn main() {\n  wok(\"keluar 3\")\n  exit(3)\n}\n"),
+    // Jembatan mini runtime (`numerik_inti` bersama): `dok::` numerik tanpa pustaka jembatan.
+    ("dok:: numerik lewat jembatan mini", r#"fn coba(f) { match tangkap(f) { Result::Ok(v) => wok("ok", v), Result::Err(g) => wok("err", g.pesan) } }
+fn main() {
+  let m = [[2, 1], [1, 3]]
+  wok(dok::vec_dot([1.5, 2], [2, 4]), dok::vec_norm([3, 4]), dok::vec_cross([1, 0, 0], [0, 1, 0]))
+  wok(dok::mat_mul(m, dok::mat_identity(2)), dok::mat_det(m), dok::mat_inverse(m), dok::mat_transpose([[1, 2, 3]]))
+  wok(dok::stat_percentile([5, 1, 3, 2], 50), dok::stat_zscore([1, 2, 3]), dok::stat_normal_cdf(1.0))
+  wok(dok::num_prime_factors(600851475143), dok::num_is_prime(1000003), dok::num_mod_pow(3, 200, 1000007))
+  wok(dok::num_to_base(255, 16), dok::num_from_base("-ff", 16), dok::num_next_prime(100))
+  coba(|| dok::vec_add([1, 2], [1]))
+  coba(|| dok::mat_inverse([[1, 2], [2, 4]]))
+}
+"#),
     ("stack habis di main, defer tetap jalan", r#"fn turun(n: int) -> int { return turun(n + 1) + 1 }
 fn main() {
   defer wok("defer jalan")

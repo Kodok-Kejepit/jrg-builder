@@ -192,6 +192,7 @@ fn ke_nilai(v: &Value, render: bool, kanvas: &mut Vec<CanvasHandle>) -> NilaiK {
 
 fn dari_nilai(n: NilaiK) -> Value {
     match n {
+        NilaiK::Nil => Value::Nil,
         NilaiK::Unit => Value::Unit,
         NilaiK::Bool(b) => Value::Bool(b),
         NilaiK::Int(i) => Value::Int(i),

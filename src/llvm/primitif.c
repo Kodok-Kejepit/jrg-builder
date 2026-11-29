@@ -939,8 +939,14 @@ void jrg_jembatan_lepas(const JrgAny *v) {
     if (jrg_jembatan_lepas_titipan != 0) jrg_jembatan_lepas_titipan(v);
 }
 
+// Jembatan mini milik runtime (`runtime/src/mini.rs`): builtin murni berinti bersama; -100 = bukan miliknya.
+int32_t jrg_jembatan_mini(const char *, int64_t, const JrgAny *, int64_t, JrgAny *);
+
 // Hasil: 0 nilai biasa, 1 `Some`/`Ok`, 2 `None`, 3 `Err`; kegagalan builtinnya menghentikan program.
 int32_t jrg_jembatan(const char *nama, int64_t nl, const JrgAny *args, int64_t n, JrgAny *out) {
+    int32_t m = jrg_jembatan_mini(nama, nl, args, n, out);
+    if (m == -1) jrg_panic((const unsigned char *)out->isi.s.ptr, out->isi.s.len);
+    if (m != -100) return m;
     static const JrgKait kait = { jrg_alloc, jrg_dict_tempat, jrg_any_ubah, jrg_buram_jembatan_isi, jrg_ko_serah, jrg_ko_lain, jrg_ko_spawn, jrg_ko_aktor, jrg_ko_siap_lain };
     // Pustakanya tidak ditautkan: cuma kernel `--bebas` yang sampai di sini, lewat jembatan CADANGAN (mis.
     // `json::stringify` atas wadah berisi `any` yang ternyata memuat struct) — biner biasa selalu menautkannya.

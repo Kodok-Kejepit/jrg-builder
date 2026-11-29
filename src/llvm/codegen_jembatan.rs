@@ -91,7 +91,10 @@ impl Codegen {
 
     pub(crate) fn panggil_jembatan(&mut self, nama: &str, awalan: Option<(&str, &str)>, bentuk: Option<String>,
                         args: &[Expr], span: Span) -> Result<Val, String> {
-        if self.jembatan_cadangan { super::JEMBATAN_CADANGAN.store(true, std::sync::atomic::Ordering::Relaxed); }
+        // Yang dilayani jembatan mini runtime (`runtime/src/mini.rs`) cuma butuh pustaka jembatan sebagai cadangan, jadi
+        // kernel `--bebas` menerimanya; hasil berbentuk struct (`stat_linreg`) selalu diserahkan ke jembatan.
+        let mini = crate::numerik_inti::NAMA.contains(&nama) && nama != "dok::stat_linreg";
+        if self.jembatan_cadangan || mini { super::JEMBATAN_CADANGAN.store(true, std::sync::atomic::Ordering::Relaxed); }
         else { super::PAKAI_JEMBATAN.store(true, std::sync::atomic::Ordering::Relaxed); }
         if std::env::var_os("JRGC_LOG_JEMBATAN").is_some() { eprintln!("[jembatan] {}", nama); }
         let geser = usize::from(awalan.is_some());
