@@ -240,6 +240,19 @@ impl Codegen {
             }
             Hasil::Warna => {
                 let a = muatan(self, 0);
+                let ty = self.tipe_warna();
+                if ty == JrgType::Struct(LABEL_WARNA.into()) {
+                    // Pengganti tanpa deklarasi: literal struct menuntut `struct Warna`, jadi dirakit langsung.
+                    let mut acc = "zeroinitializer".to_string();
+                    for i in 0..4 {
+                        let (g, d, s) = (self.fresh("kvw."), self.fresh("kvw."), self.fresh("kvw."));
+                        self.emit(format!("{} = lshr i64 {}, {}", g, a, i * 8));
+                        self.emit(format!("{} = and i64 {}, 255", d, g));
+                        self.emit(format!("{} = insertvalue {} {}, i64 {}, {}", s, ty.llvm_ty(), acc, d, i));
+                        acc = s;
+                    }
+                    return Ok(Val { text: acc, ty });
+                }
                 let mut kolom = Vec::new();
                 for (i, nama) in ["r", "g", "b", "a"].iter().enumerate() {
                     let (g, d) = (self.fresh("kvw."), self.fresh("kvw."));
@@ -249,7 +262,6 @@ impl Codegen {
                     let e = self.lokal_sementara(tempat, JrgType::I64, span);
                     kolom.push(FieldInit { name: nama.to_string(), value: e, span: nol() });
                 }
-                let ty = self.tipe_warna();
                 let JrgType::Struct(nama) = &ty else { unreachable!() };
                 let lit = Expr::Struct {
                     ty: TypeExpr::Named(NamedType { package: None, modul: None, name: nama.clone(), args: vec![], span: nol() }),
