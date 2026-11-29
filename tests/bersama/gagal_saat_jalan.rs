@@ -440,6 +440,48 @@ const GAGAL_SAAT_JALAN: &[(&str, &str, &str, &str)] = &[
         "sebelum",
         "arr::windows: ukuran harus lebih dari 0",
     ),
+    // AGI-20261124-01: jumlah negatif dulu disebut "index tidak boleh negatif" di interpreter.
+    (
+        "method chunks(-1)",
+        "package main\npub fn main() { wok(\"sebelum\")\n wok([1, 2, 3].chunks(0 - 1)) }",
+        "sebelum",
+        "arr::chunks: ukuran tidak boleh negatif, dapat -1",
+    ),
+    // AGI-20261124-01: jumlah negatif dulu disebut "index tidak boleh negatif" di interpreter.
+    (
+        "method windows(-1)",
+        "package main\npub fn main() { wok(\"sebelum\")\n wok([1, 2, 3].windows(0 - 1)) }",
+        "sebelum",
+        "arr::windows: ukuran tidak boleh negatif, dapat -1",
+    ),
+    // AGI-20261124-01: jumlah negatif dulu disebut "index tidak boleh negatif" di interpreter.
+    (
+        "method take(-1)",
+        "package main\npub fn main() { wok(\"sebelum\")\n wok([1, 2, 3].take(0 - 1)) }",
+        "sebelum",
+        "arr::take: jumlah tidak boleh negatif, dapat -1",
+    ),
+    // AGI-20261124-01: jumlah negatif dulu disebut "index tidak boleh negatif" di interpreter.
+    (
+        "method skip(-1)",
+        "package main\npub fn main() { wok(\"sebelum\")\n wok([1, 2, 3].skip(0 - 1)) }",
+        "sebelum",
+        "arr::skip: jumlah tidak boleh negatif, dapat -1",
+    ),
+    // AGI-20261124-01: jumlah negatif dulu disebut "index tidak boleh negatif" di interpreter.
+    (
+        "method drop(-1)",
+        "package main\npub fn main() { wok(\"sebelum\")\n wok([1, 2, 3].drop(0 - 1)) }",
+        "sebelum",
+        "arr::drop: jumlah tidak boleh negatif, dapat -1",
+    ),
+    // AGI-20261124-01: jumlah negatif dulu disebut "index tidak boleh negatif" di interpreter.
+    (
+        "fungsi drop(-1)",
+        "package main\npub fn main() { wok(\"sebelum\")\n wok(arr::drop([1, 2, 3], 0 - 1)) }",
+        "sebelum",
+        "arr::drop: jumlah tidak boleh negatif, dapat -1",
+    ),
     // Fase KECIL: `rand::` dan `str::substr` di lapis ketiga.
     (
         "rand::int: batas terbalik",

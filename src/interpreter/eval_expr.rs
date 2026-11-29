@@ -687,6 +687,15 @@ pub fn nilai_ke_usize(v: &Value) -> Result<usize, Signal> {
     }
 }
 
+/// Sebuah JUMLAH atau UKURAN (`take`, `skip`, `chunks`, ..): negatifnya disebut sebagai jumlah, bukan index —
+/// "index tidak boleh negatif" dulu mengirim pembaca mencari indexing yang tidak ada (AGI-20261124-01).
+pub fn jumlah_untuk(nama: &str, apa: &str, v: &Value) -> Result<usize, Signal> {
+    match v {
+        Value::Int(n) if *n < 0 => runtime_err!("{}", crate::interpreter::pesan_ukuran_tak_masuk_akal(nama, apa, *n)),
+        _ => cacah_untuk(nama, v),
+    }
+}
+
 /// Seperti [`nilai_ke_usize`], tapi kalimat tipe-salahnya menyebut FUNGSINYA —
 /// kalimat yang sama dengan `bil()` di VM. Negatif tetap kalimat indeks acuan.
 pub fn cacah_untuk(nama: &str, v: &Value) -> Result<usize, Signal> {
@@ -787,7 +796,7 @@ impl Interpreter {
                         "arr", method, args.len()));
                 }
                 let nama = if method == "drop" { "arr::drop" } else { "arr::skip" };
-                let n = args.first().map(|v| cacah_untuk(nama, v)).transpose()?.unwrap_or(0);
+                let n = args.first().map(|v| jumlah_untuk(nama, "jumlah", v)).transpose()?.unwrap_or(0);
                 Ok(Value::Array(a.iter().skip(n).cloned().collect()))
             }
             "rotate_left" | "rotate_right" => {
