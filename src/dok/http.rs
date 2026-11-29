@@ -77,20 +77,10 @@ pub fn pesan_handler_route(nama: &str, ke: usize, dapat: &str) -> String {
 
 // ─── URL encode/decode ──────────────────────────────────────────────────
 
-fn url_encode_str(s: &str) -> String {
-    let mut out = String::new();
-    for b in s.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
-            b' ' => out.push('+'),
-            _ => { out.push('%'); out.push_str(&format!("{:02X}", b)); }
-        }
-    }
-    out
-}
+use crate::teks_inti::url_encode as url_encode_str;
 
 /// `%XX` dan `+` sebagai teks; `None` kalau byte hasilnya bukan UTF-8 sah.
-pub(crate) fn url_decode_teks(s: &str) -> Option<String> { String::from_utf8(url_decode_byte(s)).ok() }
+pub(crate) use crate::teks_inti::url_decode_teks;
 
 /// Teks atau `nil` untuk sebuah badan, dan array byte-nya kalau ia bukan teks: tepat satu
 /// dari dua nilai ini terisi, supaya byte biner tidak pernah sampai sebagai teks rusak.
@@ -115,25 +105,6 @@ pub(crate) fn pisah_jawaban(resp: &[u8]) -> Result<(String, Vec<u8>), String> {
         k.trim().eq_ignore_ascii_case("transfer-encoding") && v.to_ascii_lowercase().contains("chunked")));
     if berpotongan { return Ok((kepala, super::klien::urai_berpotongan(badan)?)); }
     Ok((kepala, badan.to_vec()))
-}
-
-fn url_decode_byte(s: &str) -> Vec<u8> {
-    let bytes = s.as_bytes();
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'%' if i + 2 < bytes.len() => {
-                if let Ok(hex) = std::str::from_utf8(&bytes[i + 1..i + 3]) {
-                    if let Ok(b) = u8::from_str_radix(hex, 16) { out.push(b); i += 3; continue; }
-                }
-                out.push(bytes[i]); i += 1;
-            }
-            b'+' => { out.push(b' '); i += 1; }
-            b => { out.push(b); i += 1; }
-        }
-    }
-    out
 }
 
 pub fn url_encode(args: &[Value]) -> Result<Value, String> {

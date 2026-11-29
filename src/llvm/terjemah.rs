@@ -14,7 +14,8 @@ fn runtime() -> &'static str {
                     include_str!("korutin.c"), include_str!("jaga_stack.c"), include_str!("korutin_wasm.c"),
                     include_str!("../../runtime/src/canvas/mod.rs"), include_str!("../../runtime/src/canvas/layan.rs"),
                     include_str!("../../runtime/src/canvas/png_baca.rs"), include_str!("../../runtime/src/kompres.rs"),
-                    include_str!("../../runtime/src/numerik_inti.rs"), include_str!("../../runtime/src/kalimat_inti.rs")] {
+                    include_str!("../../runtime/src/numerik_inti.rs"), include_str!("../../runtime/src/kalimat_inti.rs"),
+                    include_str!("../../runtime/src/teks_inti.rs")] {
             literal(isi, &mut s);
         }
         s

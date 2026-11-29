@@ -101,6 +101,14 @@ fn main() {
   coba(|| dok::mat_inverse([[1, 2], [2, 4]]))
 }
 "#),
+    ("dok::/http:: url lewat jembatan mini", r#"fn coba(f) { match tangkap(f) { Result::Ok(v) => wok("ok", v), Result::Err(g) => wok("err", g.pesan) } }
+fn main() {
+  let s = dok::url_encode("a b&c=é/~")
+  wok(s, dok::url_decode(s), http::url_encode("x y"), http::url_decode("%41%zz%4+1"))
+  coba(|| dok::url_decode("%ff"))
+  coba(|| http::url_decode("%c3"))
+}
+"#),
     ("stack habis di main, defer tetap jalan", r#"fn turun(n: int) -> int { return turun(n + 1) + 1 }
 fn main() {
   defer wok("defer jalan")

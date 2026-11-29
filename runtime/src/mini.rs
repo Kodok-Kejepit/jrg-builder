@@ -1,5 +1,5 @@
-// runtime/src/mini.rs — jembatan mini: builtin murni yang intinya bersama `jrgc` (`numerik_inti`) dilayani di runtime
-// sendiri, dengan ABI `jrg_jembatan` yang sama. `jrg_jembatan` di `primitif.c` mencobanya lebih dulu; yang bukan
+// runtime/src/mini.rs — jembatan mini: builtin murni yang intinya bersama `jrgc` (`numerik_inti`, `teks_inti`) dilayani
+// di runtime sendiri, dengan ABI `jrg_jembatan` yang sama. `jrg_jembatan` di `primitif.c` mencobanya lebih dulu; yang bukan
 // miliknya, atau nilai yang tak ia kenali utuh, diserahkan ke jembatan `jrgc` (`TIDAK`), jadi jawabannya tidak berubah.
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -51,7 +51,7 @@ fn ke_kotak(n: &NilaiK) -> Option<KotakAny> {
 }
 
 /// Apakah `nama` dilayani jembatan mini (dipakai `jrgc` lewat salinan daftar yang sama).
-fn milik(nama: &str) -> bool { crate::numerik_inti::NAMA.contains(&nama) }
+fn milik(nama: &str) -> bool { crate::numerik_inti::NAMA.contains(&nama) || crate::teks_inti::NAMA.contains(&nama) }
 
 /// ABI `jrg_jembatan_panggil` tanpa kait: 0 nilai biasa, -1 galat (kalimatnya di `out`), `TIDAK` bukan milik ini.
 /// # Safety
@@ -61,7 +61,7 @@ pub unsafe extern "C" fn jrg_jembatan_mini(nama: *const u8, nl: i64, args: *cons
     let nama = borrow_str(nama, nl);
     if !milik(nama) { return TIDAK; }
     let Some(masuk) = (0..n as usize).map(|i| ke_nilai(&*args.add(i))).collect::<Option<Vec<_>>>() else { return TIDAK };
-    match crate::numerik_inti::panggil(nama, &masuk) {
+    match crate::numerik_inti::panggil(nama, &masuk).or_else(|| crate::teks_inti::panggil(nama, &masuk)) {
         None => TIDAK,
         Some(Err(e)) => { let (p, l) = bocorkan(e); out.write(KotakAny { tag: 5, sela: 0, a: p, b: l }); -1 }
         Some(Ok(v)) => match ke_kotak(&v) { Some(x) => { out.write(x); 0 } None => TIDAK },
