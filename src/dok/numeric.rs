@@ -3,10 +3,10 @@
 // interpreter, VM dan runtime LLVM); di sini cuma penerjemah `Value` dan `num_solve`.
 
 use crate::interpreter::{err_value, ok_value, Interpreter, RuntimeError, Signal, Value};
-use crate::nilai_k::NilaiK;
+use crate::nilai_k::{Keluar, NilaiK};
 
 /// `Value` sejauh yang dibaca inti numerik: angka, teks, larik; selain itu cuma nama tipenya.
-fn ke_nilai(v: &Value) -> NilaiK {
+pub(crate) fn ke_nilai(v: &Value) -> NilaiK {
     match v {
         Value::Nil => NilaiK::Nil,
         Value::Unit => NilaiK::Unit,
@@ -19,7 +19,7 @@ fn ke_nilai(v: &Value) -> NilaiK {
     }
 }
 
-fn dari_nilai(v: NilaiK) -> Value {
+pub(crate) fn dari_nilai(v: NilaiK) -> Value {
     match v {
         NilaiK::Nil | NilaiK::Kanvas(_) | NilaiK::Lain { .. } => Value::Nil,
         NilaiK::Unit => Value::Unit,
@@ -38,6 +38,17 @@ fn dari_nilai(v: NilaiK) -> Value {
 fn lewat(nama: &str, args: &[Value]) -> Result<Value, String> {
     let a: Vec<NilaiK> = args.iter().map(ke_nilai).collect();
     crate::numerik_inti::panggil(nama, &a).expect("nama milik numerik_inti").map(dari_nilai)
+}
+
+/// Builtin milik inti bersama ber-`Keluar` (`semver_inti`, ..) atas `Value`; nama yang bukan miliknya adalah bug pendaftaran.
+pub(crate) fn lewat_keluar(nama: &str, args: &[Value],
+                           f: fn(&str, &[NilaiK]) -> Option<Result<Keluar, String>>) -> Result<Value, String> {
+    let a: Vec<NilaiK> = args.iter().map(ke_nilai).collect();
+    f(nama, &a).expect("nama milik inti bersama").map(|k| match k {
+        Keluar::Nilai(v) => dari_nilai(v),
+        Keluar::Ok(v) => ok_value(dari_nilai(v)),
+        Keluar::Err(v) => Value::Enum { type_name: "Result".to_string(), variant: "Err".to_string(), payload: Some(Box::new(dari_nilai(v))) },
+    })
 }
 
 fn as_f64(v: &Value) -> Result<f64, String> { crate::numerik_inti::as_f64(&ke_nilai(v)) }

@@ -92,9 +92,10 @@ impl Codegen {
     pub(crate) fn panggil_jembatan(&mut self, nama: &str, awalan: Option<(&str, &str)>, bentuk: Option<String>,
                         args: &[Expr], span: Span) -> Result<Val, String> {
         // Yang dilayani jembatan mini runtime (`runtime/src/mini.rs`) cuma butuh pustaka jembatan sebagai cadangan, jadi
-        // kernel `--bebas` menerimanya; hasil berbentuk struct (`stat_linreg`) selalu diserahkan ke jembatan.
+        // kernel `--bebas` menerimanya; hasil berbentuk struct (`stat_linreg`) selalu diserahkan ke jembatan. `::field`
+        // atas dict berkunci itu juga dijawabnya; yang lain (titipan, tuple, kunci hilang) gagal keras saat jalan di kernel.
         let mini = (crate::numerik_inti::NAMA.contains(&nama) && nama != "dok::stat_linreg")
-            || crate::teks_inti::NAMA.contains(&nama);
+            || crate::teks_inti::NAMA.contains(&nama) || crate::semver_inti::NAMA.contains(&nama) || nama == "::field";
         if self.jembatan_cadangan || mini { super::JEMBATAN_CADANGAN.store(true, std::sync::atomic::Ordering::Relaxed); }
         else { super::PAKAI_JEMBATAN.store(true, std::sync::atomic::Ordering::Relaxed); }
         if std::env::var_os("JRGC_LOG_JEMBATAN").is_some() { eprintln!("[jembatan] {}", nama); }
@@ -637,7 +638,19 @@ impl Codegen {
         let a = self.lokal_sementara(tempat, JrgType::Any, span);
         let pt = self.spill_to_place(&t);
         let b = self.lokal_sementara(pt, JrgType::Str, span);
-        self.panggil_jembatan("::field", None, None, &[a, b], span)
+        // Kalimat acuan kunci hilang kalau isinya dict, dipotong di tempat daftar kuncinya: jembatan mini (kernel
+        // `--bebas`) memakainya, jembatan `jrgc` membaca dua argumen pertama saja.
+        let calon = crate::interpreter::calon_method("dict");
+        let saran = crate::diag::saran_nama_terdekat(field, calon.iter().map(|s| s.as_str()));
+        let utuh = crate::interpreter::pesan_method_tak_ada("dict", field, "\u{0}", saran.as_deref());
+        let (depan, belakang) = utuh.split_once('\u{0}').expect("penanda kunci");
+        let mut semua = vec![a, b];
+        for teks in [depan, belakang] {
+            let v = self.intern_string(teks);
+            let pv = self.spill_to_place(&v);
+            semua.push(self.lokal_sementara(pv, JrgType::Str, span));
+        }
+        self.panggil_jembatan("::field", None, None, &semua, span)
     }
 
     /// `x.f = v` atas nilai bertag: aturan `set_field` milik VM atas SALINANnya, lalu ditulis balik.

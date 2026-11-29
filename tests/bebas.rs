@@ -109,6 +109,17 @@ fn main() {
   coba(|| http::url_decode("%c3"))
 }
 "#),
+    ("semver:: dan d.k atas dict lewat jembatan mini", r#"fn coba(f) { match tangkap(f) { Result::Ok(v) => wok("ok", v), Result::Err(g) => wok("err", g.pesan) } }
+fn main() {
+  wok(semver::parse("1.2.3-rc.1+b.5"), semver::parse("v1.2.3"))
+  let d = semver::parse("2.0.0").unwrap()
+  wok(d["mayor"] + 1, d.pra, len(d.build), d.minor)
+  wok(semver::compare("1.0.0-alpha", "1.0.0"), semver::compare("x", "1.0.0"))
+  wok(semver::satisfies("1.9.9", "^1.2.3"), semver::satisfies("2.0.0-rc.1", "<2.0.0"), semver::satisfies("1.2.3", "1.2.3"))
+  coba(|| semver::parse(5))
+  coba(|| d.zz)
+}
+"#),
     ("stack habis di main, defer tetap jalan", r#"fn turun(n: int) -> int { return turun(n + 1) + 1 }
 fn main() {
   defer wok("defer jalan")

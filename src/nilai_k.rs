@@ -24,6 +24,11 @@ pub enum NilaiK {
     Lain { tipe: String, tampil: String },
 }
 
+/// Jawaban inti bersama yang bisa berbentuk `Result` (`semver_inti`, ..): jembatan mini menulisnya dengan kode hasil
+/// `jrg_jembatan` yang sama (0 nilai, 1 `Ok`, 3 `Err`).
+#[derive(Debug, Clone)]
+pub enum Keluar { Nilai(NilaiK), Ok(NilaiK), Err(NilaiK) }
+
 impl NilaiK {
     /// Sama dengan `Value::type_name` mesin acuan.
     pub fn nama_tipe(&self) -> String {
