@@ -9904,6 +9904,12 @@ pub fn main() {
                                 pub fn main() { wok(Maling {}) }\n"),
         ("kembar.jrg", "package main\nstruct K { pub n: int }\nimpl K { fn m(self) -> int { 1 } }\n\
                         impl K { fn m(self) -> int { 2 } }\npub fn main() { wok(K { n: 0 }.m()) }\n"),
+        // AGI-20261119-37: literal dan pola menyebut field privat milik modul lain menurut namanya.
+        ("literal_privat.jrg", "package main\nimport \"a\"\npub fn main() { wok(a::Titik { x: 1, rahasia: 9 }.intip()) }\n"),
+        ("sebar_privat.jrg", "package main\nimport \"a\"\npub fn main() { wok(a::Titik { rahasia: 9, ...a::buat() }.intip()) }\n"),
+        ("pola_privat.jrg", "package main\nimport \"a\"\n\
+                             pub fn main() { match a::buat() { a::Titik { rahasia, x: _ } => wok(rahasia), _ => wok(0) } }\n"),
+        ("sebar_umum.jrg", "package main\nimport \"a\"\npub fn main() { wok(a::Titik { x: 5, ...a::buat() }.intip(), a::Titik { x: 2 }) }\n"),
     ];
     for (nama, isi) in berkas { std::fs::write(dir.join(nama), isi).expect("tulis modul"); }
     let jalan = |berkas: &str, vm: bool| {
@@ -9959,6 +9965,13 @@ error: `struct Titik` tidak punya method atau field bernama `y` (kalau maksudnya
         ("turunan_privat.jrg", false,
          "error: `struct Maling` tidak bisa menurunkan `Titik` dari modul `a`: `Titik` punya field privat `rahasia`"),
         ("kembar.jrg", false, "error: method `K::m` ditulis dua kali"),
+        ("literal_privat.jrg", false,
+         "error: literal menyebut field privat `rahasia` milik `Titik` dari luar modul `a`"),
+        ("sebar_privat.jrg", false,
+         "error: literal menyebut field privat `rahasia` milik `Titik` dari luar modul `a`"),
+        ("pola_privat.jrg", false,
+         "error: pola menyebut field privat `rahasia` milik `Titik` dari luar modul `a`"),
+        ("sebar_umum.jrg", true, "1 A(2)\n"),
         ("privat.jrg", false, r#"error: `struct Titik` tidak punya method atau field bernama `rahasia` (kalau maksudnya field/key, yang ada: x, y) — cek lagi penulisannya ya"#),
     ];
     let hasil: Vec<(String, String)> = harus.iter().map(|(b, _, _)| (jalan(b, false), jalan(b, true))).collect();

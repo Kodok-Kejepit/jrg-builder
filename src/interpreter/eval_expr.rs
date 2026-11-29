@@ -91,6 +91,19 @@ impl Interpreter {
 
         if let Some(sp) = spread {
             let sv = self.eval_expr(sp, env)?;
+            // Sebar ke dict MEMBACA tiap field, jadi aturan bacanya sama dengan `v.f` (AGI-20261119-37).
+            if tname == crate::interpreter::builtin::dict::DICT_TYPE_NAME {
+                if let Value::Struct { name, fields: sf } = &sv {
+                    if crate::interpreter::galat_index::HANDLE_PUSTAKA.contains(&name.as_str())
+                        && !self.struct_defs.contains_key(name) {
+                        return runtime_err!("{}", crate::interpreter::galat_index::sebar_pegangan(name));
+                    }
+                    let mut kunci: Vec<&String> = sf.keys().collect();
+                    kunci.sort();
+                    let ruang = self.ruang_kini.clone();
+                    for k in kunci { self.check_field_access_as(&sv, k, ruang.as_deref().map(|s| s.as_str()))?; }
+                }
+            }
             let sf = match sv {
                 Value::Struct { fields: sf, .. } => sf,
                 Value::Enum { payload: Some(p), .. } if matches!(*p, Value::Struct { .. }) => {

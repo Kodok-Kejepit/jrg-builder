@@ -1,6 +1,18 @@
 // Tabel bersama `tests/llvm_parity.rs` dan `tests/jit_parity.rs`; disisipkan lewat `include!`.
 
 const GAGAL_SAAT_JALAN: &[(&str, &str, &str, &str)] = &[
+    // AGI-20261119-37 (#1178): sebar ke dict dan `json::get`/`has` dulu membaca field privat dan isi pegangan pustaka.
+    ("sebar struct berfield privat ke dict di luar method-nya",
+     "package main\nstruct V { pub o: string, s: string }\nimpl V { fn baru() -> V { V { o: \"a\", s: \"r\" } } }\n\
+      pub fn main() {\n let v = V::baru()\n wok(\"a\")\n wok(dict { ...v })\n}",
+     "a", "field `s` di `V` bersifat private"),
+    ("sebar pegangan pustaka ke dict",
+     "package main\npub fn main() {\n let p = jawa::alloc(7)\n wok(\"a\")\n wok(dict { ...p })\n}",
+     "a", "`dict { ...x }`: `Ptr` adalah pegangan pustaka, bukan data"),
+    ("json::has atas kunci privat",
+     "package main\nstruct V { pub o: string, s: string }\nimpl V { fn baru() -> V { V { o: \"a\", s: \"r\" } } }\n\
+      pub fn main() {\n let v = V::baru()\n wok(json::has(v, \"o\"))\n wok(json::has(v, \"s\"))\n}",
+     "true", "field `s` di `V` bersifat private"),
     // AGI-20261119-48 (#1086): `--emit-llvm` dulu menulis ke panjang internal larik/teks (OOB baca/tulis).
     ("menulis .len larik", "package main\npub fn main() {\n var a = [1, 2]\n wok(\"a\")\n a.len = 99\n wok(a)\n}",
      "a", "`array` tidak punya field — `.len` cuma bisa ditulis ke struct atau dict"),

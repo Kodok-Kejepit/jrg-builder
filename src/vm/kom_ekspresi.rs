@@ -102,7 +102,11 @@ impl Compiler {
             self.chunk.emit_arg(OpCode::Const, ci);
             let di = self.chunk.add_constant(daftar);
             self.chunk.emit_arg(OpCode::Const, di);
-            self.chunk.emit_arg(OpCode::Call, 3);
+            // Tipe pemilik method yang menulis literalnya: siapa yang boleh membaca field privat basis.
+            let diri = self.chunk.tipe_self.as_deref().map_or(VmValue::Nil, VmValue::str);
+            let ti = self.chunk.add_constant(diri);
+            self.chunk.emit_arg(OpCode::Const, ti);
+            self.chunk.emit_arg(OpCode::Call, 4);
         }
         // Prototipe (argumen `BuildStruct`) membawa label dan nama field berurutan; stack cuma nilainya.
         // `dict { a: 1 }` membangun dict sungguhan, bukan struct berlabel "dict".

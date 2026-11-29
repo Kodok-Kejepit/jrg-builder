@@ -1,6 +1,23 @@
 // Tabel bersama `tests/llvm_parity.rs` dan `tests/jit_parity.rs`; disisipkan lewat `include!`.
 
 const PARITAS_LLVM: &[(&str, &str)] = &[
+    // AGI-20261119-37 (#1178): `json::` melihat apa yang dilihat kode di luar tipenya; LLVM dulu membocorkan field
+    // privat lewat `keys`/`values`/`get`. Di dalam method tipenya sendiri `dict { ...self }` tetap membawa semuanya.
+    ("json:: dan sebar ke dict atas struct berfield privat", r#"package main
+struct V { pub o: string, s: string }
+impl V {
+    fn baru() -> V { V { o: "a", s: "rahasia" } }
+    fn isi(self) { dict { ...self } }
+}
+fn bikin() -> V { V { o: "b", s: "dari fungsi" } }
+pub fn main() {
+    let v = V::baru()
+    wok(json::keys(v), json::values(v), json::get(v, "o"), json::has(v, "o"), json::get(v, "zz"))
+    wok(v.isi(), bikin().o)
+    match bikin() { V { s: x, o: _ } => wok("pola satu berkas:", x) }
+    wok(V { o: "c", ...v }.isi())
+}
+"#),
     // Deteksi kebuntuan (2026-11-18) TIDAK boleh menuduh yang cuma lambat: tidur dan kerja lebih lama dari tenggangnya.
     ("bukan kebuntuan: goroutine tidur lalu mengirim, Future yang lama", r#"package main
 pub fn main() {
@@ -444,7 +461,7 @@ pub fn main() { let t = (1, 2)
  wok(typeof(k), k, len(k), k == t[0:0])
  wok(t[2:], t[:0]) }"#),
     ("sebar ke literal dict: basis struct dan dict berjenis lain", r#"package main
-struct Q { a: int, b: int = 3 }
+struct Q { pub a: int, pub b: int = 3 }
 pub fn main() { wok(dict { a: 9, ...Q { a: 1 } }, dict { z: "t", ...Q { a: 1 } })
  let d = dict { a: 1 }
  wok(dict { s: "x", ...d }, dict::merge(d, {"a": "y"}))

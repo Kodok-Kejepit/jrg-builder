@@ -123,6 +123,9 @@ impl Codegen {
             "json::pretty" if args.len() == 1 || args.len() == 2 => self.builtin_json_tulis(&args[0], Some(args.get(1)), span),
             // Pintu sistem operasi (`jrg_os` di primitif.c) — cuma untuk `lapis.jrg`.
             "lapis::os" if args.len() == 4 && self.unit_lapis == Some(self.unit_kini) => self.builtin_lapis_os(args),
+            // Kunci privat sebuah struct ditolak dengan kalimat `v.f` — cuma untuk `lapis.jrg` (`json::get`/`has`).
+            "lapis::tolak_privat" if args.len() == 2 && self.unit_lapis == Some(self.unit_kini) =>
+                self.lapis_tolak_privat(args, span),
             // Sumber acak mentah (63 bit, tak negatif) — cuma untuk `lapis.jrg`.
             "lapis::acak" if args.is_empty() && self.unit_lapis == Some(self.unit_kini) => {
                 self.ensure_extern("declare i64 @jrg_acak63()", "jrg_acak63");
@@ -1392,6 +1395,33 @@ impl Codegen {
         let outl = self.alloca_raw("s1l.", "i64", None);
         self.emit(format!("call void @{}(ptr {}, i64 {}, ptr {}, ptr {})", fname, p, l, outp, outl));
         self.join_str(&outp, &outl)
+    }
+
+    /// `lapis::tolak_privat(objek, kunci)`: kunci yang bernama field privat struct `objek` gagal seperti `objek.kunci`
+    /// dari luar tipenya, sama dengan `json::` dua mesin lain (AGI-20261119-37). Selain struct: tanpa apa-apa.
+    fn lapis_tolak_privat(&mut self, args: &[Expr], span: Span) -> Result<Val, String> {
+        let v = self.codegen_expr(&args[0], None)?;
+        let k = self.codegen_expr(&args[1], None)?;
+        let JrgType::Struct(n) = v.ty.clone() else { return Ok(Val::unit()) };
+        let Some(layout) = self.types.structs.get(&n).cloned() else { return Ok(Val::unit()) };
+        let dasar = super::generik::dasar(&n).to_string();
+        self.ensure_extern("declare i32 @jrg_str_eq(ptr, i64, ptr, i64)", "jrg_str_eq");
+        let (kp, kl) = self.split_str(&k);
+        for (f, _) in &layout.fields {
+            let Err(e) = crate::vm::visibilitas::periksa(&dasar, f, None) else { continue };
+            let ft = self.intern_string(f);
+            let (fp, fl) = self.split_str(&ft);
+            let (r, c) = (self.fresh("tp."), self.fresh("tp."));
+            self.emit(format!("{} = call i32 @jrg_str_eq(ptr {}, i64 {}, ptr {}, i64 {})", r, kp, kl, fp, fl));
+            self.emit(format!("{} = icmp ne i32 {}, 0", c, r));
+            let (ya, tidak) = (self.fresh_label("tp.ya."), self.fresh_label("tp.lain."));
+            self.terminate(format!("br i1 {}, label %{}, label %{}", c, ya, tidak));
+            self.start_block(ya);
+            self.panik(&e);
+            self.start_block(tidak);
+        }
+        let _ = span;
+        Ok(Val::unit())
     }
 
     /// `lapis::os(op, a, b, i) -> (int, string)`: hasil (negatif = -errno) dan teksnya.

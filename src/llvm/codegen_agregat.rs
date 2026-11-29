@@ -430,8 +430,27 @@ impl Codegen {
         let tempat = self.spill_to_place(&v);
         if let JrgType::Struct(n) = v.ty.clone() {
             let layout = self.types.structs.get(&n).cloned().ok_or("struct hilang")?;
+            // Sebar ke dict MEMBACA tiap field: aturan bacanya sama dengan `v.f` (AGI-20261119-37).
+            let nama = crate::ruang_tipe::bersih(&n).into_owned();
+            if crate::interpreter::galat_index::HANDLE_PUSTAKA.contains(&nama.as_str())
+                && crate::vm::visibilitas::field_dideklarasikan(&n).is_none() {
+                self.panik_statis(&crate::interpreter::galat_index::sebar_pegangan(&nama));
+            }
+            let dasar = super::generik::dasar(&n).to_string();
+            let terlihat = |f: &str, diri: Option<&str>| crate::vm::visibilitas::periksa(&dasar, f, diri);
+            // `json::get`/`keys`/.. di lapis: pustaka melihat apa yang dilihat kode di luar tipe itu, seperti
+            // `json::` dua mesin lain — field privat dilewati, bukan dibocorkan.
+            let di_lapis = Some(self.unit_kini) == self.unit_lapis;
+            if !di_lapis {
+                let mut kunci: Vec<&String> = layout.fields.iter().map(|(f, _)| f).collect();
+                kunci.sort();
+                if let Some(e) = kunci.iter().find_map(|f| terlihat(f, self.cur_self_ty.as_deref()).err()) {
+                    self.panik_statis(&e);
+                }
+            }
             let mut isi = Vec::new();
             for (i, (f, ft)) in layout.fields.iter().enumerate() {
+                if di_lapis && terlihat(f, None).is_err() { continue; }
                 let fp = self.fresh("sbd.");
                 self.emit(format!("{} = getelementptr {}, ptr {}, i32 0, i32 {}", fp, v.ty.llvm_ty(), tempat, i));
                 let x = self.load_place(&fp, ft);

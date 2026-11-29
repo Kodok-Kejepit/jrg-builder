@@ -42,8 +42,8 @@ struct Unit {
     varian: HashMap<String, (String, Bentuk)>,
     /// Metode pada `impl Tipe` polos milik unit ini (`(Tipe, metode)`).
     metode: HashSet<(String, String)>,
-    /// Struct milik unit ini: induk yang DITULIS dan field privatnya, untuk aturan turunan lintas modul.
-    struktur: HashMap<String, (Option<String>, Vec<String>)>,
+    /// Struct milik unit ini: induk yang DITULIS dan tiap field-nya (`true` = privat), untuk aturan lintas modul.
+    struktur: HashMap<String, (Option<String>, Vec<(String, bool)>)>,
     impor: Vec<String>,
 }
 
@@ -73,8 +73,8 @@ impl Ruang {
         for item in &ast.items {
             let n = match item {
                 Item::Struct(d) => {
-                    let privat = d.fields.iter().filter(|f| f.vis == Visibility::Private).map(|f| f.name.clone()).collect();
-                    u.struktur.entry(d.name.clone()).or_insert((d.parent.clone(), privat));
+                    let isi = d.fields.iter().map(|f| (f.name.clone(), f.vis == Visibility::Private)).collect();
+                    u.struktur.entry(d.name.clone()).or_insert((d.parent.clone(), isi));
                     &d.name
                 }
                 Item::Enum(d) => {
@@ -182,16 +182,28 @@ impl Ruang {
         })
     }
 
+    /// Garis keturunan struct berlabel `label`, dirinya dulu: `(nama yang ditulis, field-nya)`.
+    fn garis(&self, label: &str) -> Vec<(&str, &[(String, bool)])> {
+        let mut hasil = Vec::new();
+        let mut kini = label.to_string();
+        while hasil.len() < 64 {
+            let Some((id, _, nama)) = self.pemilik_label(&kini) else { break };
+            let Some((induk, isi)) = self.unit.get(id).and_then(|u| u.struktur.get(nama)) else { break };
+            hasil.push((nama, isi.as_slice()));
+            match induk.as_deref().map(|i| self.cari(id, i)) { Some(Temu::Label(l)) => kini = l, _ => break }
+        }
+        hasil
+    }
+
     /// Field privat pertama di garis keturunan struct berlabel `label` (dirinya dulu, lalu induknya).
     fn privat_di_garis(&self, label: &str) -> Option<(String, String)> {
-        let mut kini = label.to_string();
-        for _ in 0..64 {
-            let (id, _, nama) = self.pemilik_label(&kini)?;
-            let (induk, privat) = self.unit.get(id)?.struktur.get(nama)?;
-            if let Some(f) = privat.first() { return Some((nama.to_string(), f.clone())); }
-            match self.cari(id, induk.as_deref()?) { Temu::Label(l) => kini = l, _ => return None }
-        }
-        None
+        self.garis(label).into_iter().find_map(|(n, isi)| isi.iter().find(|f| f.1).map(|f| (n.to_string(), f.0.clone())))
+    }
+
+    /// Struct pemilik deklarasi TERDEKAT field `field`, kalau deklarasi itu privat.
+    fn field_privat(&self, label: &str, field: &str) -> Option<String> {
+        let (n, isi) = self.garis(label).into_iter().find(|(_, isi)| isi.iter().any(|f| f.0 == field))?;
+        isi.iter().any(|f| f.0 == field && f.1).then(|| n.to_string())
     }
 }
 
@@ -208,6 +220,14 @@ pub fn pesan_turunan_asing(anak: &str, induk: &str, modul: &str, pemilik: &str, 
     format!("`struct {}` tidak bisa menurunkan `{}` dari modul `{}`: `{}` punya field privat `{}`, dan turunan \
              bisa membaca field privat induknya\nbantuan: simpan `{}` sebagai field biasa, atau buat field itu \
              `pub` di modul `{}`", anak, induk, modul, pemilik, field, induk, modul)
+}
+
+/// Literal dan pola menyebut field menurut namanya di sumber, jadi diputuskan menurut modul: di luar modul pemiliknya
+/// mereka tidak boleh menyentuh field privat — dulu literal memalsukan objek dan pola membacanya (AGI-20261119-37).
+pub fn pesan_field_privat_modul(pola: bool, field: &str, tipe: &str, modul: &str) -> String {
+    let cara = if pola { "pola" } else { "literal" };
+    format!("{} menyebut field privat `{}` milik `{}` dari luar modul `{}` — field privat cuma diisi dan dibaca oleh \
+             modul pemiliknya\nbantuan: pakai konstruktor atau method publik `{}`", cara, field, tipe, modul, tipe)
 }
 
 /// Dua definisi method bernama sama untuk satu tipe: yang kedua dulu menimpa yang pertama diam-diam.
@@ -438,6 +458,21 @@ impl Penulis<'_> {
         }
     }
 
+    /// Literal/pola atas struct milik modul lain tidak boleh menyebut field privatnya.
+    fn periksa_field_modul(&mut self, pola: bool, ty: &TypeExpr, field: &[&str], span: Span) {
+        let TypeExpr::Named(nt) = ty else { return };
+        if nt.package.is_some() { return; }
+        let Some((id, modul, _)) = self.ruang.pemilik_label(&nt.name) else { return };
+        if id == self.id { return; }
+        let modul = modul.to_string();
+        for f in field {
+            if let Some(pemilik) = self.ruang.field_privat(&nt.name, f) {
+                let pesan = pesan_field_privat_modul(pola, f, &pemilik, &modul);
+                return self.gagal(pesan, span);
+            }
+        }
+    }
+
     /// Induk milik modul lain yang garis keturunannya berfield privat tidak bisa diturunkan.
     fn periksa_induk(&mut self, anak: &str, induk: &str, label: &str, span: Span) {
         let Some((id, modul, _)) = self.ruang.pemilik_label(label) else { return };
@@ -578,9 +613,11 @@ impl Penulis<'_> {
             Pattern::Tuple { elems, .. } | Pattern::Or { pats: elems, .. } => {
                 for e in elems { self.pola(e); }
             }
-            Pattern::Struct { ty, fields, .. } => {
+            Pattern::Struct { ty, fields, span, .. } => {
                 self.tolak_varian_modul(ty, Bentuk::Berfield);
                 self.tipe_bernama(ty, false);
+                let nama: Vec<&str> = fields.iter().map(|f| f.name.as_str()).collect();
+                self.periksa_field_modul(true, ty, &nama, *span);
                 for f in fields { self.pola(&mut f.pat); }
             }
             Pattern::Enum { ty, inner, .. } => {
@@ -633,9 +670,11 @@ impl Penulis<'_> {
                 self.expr(Arc::make_mut(body));
             }
             Expr::Block(b) => self.blok(b),
-            Expr::Struct { ty, fields, spread, .. } => {
+            Expr::Struct { ty, fields, spread, span } => {
                 self.tolak_varian_modul(ty, Bentuk::Berfield);
                 self.tipe_bernama(ty, false);
+                let nama: Vec<&str> = fields.iter().map(|f| f.name.as_str()).collect();
+                self.periksa_field_modul(false, ty, &nama, *span);
                 for f in fields { self.expr(&mut f.value); }
                 self.opsi(spread);
             }

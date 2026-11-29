@@ -860,11 +860,13 @@ pub fn file_list_dir(path: string) -> Result<[]string, string> {
 // Struct dibaca lewat field-nya seperti acuan: `dict { ...objek }`; cabang `typeof` dilipat saat kompilasi.
 pub fn json_get(objek, kunci: string) {
     if typeof(objek) == "dict" { return dict::get(objek, kunci) }
+    lapis::tolak_privat(objek, kunci)
     return dict::get(dict { ...objek }, kunci)
 }
 
 pub fn json_has(objek, kunci: string) -> bool {
     if typeof(objek) == "dict" { return dict::has(objek, kunci) }
+    lapis::tolak_privat(objek, kunci)
     return dict::has(dict { ...objek }, kunci)
 }
 

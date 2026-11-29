@@ -233,6 +233,21 @@ impl Vm {
                 },
                 lain => return Err(crate::interpreter::pesan_sebar_bukan_wadah(&lain.type_name_penuh())),
             };
+            // Sebar ke dict MEMBACA tiap field: aturan bacanya sama dengan `v.f` (AGI-20261119-37).
+            if tipe.as_str() == "dict" {
+                if let VmValue::Map(b) = basis {
+                    if let super::value::Label::Struct(t) = &b.label {
+                        if crate::interpreter::galat_index::HANDLE_PUSTAKA.contains(&t.as_ref())
+                            && super::visibilitas::field_dideklarasikan(t).is_none() {
+                            return Err(crate::interpreter::galat_index::sebar_pegangan(t));
+                        }
+                        let diri = match a.get(3) { Some(Str(d)) => Some(d.as_str()), _ => None };
+                        let mut kunci: Vec<String> = isi.lock().unwrap().keys().map(|k| k.to_string()).collect();
+                        kunci.sort();
+                        for k in kunci { super::visibilitas::periksa(t, &k, diri)?; }
+                    }
+                }
+            }
             let sasaran = match a.get(2) {
                 Some(Array(v)) => Some((v.lock().unwrap().iter().map(|x| x.to_string()).collect::<Vec<String>>(),
                     format!("varian `{}`", tipe))),
