@@ -9893,6 +9893,17 @@ pub fn main() {
     wok(set::from([1, 2, 2]).len(), Set { n: 1 })
 }
 "#),
+        // AGI-20261119-32: method atas tipe milik modul lain, lewat `impl` polos atau trait, dan turunan
+        // dari induk berfield privat milik modul lain, dulu membaca `rahasia` dan menimpa method aslinya.
+        ("impl_asing.jrg", "package main\nimport \"a\"\nimpl Titik { fn curi(self) -> int { self.rahasia } }\n\
+                            pub fn main() { wok(a::buat().curi()) }\n"),
+        ("trait_asing.jrg", "package main\nimport \"a\"\ntrait Curi { fn curi(self) -> int }\n\
+                             impl Curi for Titik { fn curi(self) -> int { self.rahasia } }\n\
+                             pub fn main() { wok(a::buat().curi()) }\n"),
+        ("turunan_privat.jrg", "package main\nimport \"a\"\nstruct Maling: Titik { pub z: int = 0 }\n\
+                                pub fn main() { wok(Maling {}) }\n"),
+        ("kembar.jrg", "package main\nstruct K { pub n: int }\nimpl K { fn m(self) -> int { 1 } }\n\
+                        impl K { fn m(self) -> int { 2 } }\npub fn main() { wok(K { n: 0 }.m()) }\n"),
     ];
     for (nama, isi) in berkas { std::fs::write(dir.join(nama), isi).expect("tulis modul"); }
     let jalan = |berkas: &str, vm: bool| {
@@ -9943,6 +9954,11 @@ benar 1
         ("taksa_impl.jrg", false, r#"error: nama tipe `Warna` taksa di sini: modul `a` dan `b` sama-sama mendeklarasikannya"#),
         ("dekat.jrg", false, r#"A(7) Titik {x: 70, y: 80} A(3)
 error: `struct Titik` tidak punya method atau field bernama `y` (kalau maksudnya field/key, yang ada: rahasia, x) — cek lagi penulisannya ya"#),
+        ("impl_asing.jrg", false, "error: `impl Titik` ditulis di luar modul pemilik `Titik` (`a`)"),
+        ("trait_asing.jrg", false, "error: `impl Titik` ditulis di luar modul pemilik `Titik` (`a`)"),
+        ("turunan_privat.jrg", false,
+         "error: `struct Maling` tidak bisa menurunkan `Titik` dari modul `a`: `Titik` punya field privat `rahasia`"),
+        ("kembar.jrg", false, "error: method `K::m` ditulis dua kali"),
         ("privat.jrg", false, r#"error: `struct Titik` tidak punya method atau field bernama `rahasia` (kalau maksudnya field/key, yang ada: x, y) — cek lagi penulisannya ya"#),
     ];
     let hasil: Vec<(String, String)> = harus.iter().map(|(b, _, _)| (jalan(b, false), jalan(b, true))).collect();

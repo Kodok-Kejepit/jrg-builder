@@ -1041,20 +1041,20 @@ static const char *jrg_galat_os_tetap(int64_t n) {
         case 100000: return "isinya bukan teks UTF-8 yang sah";
         case 100002: return "isinya lebih dari 256 MiB, batas satu bacaan utuh (berkas raksasa atau perangkat tanpa ujung seperti /dev/zero tidak dibaca ke memori)";
         case 100001: return "teksnya memuat karakter NUL, yang tidak bisa diserahkan ke sistem operasi";
-        case 2: return "berkas atau direktorinya tidak ada";
-        case 13: case 1: return "tidak diizinkan (izin aksesnya kurang)";
-        case 17: return "sudah ada";
-        case 21: return "itu direktori, bukan berkas";
-        case 20: return "itu bukan direktori";
-        case 39: return "direktorinya tidak kosong";
-        case 30: return "sistem berkasnya cuma bisa dibaca";
-        case 28: return "penyimpanannya penuh";
-        case 27: return "berkasnya terlalu besar";
-        case 36: return "nama berkasnya tidak sah";
-        case 16: return "sedang dipakai";
-        case 18: return "asal dan tujuannya di perangkat berbeda";
-        case 12: return "memorinya habis";
-        case 32: return "pipanya sudah putus";
+        case ENOENT: return "berkas atau direktorinya tidak ada";
+        case EACCES: case EPERM: return "tidak diizinkan (izin aksesnya kurang)";
+        case EEXIST: return "sudah ada";
+        case EISDIR: return "itu direktori, bukan berkas";
+        case ENOTDIR: return "itu bukan direktori";
+        case ENOTEMPTY: return "direktorinya tidak kosong";
+        case EROFS: return "sistem berkasnya cuma bisa dibaca";
+        case ENOSPC: return "penyimpanannya penuh";
+        case EFBIG: return "berkasnya terlalu besar";
+        case ENAMETOOLONG: return "nama berkasnya tidak sah";
+        case EBUSY: return "sedang dipakai";
+        case EXDEV: return "asal dan tujuannya di perangkat berbeda";
+        case ENOMEM: return "memorinya habis";
+        case EPIPE: return "pipanya sudah putus";
         default: return 0;
     }
 }
