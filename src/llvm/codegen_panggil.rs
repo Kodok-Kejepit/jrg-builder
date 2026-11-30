@@ -998,7 +998,12 @@ impl Codegen {
         let bukan_variabel = matches!(obj, Expr::Ident(n, _)
             if self.lookup_local(n).is_none() && !self.var_global.contains_key(&self.k(n)));
         let (optr, oty) = if field_bertag || bukan_variabel {
-            let v = self.codegen_expr(obj, None)?;
+            // `None.m(..)` di penduga: `Option<any>` seperti di penurunan sebenarnya, bukan nilai belum-tahu.
+            let none_duga = self.mode_duga && matches!(obj, Expr::Ident(n, _) if n == "None");
+            let v = if none_duga {
+                let en = self.instantiate_option(&JrgType::Any);
+                self.build_enum_unit_variant(&en, "None")?
+            } else { self.codegen_expr(obj, None)? };
             (self.spill_to_place(&v), v.ty)
         } else { self.get_place(obj)? };
         // Penerima milik `var` modul dibaca lewat penunjuk: kalau method-nya atau argumennya bisa
@@ -1054,6 +1059,27 @@ impl Codegen {
                         .unwrap_or_default();
                     if param.len() != args.len() {
                         return self.gagal_sesudah_argumen(&crate::opsi::pesan_argumen(method, &param, args.len()), args);
+                    }
+                    // `or`/`and`/`xor` atas bukan keluarganya (`Some(1).xor(42)`): kalimat `_keluarga` prelude SAAT JALAN,
+                    // sesudah argumennya — dulu ditolak saat kompilasi ("`int` sebagai `Option$any`").
+                    if matches!(method, "or" | "and" | "xor") && !(tipe == "Result" && method == "xor") {
+                        let t = args.first().and_then(|a| match a {
+                            Expr::Literal(LitKind::Int(_), _) => Some(JrgType::I64),
+                            Expr::Literal(LitKind::Float(_), _) => Some(JrgType::F64),
+                            _ => self.peek_expr_type(a),
+                        });
+                        let sekeluarga = |c: &Self, t: &JrgType| match t {
+                            JrgType::Enum(n) => if tipe == "Option" { c.option_args.contains_key(n) } else { c.result_args.contains_key(n) },
+                            JrgType::Any => true,
+                            _ => false,
+                        };
+                        if let Some(t) = t.filter(|t| !sekeluarga(self, t)) {
+                            let pesan = format!("method `{}` butuh `{}` sebagai argumen ke-1, dapat `{}`", method, tipe, t.nama_typeof());
+                            self.gagal_sesudah_argumen(&pesan, args)?;
+                            // Tak terjangkau: penanda bertipe tempat tujuannya, bukan `()`.
+                            let ty = _expected.cloned().unwrap_or_else(|| oty.clone());
+                            return Ok(Val { text: "zeroinitializer".into(), ty });
+                        }
                     }
                     let mut semua = Vec::with_capacity(args.len() + 1);
                     semua.push(self.lokal_sementara(optr.clone(), oty.clone(), span));

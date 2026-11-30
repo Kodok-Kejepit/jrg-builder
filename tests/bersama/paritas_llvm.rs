@@ -6179,4 +6179,21 @@ pub fn main() {
     wok(terap(mutex::with_lock, [m, || 4]))
 }
 "#),
+    // #1301: `or`/`and`/`xor` Option/Result atas bukan keluarganya gagal SAAT JALAN dengan kalimat prelude;
+    // `None.m(..)` di closure tak beranotasi tersimpulkan.
+    ("or/and/xor atas bukan keluarganya lewat tangkap", r#"package main
+fn coba(f) { match tangkap(f) { Result::Ok(v) => wok("ok", v), Result::Err(g) => wok("err", g.pesan) } }
+pub fn main() {
+    coba(|| Some(1).xor(42))
+    coba(|| None.xor(42))
+    coba(|| None.or(42))
+    coba(|| Some(1).and(42))
+    coba(|| Err(1).or(42))
+    coba(|| Ok(1).and(42))
+    coba(|| Some(1).or(None))
+    coba(|| Ok(1).and(Ok(2)))
+    let f = || None.or(Some(3))
+    wok(f())
+}
+"#),
 ];
