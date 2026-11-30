@@ -1,6 +1,9 @@
 // Tabel bersama `tests/llvm_parity.rs` dan `tests/jit_parity.rs`; disisipkan lewat `include!`.
 
 const PARITAS_LLVM: &[(&str, &str)] = &[
+    // #1194: pola tuple atas nilai bertag (`match`, `let`, `case let` di `select`) — dulu ditolak saat kompilasi; bentuk
+    // lain di instans monomorf (`f(7)` dari `fn f(x)` yang juga menerima tuple) tidak cocok, bukan ditolak.
+    ("pola tuple atas nilai bertag", "package main\nfn cek(x) {\n match x {\n  (a, 5) => wok(\"lima\", a),\n  (a, (b, c)) => wok(\"sarang\", a, b, c),\n  (a, b, c) => wok(\"tiga\", a, c),\n  _ => wok(\"lain\", x),\n }\n}\nfn f(x) { match x { (a, 5) => wok(\"f lima\", a), _ => wok(\"f lain\", x) } }\npub fn main() {\n let n = len(env::args())\n let xs = [n > 99 $ 0 : (1, 5), n > 99 $ 0 : (\"x\", (2, \"y\")), n > 99 $ 0 : (1, 2, 3), n > 99 $ 0 : (1, 2), n > 99 $ (1, 1) : 7]\n for _, x in xs { cek(x) }\n f((3, 5))\n f(7)\n let (p, q) = n > 99 $ 0 : (\"u\", 9)\n wok(p, q)\n let ch = Chan::new(1)\n ch <- xs[0]\n select { case let (a, 5) = <-ch: { wok(\"select\", a) } }\n}\n"),
     // #1193: struct menyeberang jembatan membawa field privatnya (`\u{1}privat`) — `dok::render` dulu membacanya dari
     // biner LLVM; kebuntuan menunggu channel di dalam `tangkap` jadi `Err`; `?` atas enum program gagal saat jalan.
     ("dok::render tidak membaca field privat lewat jembatan", "package main\nstruct Induk { rahasia: string, pub a: int }\nstruct Anak : Induk { pub b: int }\nstruct Akun { pub nama: string, sandi: string }\nimpl Akun { fn r(self) { wok(dok::render(\"{{ nama }}-{{ sandi }}\", self)) } }\npub fn main() {\n let a = Akun { nama: \"budi\", sandi: \"rahasia\" }\n a.r()\n wok(dok::render(\"{{ a.sandi }}|{{ a.nama }}\", dict { a: a }))\n wok(dok::render(\"{{ rahasia }}|{{ a }}|{{ b }}\", Anak { rahasia: \"R\", a: 1, b: 2 }))\n}\n"),

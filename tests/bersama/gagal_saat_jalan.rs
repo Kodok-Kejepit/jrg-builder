@@ -1,6 +1,10 @@
 // Tabel bersama `tests/llvm_parity.rs` dan `tests/jit_parity.rs`; disisipkan lewat `include!`.
 
 const GAGAL_SAAT_JALAN: &[(&str, &str, &str, &str)] = &[
+    // #1194: `let` pola tuple atas nilai bertag yang isinya bukan tuple — kalimat menyebut tipe isinya.
+    ("let pola tuple atas nilai bertag berisi int",
+     "package main\npub fn main() {\n let n = len(env::args())\n wok(\"a\")\n let (r, s) = n > 99 $ (1, 2) : 3\n wok(r)\n}",
+     "a", "bertipe `int`"),
     // #1192: batas potongan atas array di dalam nilai bertag, kalimat acuan.
     ("potongan array bertag di luar batas",
      "package main\npub fn main() {\n let v = len(env::args()) > 99 $ 5 : [1, 2, 3]\n wok(\"a\")\n wok(v[2:9])\n}",

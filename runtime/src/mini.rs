@@ -195,6 +195,25 @@ fn milik(nama: &str) -> bool {
     nama == "dok::json_decode" || [crate::numerik_inti::NAMA, crate::teks_inti::NAMA, crate::semver_inti::NAMA, crate::gzip_inti::NAMA, crate::xml_inti::NAMA, crate::url_inti::NAMA, crate::toml_inti::NAMA, crate::form_inti::NAMA].iter().any(|d| d.contains(&nama))
 }
 
+/// Pola tuple atas nilai bertag: 1 kalau kotaknya tuple berelemen `n`, elemennya ditulis ke `keluar` sebagai kotak.
+/// # Safety
+/// `a` kotak yang sah; `keluar` muat `n` kotak.
+#[no_mangle]
+pub unsafe extern "C" fn jrg_tupel_bertag(a: *const KotakAny, n: i64, keluar: *mut KotakAny) -> i32 {
+    if (*a).tag & 255 != TAG_BURAM { return 0; }
+    let mut o = KotakAny { tag: 0, sela: 0, a: 0, b: 0 };
+    if jrg_buram_ke_bertanda(a, &mut o) == 0 || o.tag & 255 != TAG_BERTANDA { return 0; }
+    let p = pasangan(&o);
+    if !p.iter().any(|(k, _)| k == TANDA_TUPLE) || p.iter().filter(|(k, _)| !k.starts_with('\u{1}')).count() as i64 != n {
+        return 0;
+    }
+    for i in 0..n as usize {
+        let k = alloc::format!("{}", i);
+        match p.iter().find(|(t, _)| *t == k) { Some((_, v)) => *keluar.add(i) = *v, None => return 0 }
+    }
+    1
+}
+
 /// ABI `jrg_jembatan_panggil` tanpa kait: 0 nilai biasa, 1 `Ok`, 3 `Err`, -1 galat (kalimatnya di `out`), `TIDAK` bukan milik ini.
 /// # Safety
 /// `nama`/`args` menunjuk `nl` bita dan `n` kotak yang sah; `out` boleh ditulis.

@@ -269,7 +269,8 @@ impl Codegen {
             }
             // Tuple yang memuat pola yang bisa gagal (`let (a, 5) = ..`) diuji UTUH: kalimat acuan
             // menyebut tipe nilai seluruhnya, bukan elemen yang gagal.
-            Pattern::Tuple { elems, .. } if elems.iter().any(Self::pola_bisa_gagal) => self.ikat_lewat_pencocok(pat, v, ty),
+            Pattern::Tuple { elems, .. } if elems.iter().any(Self::pola_bisa_gagal) || *ty == JrgType::Any =>
+                self.ikat_lewat_pencocok(pat, v, ty),
             Pattern::Tuple { elems, .. } => {
                 let field_tys: Vec<JrgType> = match ty {
                     JrgType::Tuple(ts) => ts.clone(),
@@ -317,6 +318,12 @@ impl Codegen {
         self.ensure_extern(
             "declare void @jrg_panic(ptr, i64) cold nounwind noreturn",
             "jrg_panic");
+        // Nilai bertag: kalimatnya menyebut tipe isinya saat jalan, seperti acuan.
+        if *ty == JrgType::Any && !matches!(pat, Pattern::Array { .. }) {
+            self.panik_tipe_any(v, |t| crate::interpreter::pesan_let_tak_cocok(0, t));
+            self.start_block(lanjut);
+            return Ok(());
+        }
         let teks = match pat {
             Pattern::Array { .. } =>
                 "destructure array: nilainya tidak cocok dengan pola di sisi kiri `let`".to_string(),
