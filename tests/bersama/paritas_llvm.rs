@@ -1,6 +1,11 @@
 // Tabel bersama `tests/llvm_parity.rs` dan `tests/jit_parity.rs`; disisipkan lewat `include!`.
 
 const PARITAS_LLVM: &[(&str, &str)] = &[
+    // #1192: dulu di `BELUM_DIDUKUNG_LLVM` — potongan array di dalam nilai bertag (isi dari lukisan tagnya), larik
+    // fungsi bawaan berbeda tipe hasil (hasilnya bertag lewat adaptor), `struct Galat` milik program di samping `tangkap`.
+    ("potongan array di dalam nilai bertag", "package main\npub fn main() {\n let v = len(env::args()) > 99 $ 5 : [1, 2, 3]\n wok(v[0:2], v[1:], v[:0], v[-1:])\n let w = len(env::args()) > 99 $ 5 : [\"a\", \"b\", \"c\"]\n wok(w[-2:])\n let x = len(env::args()) > 99 $ 5 : [[1], [2, 3]]\n wok(x[1:], typeof(x[0:1]))\n}\n"),
+    ("larik fungsi bawaan berbeda tipe hasil", "package main\npub fn main() {\n let hs = [len, typeof]\n wok(hs[0](\"abc\"), hs[1](\"abc\"))\n}\n"),
+    ("struct Galat milik program di samping rekaman tangkap", "package main\nstruct Galat { kode: int }\npub fn main() {\n let r = tangkap(|| { panik(\"x\") })\n match r { Err(g) => wok(g.pesan, g.baris, g.kolom, typeof(g)), Ok(_) => wok(0) }\n wok(Galat { kode: 3 })\n}\n"),
     // AGI-20261119-37 (#1178): `json::` melihat apa yang dilihat kode di luar tipenya; LLVM dulu membocorkan field
     // privat lewat `keys`/`values`/`get`. Di dalam method tipenya sendiri `dict { ...self }` tetap membawa semuanya.
     ("json:: dan sebar ke dict atas struct berfield privat", r#"package main

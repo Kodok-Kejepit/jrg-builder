@@ -1,6 +1,10 @@
 // Tabel bersama `tests/llvm_parity.rs` dan `tests/jit_parity.rs`; disisipkan lewat `include!`.
 
 const GAGAL_SAAT_JALAN: &[(&str, &str, &str, &str)] = &[
+    // #1192: batas potongan atas array di dalam nilai bertag, kalimat acuan.
+    ("potongan array bertag di luar batas",
+     "package main\npub fn main() {\n let v = len(env::args()) > 99 $ 5 : [1, 2, 3]\n wok(\"a\")\n wok(v[2:9])\n}",
+     "a", "di luar jangkauan"),
     // AGI-20261119-37 (#1178): sebar ke dict dan `json::get`/`has` dulu membaca field privat dan isi pegangan pustaka.
     ("sebar struct berfield privat ke dict di luar method-nya",
      "package main\nstruct V { pub o: string, s: string }\nimpl V { fn baru() -> V { V { o: \"a\", s: \"r\" } } }\n\

@@ -578,6 +578,26 @@ static void jrg_lukis_salin(void *p0, uint32_t l0) {
 
 void jrg_any_salin(JrgAny *a) { jrg_lukis_salin(a, JRG_L_ANY); }
 
+// `v[lo:hi]` atas array di dalam kotak (batasnya sudah diperiksa codegen): ukuran elemen dari lukisan tagnya.
+// 0 kalau isinya tak terlukis (ukurannya tidak diketahui di sini).
+int32_t jrg_potong_bertag(JrgAny *hasil, const JrgAny *v, int64_t lo, int64_t hi) {
+    uint32_t e = (uint32_t)v->tag >> 8;
+    const JrgSlice *s = (const JrgSlice *)&v->isi;
+    int64_t n = hi - lo;
+    JrgSlice baru = { 0, 0 };
+    if (n > 0) {
+        if ((e & 15) == 0 || (e & 15) == JRG_L_BURAM) return 0;
+        int64_t uk = jrg_lukis_ukuran(e);
+        baru.ptr = jrg_alloc(jrg_kali(n, uk), 8);
+        memcpy(baru.ptr, (const char *)s->ptr + lo * uk, (size_t)(n * uk));
+        baru.len = n;
+    }
+    memset(hasil, 0, sizeof *hasil);
+    hasil->tag = v->tag;
+    memcpy(&hasil->isi, &baru, sizeof baru);
+    return 1;
+}
+
 // 1 kalau kotak `a` memuat nilai tanpa padanan JSON native (struct, enum, tuple, handle) di kedalaman mana pun:
 // `json::stringify` atas wadah berisi nilai bertag memilih penyandi native atau cadangan jembatan SAAT JALAN.
 int32_t jrg_json_ada_buram(const JrgAny *a) {

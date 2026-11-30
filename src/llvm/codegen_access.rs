@@ -1389,19 +1389,39 @@ impl Codegen {
         self.terminate(format!("br i1 {}, label %{}, label %{}", teks, lt, lb));
         self.start_block(lt);
         let s = self.buka_any(v, &JrgType::Str, span)?;
+        let (lo2, hi2) = (lo.clone(), hi.clone());
         let r = self.potong_string_val(&s, lo, hi, span)?;
         let k = self.kotak_any(&r, span)?;
         self.emit(format!("store %JrgAny {}, ptr {}", k.text, hasil));
         self.terminate(format!("br label %{}", lz));
         self.start_block(lb);
-        // Array dan tuple bertag bisa dipotong di acuan; tipe elemennya tidak diketahui di sini.
+        // Array bertag dipotong lewat lukisan isinya (`jrg_potong_bertag`); tuple bertag belum.
         let (a, b, c) = (self.fresh("ptgt."), self.fresh("ptgt."), self.fresh("ptgt."));
         self.emit(format!("{} = icmp eq i32 {}, {}", a, tag.text, TAG_SLICE));
         self.emit(format!("{} = icmp eq i32 {}, {}", b, tag.text, TAG_BURAM));
         self.emit(format!("{} = or i1 {}, {}", c, a, b));
-        let (lg, ll) = (self.fresh_label("ptgt.gagal."), lk);
+        let (lg, ll, lt2) = (self.fresh_label("ptgt.gagal."), lk, self.fresh_label("ptgt.tupel."));
         self.terminate(format!("br i1 {}, label %{}, label %{}", c, ll, lg));
         self.start_block(ll);
+        let larik = self.fresh_label("ptgt.larik.");
+        self.terminate(format!("br i1 {}, label %{}, label %{}", a, larik, lt2));
+        self.start_block(larik);
+        let panjang = self.fresh("ptgt.");
+        self.emit(format!("{} = extractvalue %JrgAny {}, 1, 1", panjang, v.text));
+        let panjang = Val { text: panjang, ty: JrgType::I64 };
+        if let Some((lo_v, hi_v)) = self.batas_potongan_dicek(lo2, hi2, &panjang, span)? {
+            let (asal, rc, ok) = (self.spill_to_place(v), self.fresh("ptgt."), self.fresh("ptgt."));
+            self.ensure_extern("declare i32 @jrg_potong_bertag(ptr, ptr, i64, i64)", "jrg_potong_bertag");
+            self.emit(format!("{} = call i32 @jrg_potong_bertag(ptr {}, ptr {}, i64 {}, i64 {})",
+                              rc, hasil, asal, lo_v.text, hi_v.text));
+            self.emit(format!("{} = icmp eq i32 {}, 0", ok, rc));
+            let vv = v.clone();
+            self.gagal_bila(&ok, |cg| cg.panik_tipe_any(&vv, |t| format!(
+                "potongan atas `{}` di dalam nilai bertag belum didukung backend LLVM — beri anotasi tipe \
+                 di tempat nilainya diikat (`let a: []int = ..`)", t)));
+        }
+        self.terminate(format!("br label %{}", lz));
+        self.start_block(lt2);
         self.panik_tipe_any(v, |t| format!(
             "potongan atas `{}` di dalam nilai bertag belum didukung backend LLVM — beri anotasi tipe \
              di tempat nilainya diikat (`let a: []int = ..`)", t));

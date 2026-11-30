@@ -846,7 +846,7 @@ impl Codegen {
         }
         let m = self.codegen_expr(&args[0], Some(&JrgType::Str))?;
         // `panik(g)` atas `Galat` dari `tangkap`: dilempar ulang dengan kalimat `tangkap::pesan_lempar_ulang`.
-        if m.ty == JrgType::Struct(crate::interpreter::tangkap::NAMA.to_string()) {
+        if m.ty == JrgType::Struct(self.nama_galat()) {
             use crate::interpreter::tangkap::{CATATAN_AWAL, CATATAN_AKHIR};
             let tempat = self.spill_to_place(&m);
             let g = self.lokal_sementara(tempat, m.ty.clone(), span);
