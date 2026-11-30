@@ -9,6 +9,9 @@ use super::types::*;
 
 /// Kunci penanda di dict yang membawa struct milik program menyeberang (tidak bisa ditulis di JRG).
 pub const TANDA_STRUCT: &str = "\u{1}struct";
+/// Field privat sebuah struct (dipisah koma): registri privasi jembatan kosong, jadi `dok::render` dkk. dulu
+/// membaca field privat dari biner `--emit-llvm` (AGI-20261119-40, #1193).
+pub const TANDA_PRIVAT: &str = "\u{1}privat";
 /// Tag kotak dict bertanda (lihat `tandai_dict`), sama dengan `TAG_BERTANDA` di `jembatan/src/lib.rs`.
 pub const TAG_DICT_BERTANDA: i32 = 12;
 /// Penanda tuple milik program yang menyeberang sebagai dict berkunci `0`, `1`, ….
@@ -127,8 +130,11 @@ impl Codegen {
                 let ex = self.struct_ke_dict(&e, &v.ty, span);
                 // Struct di field-nya menyeberang sebagai kotak buram, dirakit lewat kait `@jemb.buram.N`.
                 self.pakai_jemb_buram = true;
-                let d = self.codegen_expr(&ex, None)?;
-                self.tandai_dict(&d, span)?
+                // Seluruh field menyeberang; yang privat disembunyikan builtin-nya lewat `TANDA_PRIVAT`.
+                let ruang = std::mem::replace(&mut self.baca_semua_field, true);
+                let d = self.codegen_expr(&ex, None);
+                self.baca_semua_field = ruang;
+                self.tandai_dict(&d?, span)?
             } else { v };
             let v = super::codegen_any::samakan_dict(&v);
             // Nilai fungsi: menyeberang sebagai kotak fungsi (handler `dok::serve` dititipkan jembatan ke thread biner).
@@ -368,6 +374,9 @@ impl Codegen {
         let teks = |t: &str| Expr::Literal(LitKind::Str(t.to_string()), span);
         let pasang = |k: Expr, v: Expr| Expr::Array { elems: vec![k, v], span };
         let mut isi = vec![pasang(teks(TANDA_STRUCT), teks(&crate::ruang_tipe::bersih(super::generik::dasar(nama))))];
+        let privat: Vec<&str> = layout.fields.iter().map(|(f, _)| f.as_str())
+            .filter(|f| crate::vm::visibilitas::periksa(super::generik::dasar(nama), f, None).is_err()).collect();
+        if !privat.is_empty() { isi.push(pasang(teks(TANDA_PRIVAT), teks(&privat.join(",")))); }
         for (f, ft) in &layout.fields {
             let _ = ft;
             let akses = Expr::Field { obj: Box::new(e.clone()), field: f.clone(), span };

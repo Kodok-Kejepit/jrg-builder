@@ -69,6 +69,8 @@ typedef struct JrgKo {
     // Pemilik logis: korutin yang dibuat `tangkap`/`jrg_masa_lindung` bertindak atas nama pemanggilnya (kunci, aktor
     // jembatan), seperti di dua mesin ber-thread yang menjalankannya di thread yang sama (AGI-20261119-13/20261120-17).
     struct JrgKo *wakil;
+    int tunggu;              // sedang menunggu kirim/terima channel (boleh menerima kebuntuan sebagai galat)
+    int buntu;               // kebuntuan ditemukan selagi ia menunggu di dalam `tangkap`
     const void *asan_bawah;  // wilayah stack-nya untuk ASan (cuma dipakai biner ber-`-fsanitize=address`)
     size_t asan_ukuran;
     struct JrgKo *next;
@@ -179,7 +181,11 @@ static void jrg_ko_jadwal(void) {
             jrg_ko_pindah(k);
             return;
         }
-        if (jrg_ko_tidur_daftar == 0) jrg_ko_buntu();
+        if (jrg_ko_tidur_daftar == 0) {
+            // Penunggu channel di dalam `tangkap`: kebuntuannya jadi galatnya, seperti di dua mesin ber-thread.
+            if (jrg_ko_kini->tunggu && jrg_ko_kini->wakil) { jrg_ko_kini->buntu = 1; return; }
+            jrg_ko_buntu();
+        }
         // Yang tidur cuma `select` yang putarannya gagal tanpa ada yang berubah sejak putaran itu dimulai: buntu.
         {
             int semua = 1;
@@ -446,6 +452,30 @@ static JrgTunggu *jrg_ch_ambil(JrgTunggu **kepala, JrgTunggu **ekor) {
     return t;
 }
 
+static void jrg_ch_cabut(JrgTunggu **kepala, JrgTunggu **ekor, JrgTunggu *t) {
+    JrgTunggu *sebelum = 0;
+    for (JrgTunggu *x = *kepala; x; sebelum = x, x = x->next) {
+        if (x != t) continue;
+        if (sebelum) sebelum->next = x->next; else *kepala = x->next;
+        if (*ekor == x) *ekor = sebelum;
+        return;
+    }
+}
+
+// Tunggu di antrean channel; kebuntuan di dalam `tangkap` mencabut tunggunya lalu gagal (AGI-20261119-41).
+static void jrg_ko_tunggu_ch(JrgTunggu **kepala, JrgTunggu **ekor, JrgTunggu *saya) {
+    jrg_ko_kini->tunggu = 1;
+    jrg_ko_jadwal();
+    jrg_ko_kini->tunggu = 0;
+    if (!saya->beres && jrg_ko_kini->buntu) {
+        static const char pesan[] =
+            "kebuntuan: semua goroutine sedang menunggu channel atau kunci dan tidak ada yang bisa melanjutkan";
+        jrg_ko_kini->buntu = 0;
+        jrg_ch_cabut(kepala, ekor, saya);
+        jrg_panic((const unsigned char *)pesan, (int64_t)(sizeof pesan - 1));
+    }
+}
+
 // Elemen `()` berukuran 0 dan penunjuknya boleh null; `memcpy` atas null tetap UB walau 0 byte.
 static void jrg_ch_salin(void *ke, const void *dari, size_t n) { if (n) memcpy(ke, dari, n); }
 
@@ -540,7 +570,7 @@ void jrg_chan_send(JrgChan *c, const void *v, int64_t esize) {
     (void)esize;
     JrgTunggu saya = { jrg_ko_kini, (void *)v, 0, 0 };
     jrg_ch_antre(&c->pengirim, &c->pengirim_ekor, &saya);
-    jrg_ko_jadwal();
+    jrg_ko_tunggu_ch(&c->pengirim, &c->pengirim_ekor, &saya);
     if (!saya.beres) jrg_ch_panik("channel sudah ditutup: tidak bisa kirim lagi");
 }
 
@@ -594,7 +624,7 @@ void jrg_chan_recv(JrgChan *c, void *out, int64_t esize) {
     if (r == 2) jrg_ch_panik("channel sudah ditutup dan kosong: tidak akan ada nilai lagi");
     JrgTunggu saya = { jrg_ko_kini, out, 0, 0 };
     jrg_ch_antre(&c->penerima, &c->penerima_ekor, &saya);
-    jrg_ko_jadwal();
+    jrg_ko_tunggu_ch(&c->penerima, &c->penerima_ekor, &saya);
     if (!saya.beres) jrg_ch_panik("channel sudah ditutup dan kosong: tidak akan ada nilai lagi");
 }
 

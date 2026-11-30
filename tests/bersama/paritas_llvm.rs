@@ -1,6 +1,11 @@
 // Tabel bersama `tests/llvm_parity.rs` dan `tests/jit_parity.rs`; disisipkan lewat `include!`.
 
 const PARITAS_LLVM: &[(&str, &str)] = &[
+    // #1193: struct menyeberang jembatan membawa field privatnya (`\u{1}privat`) — `dok::render` dulu membacanya dari
+    // biner LLVM; kebuntuan menunggu channel di dalam `tangkap` jadi `Err`; `?` atas enum program gagal saat jalan.
+    ("dok::render tidak membaca field privat lewat jembatan", "package main\nstruct Induk { rahasia: string, pub a: int }\nstruct Anak : Induk { pub b: int }\nstruct Akun { pub nama: string, sandi: string }\nimpl Akun { fn r(self) { wok(dok::render(\"{{ nama }}-{{ sandi }}\", self)) } }\npub fn main() {\n let a = Akun { nama: \"budi\", sandi: \"rahasia\" }\n a.r()\n wok(dok::render(\"{{ a.sandi }}|{{ a.nama }}\", dict { a: a }))\n wok(dok::render(\"{{ rahasia }}|{{ a }}|{{ b }}\", Anak { rahasia: \"R\", a: 1, b: 2 }))\n}\n"),
+    ("kebuntuan channel di dalam tangkap jadi Err", "package main\npub fn main() {\n let ch2 = Chan::new(0)\n let r2 = tangkap(|| { ch2.send(99) })\n wok(r2.is_err())\n wok(ch2.try_recv())\n let ch1 = Chan::new(0)\n let r1 = tangkap(|| { <-ch1 })\n wok(r1.is_err(), ch1.try_send(5))\n}\n"),
+    ("? atas enum program gagal saat jalan", "package main\nenum Status { Ok, Err(string) }\nfn f() { let x = Status::Err(\"c\")?\n return 1 }\npub fn main() {\n match tangkap(|| f()) { Result::Ok(v) => wok(\"ok\", v), Result::Err(g) => wok(\"err\", g.pesan) }\n}\n"),
     // #1192: dulu di `BELUM_DIDUKUNG_LLVM` — potongan array di dalam nilai bertag (isi dari lukisan tagnya), larik
     // fungsi bawaan berbeda tipe hasil (hasilnya bertag lewat adaptor), `struct Galat` milik program di samping `tangkap`.
     ("potongan array di dalam nilai bertag", "package main\npub fn main() {\n let v = len(env::args()) > 99 $ 5 : [1, 2, 3]\n wok(v[0:2], v[1:], v[:0], v[-1:])\n let w = len(env::args()) > 99 $ 5 : [\"a\", \"b\", \"c\"]\n wok(w[-2:])\n let x = len(env::args()) > 99 $ 5 : [[1], [2, 3]]\n wok(x[1:], typeof(x[0:1]))\n}\n"),

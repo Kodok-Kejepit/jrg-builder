@@ -81,6 +81,16 @@ pub fn pasang_dari_deklarasi<'a>(decls: impl Iterator<Item = &'a crate::parser::
     );
 }
 
+/// Struct yang datang dari biner `--emit-llvm` lewat jembatan: privasinya sudah diratakan di sisi kompilator
+/// (penanda `\u{1}privat`). Tidak menimpa deklarasi yang sudah terdaftar.
+pub fn pasang_rata(nama: &str, semua: Vec<String>, privat: Vec<String>) {
+    let mut f = tabel_field().lock().unwrap_or_else(|p| p.into_inner());
+    if f.contains_key(nama) { return; }
+    f.insert(nama.to_string(), (None, semua));
+    drop(f);
+    tabel().lock().unwrap_or_else(|p| p.into_inner()).insert(nama.to_string(), (None, privat));
+}
+
 /// Apakah nama field ini pernah dideklarasikan privat oleh struct mana pun?
 pub fn perlu_diperiksa(field: &str) -> bool {
     tabel()

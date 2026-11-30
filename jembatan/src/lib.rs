@@ -55,6 +55,7 @@ const TANDA_TUPLE: &str = "\u{1}tuple";
 const TANDA_ENUM: &str = "\u{1}enum";
 const TANDA_VARIAN: &str = "\u{1}varian";
 const TANDA_ISI: &str = "\u{1}isi";
+const TANDA_PRIVAT: &str = "\u{1}privat";
 const TAG_BURAM: i32 = 10;
 
 const PESAN_MILIK_PROGRAM: &str = "nilai milik program (struct, enum, tuple, atau fungsi) tidak bisa diserahkan ke builtin ini dari backend `--emit-llvm` — ini celah backend, bukan salah programmu\n  bantuan: serahkan isinya sebagai dict, array, atau teks";
@@ -82,7 +83,7 @@ const SARANG_DALAM: usize = 1000;
 
 enum Rakit { Arr(Vec<VmValue>, *const KotakAny, usize, usize), Map(Peta, *const u8, usize, usize, String) }
 #[derive(Default)]
-struct Peta { m: HashMap<String, VmValue>, nama_struct: Option<String>, nama_enum: Option<String>, varian: Option<String>, tuple: bool, bertanda: bool }
+struct Peta { m: HashMap<String, VmValue>, nama_struct: Option<String>, nama_enum: Option<String>, varian: Option<String>, tuple: bool, bertanda: bool, privat: Option<String> }
 
 impl Peta {
     fn isi(&mut self, nama: String, nilai: VmValue) {
@@ -92,6 +93,9 @@ impl Peta {
             if let VmValue::Str(t) = &nilai { self.nama_struct = Some(t.to_string()); return; }
         }
         if nama == TANDA_TUPLE { self.tuple = true; return; }
+        if nama == TANDA_PRIVAT {
+            if let VmValue::Str(t) = &nilai { self.privat = Some(t.to_string()); return; }
+        }
         if nama == TANDA_ENUM || nama == TANDA_VARIAN {
             if let VmValue::Str(t) = &nilai {
                 if nama == TANDA_ENUM { self.nama_enum = Some(t.to_string()) } else { self.varian = Some(t.to_string()) }
@@ -111,7 +115,15 @@ impl Peta {
         // palsu atau struct program bernama sama — diberi label bernomor seperti `ruang_tipe` (AGI-20261120-10).
         let nama = |t: String| if jrgc::interpreter::galat_index::HANDLE_PUSTAKA.contains(&t.as_str()) {
             format!("{}{}0", t, jrgc::ruang_tipe::PENANDA) } else { t };
-        match self.nama_struct { Some(t) => VmValue::struktur(&nama(t), self.m), None => VmValue::map(self.m) }
+        match self.nama_struct {
+            Some(t) => {
+                let t = nama(t);
+                let privat = self.privat.map(|p| p.split(',').map(str::to_string).collect()).unwrap_or_default();
+                jrgc::vm::visibilitas::pasang_rata(&t, self.m.keys().cloned().collect(), privat);
+                VmValue::struktur(&t, self.m)
+            }
+            None => VmValue::map(self.m),
+        }
     }
 }
 

@@ -876,7 +876,7 @@ impl Codegen {
             let en = self.instantiate_result(&JrgType::Any, &JrgType::Any);
             self.buka_any(&v, &JrgType::Enum(en), span)?
         } else { v };
-        let ename = match &v.ty { JrgType::Enum(n) => n.clone(), other => return Err(format!("[{}:{}] {}", span.lo.0, span.hi.0, crate::interpreter::pesan_sebar_bukan_hasil(&other.nama_typeof()))) };
+        let ename = match &v.ty { JrgType::Enum(n) => n.clone(), other => return self.tanya_bukan_hasil(&other.clone(), span) };
         let place = self.spill_to_place(&v);
         let tagptr = self.fresh("qtag.");
         self.emit(format!("{} = getelementptr {}, ptr {}, i32 0, i32 0", tagptr, v.ty.llvm_ty(), place));
@@ -978,8 +978,22 @@ impl Codegen {
             self.emit(format!("{} = getelementptr {}, ptr {}, i32 0, i32 0", ofp, ok_payload_struct, blobptr_ok));
             Ok(self.load_place(&ofp, &t))
         } else {
-            Err(format!("[{}:{}] {}", span.lo.0, span.hi.0, crate::interpreter::pesan_sebar_bukan_hasil(&v.ty.nama_typeof())))
+            self.tanya_bukan_hasil(&v.ty.clone(), span)
         }
+    }
+
+    /// `?` atas yang bukan `Option`/`Result` gagal SAAT JALAN seperti dua mesin lain (dulu saat kompilasi, jadi
+    /// `tangkap` tidak bisa menangkapnya); enum milik program disebut namanya saja, kalimat acuan.
+    fn tanya_bukan_hasil(&mut self, ty: &JrgType, span: Span) -> Result<Val, String> {
+        let nama = match ty {
+            JrgType::Enum(n) => crate::ruang_tipe::bersih(super::generik::dasar(n)).into_owned(),
+            t => t.nama_typeof(),
+        };
+        let lama = self.span_kini.replace(span);
+        let r = self.gagal_sesudah_argumen(&crate::interpreter::pesan_sebar_bukan_hasil(&nama), &[]);
+        self.span_kini = lama;
+        r?;
+        Ok(Val { text: "zeroinitializer".into(), ty: JrgType::Any })
     }
 
 }

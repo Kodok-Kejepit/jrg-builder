@@ -383,7 +383,7 @@ impl Interpreter {
                     Err(Signal::Continue(l)) => crate::host::galat_baris(
                         &format!("goroutine error: stray signal: {}", Signal::Continue(l))),
                     Err(Signal::RuntimeError(e)) =>
-                        crate::host::galat_baris(&format!("goroutine error: {}", e)),
+                        crate::host::galat_baris(&format!("goroutine error: {}", crate::terjemah::t(&e.to_string()))),
                 }
             });
         match spawn_result {
