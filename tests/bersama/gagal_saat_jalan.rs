@@ -54,6 +54,13 @@ const GAGAL_SAAT_JALAN: &[(&str, &str, &str, &str)] = &[
     ("from_pairs dengan pasangan tiga unsur",
      "package main\npub fn main() {\n wok(\"mulai\")\n wok(dict::from_pairs([[\"a\", 1, 2]]))\n}",
      "mulai", "dapat 3 elemen"),
+    // #1304: sebar dict ke struct — kunci liar (terurut pertama) dan field wajib yang tak ada, SAAT JALAN.
+    ("sebar dict berkunci liar ke struct",
+     "package main\nstruct P { pub a: int, pub b: int = 2 }\npub fn main() {\n wok(\"mulai\")\n wok(P { a: 1, ...{\"z\": 9, \"y\": 1} })\n}",
+     "mulai", "membawa field `y` yang tidak dideklarasikan struct `P`"),
+    ("sebar dict tanpa field wajib ke struct",
+     "package main\nstruct P { pub a: int, pub b: int = 2 }\npub fn main() {\n wok(\"mulai\")\n wok(P { ...{\"b\": 9} })\n}",
+     "mulai", "field `a` wajib diisi"),
     ("spread kurang lewat var",
      "package main\npub fn main() {\n var f = |a, b| a + b\n var v = [1]\n wok(\"mulai\")\n wok(f(...v))\n}",
      "mulai", "parameter `b` (posisi 2) wajib diisi"),

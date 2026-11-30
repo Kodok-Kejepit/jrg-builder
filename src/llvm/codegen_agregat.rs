@@ -107,6 +107,10 @@ impl Codegen {
         let mut set_mask = vec![false; layout.fields.len()];
         if let Some(sp) = spread {
             let (sptr, spty) = self.get_place(sp)?;
+            if matches!(spty, JrgType::Dict(_) | JrgType::DictCampur(_)) {
+                let d = self.lokal_sementara(sptr, spty.clone(), span);
+                self.sebar_dict_ke_struct(&d, &sname, &sty, &layout, &slot, fields, &mut set_mask, span)?;
+            } else {
             // Basis bertipe struct LAIN: field-nya harus bagian dari sasaran, dengan tipe yang sama.
             let asal = match &spty {
                 JrgType::Struct(n) => self.types.structs.get(n).cloned(),
@@ -155,6 +159,7 @@ impl Codegen {
                 self.emit(format!("{} = getelementptr {}, ptr {}, i32 0, i32 {}", dst, sty.llvm_ty(), slot, ke));
                 self.simpan_slot(&dst, &slot_ty, &v);
                 set_mask[ke] = true;
+            }
             }
         }
         for fi in fields {
@@ -996,4 +1001,85 @@ impl Codegen {
         Ok(Val { text: "zeroinitializer".into(), ty: JrgType::Any })
     }
 
+}
+
+impl Codegen {
+    /// `P { a: 1, ...d }` atas dict: kunci yang bukan field gagal SAAT JALAN (kunci terurut pertama, seperti acuan);
+    /// tiap field yang tidak ditulis diambil dari `d` kalau ada, selain itu default-nya atau galat field wajib.
+    #[allow(clippy::too_many_arguments)]
+    fn sebar_dict_ke_struct(&mut self, d: &Expr, sname: &str, sty: &JrgType, layout: &super::types::StructLayout,
+                            slot: &str, fields: &[FieldInit], set_mask: &mut [bool], span: Span) -> Result<(), String> {
+        let teks = |t: &str| Expr::Literal(LitKind::Str(t.to_string()), span);
+        let id = |n: &str| Expr::Ident(n.to_string(), span);
+        let bawaan = |seg: &[&str], a: Vec<Expr>| Expr::Call { func: Box::new(Expr::PathExpr {
+            segments: std::iter::once(String::new()).chain(seg.iter().map(|s| s.to_string())).collect(), span }), args: a, span };
+        let biner = |op: BinaryOp, a: Expr, b: Expr| Expr::Binary { op, lhs: Box::new(a), rhs: Box::new(b), span };
+        // Kunci liar.
+        let k = "$sebar_k";
+        let sah = layout.fields.iter().map(|(f, _)| biner(BinaryOp::Eq, id(k), teks(f)))
+            .reduce(|a, b| biner(BinaryOp::Or, a, b)).unwrap_or(Expr::Literal(LitKind::Bool(false), span));
+        let saring = Expr::Closure { params: vec![FnParam { is_variadic: false, is_mut: false, borrow: BorrowKind::None,
+            pattern: Pattern::Ident { name: k.into(), is_mut: false, span }, ty: TypeExpr::Inferred, default: None,
+            lifetime: None, span }], is_move: false, ret: None,
+            body: std::sync::Arc::new(Expr::Unary { op: UnaryOp::Not, expr: Box::new(sah), span }), span };
+        let liar = bawaan(&["arr", "filter"], vec![bawaan(&["dict", "keys"], vec![d.clone()]), saring]);
+        const TANDA: &str = "\u{2}KUNCI\u{2}";
+        let kalimat = crate::interpreter::galat_index::sebar_field_liar(&format!("struct `{}`", sname), TANDA);
+        let (awal, akhir) = kalimat.split_once(TANDA).unwrap_or((&kalimat, ""));
+        let l = "$sebar_liar";
+        let pesan = biner(BinaryOp::Add, biner(BinaryOp::Add, teks(awal),
+            Expr::Index { obj: Box::new(id(l)), idx: Box::new(Expr::Literal(LitKind::Int(0), span)), span }), teks(akhir));
+        let periksa = Stmt::If(IfStmt { init: None,
+            cond: Box::new(biner(BinaryOp::Gt, bawaan(&["len"], vec![id(l)]), Expr::Literal(LitKind::Int(0), span))),
+            then: Block { stmts: vec![Stmt::Expr(Box::new(bawaan(&["panik"], vec![pesan])))], tail: None, span },
+            else_ifs: vec![], else_: None, span });
+        let blok = Expr::Block(Block { stmts: vec![Stmt::Let(LetStmt { pattern: Pattern::Ident { name: l.into(), is_mut: false, span },
+            ty: None, init: Box::new(liar), ownership: None, lifetime: None, is_mut: false, span }), periksa],
+            tail: None, span });
+        self.codegen_expr(&blok, None)?;
+        // Field yang tidak ditulis.
+        let ditulis: std::collections::HashSet<&str> = fields.iter().map(|f| f.name.as_str()).collect();
+        let raw = self.tables.field_rata(sname);
+        let spty_d = self.peek_expr_type(d).unwrap_or(JrgType::Any);
+        for (i, (fname, slot_ty)) in layout.fields.iter().enumerate() {
+            if ditulis.contains(fname.as_str()) { continue; }
+            let tujuan = slot_ty.tanpa_kotak();
+            let kosong = match raw.get(i).and_then(|(_, f)| f.default.clone()) {
+                Some(e) => *e,
+                None => bawaan(&["panik"], vec![teks(&crate::interpreter::galat_index::field_wajib(sname, fname))]),
+            };
+            let ambil = Expr::Ternary { cond: Box::new(bawaan(&["dict", "has"], vec![d.clone(), teks(fname)])),
+                then: Box::new(Expr::Index { obj: Box::new(d.clone()), idx: Box::new(teks(fname)), span }),
+                else_: Box::new(kosong), span };
+            // Isi dict berjenis skalar lain dari field-nya: disebut field-nya, bukan kalimat `coerce` tanpa nama.
+            if let JrgType::Dict(isi) = &spty_d {
+                let skalar = |t: &JrgType| matches!(t, JrgType::Bool | JrgType::Str | JrgType::Rune | JrgType::F64) || t.is_int();
+                if skalar(isi) && skalar(&tujuan) && **isi != tujuan && !(isi.is_int() && tujuan.is_int()) {
+                    return Err(super::galat::tandai(span, format!(
+                        "field `{}` dari basis sebar bertipe `{}`, sedangkan `{}.{}` bertipe `{}` — di backend \
+                         `--emit-llvm` tipe sebuah field tetap (interpreter dan `--vm` menyimpan tipe bersama \
+                         nilainya)\nbantuan: tulis field itu di literalnya, atau samakan tipenya",
+                        fname, isi.nama_typeof(), sname, fname, tujuan.nama_typeof())));
+                }
+            }
+            let x = self.codegen_expr(&ambil, Some(&tujuan))?;
+            let x = if x.ty == JrgType::Any && tujuan != JrgType::Any {
+                let buram = super::codegen_any::tag_untuk(&tujuan) == Some(super::codegen_any::TAG_BURAM)
+                    || self.kata_kotak(&tujuan).is_some();
+                if buram { self.buka_any(&x, &tujuan, span)? } else { self.buka_terperiksa(&x, &tujuan).unwrap_or(x) }
+            } else { self.coerce(&x, &tujuan) };
+            if x.ty != tujuan {
+                return Err(super::galat::tandai(span, format!(
+                    "field `{}` dari basis sebar bertipe `{}`, sedangkan `{}.{}` bertipe `{}` — di backend \
+                     `--emit-llvm` tipe sebuah field tetap (interpreter dan `--vm` menyimpan tipe bersama \
+                     nilainya)\nbantuan: tulis field itu di literalnya, atau samakan tipenya",
+                    fname, x.ty.nama_typeof(), sname, fname, tujuan.nama_typeof())));
+            }
+            let dst = self.fresh("spdd.");
+            self.emit(format!("{} = getelementptr {}, ptr {}, i32 0, i32 {}", dst, sty.llvm_ty(), slot, i));
+            self.simpan_slot(&dst, slot_ty, &x);
+            set_mask[i] = true;
+        }
+        Ok(())
+    }
 }

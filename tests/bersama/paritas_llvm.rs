@@ -6217,4 +6217,18 @@ pub fn main() {
     wok(json::pretty({"b": B::Kotak { p: 1, l: 2 }}))
 }
 "#),
+    // #1304: sebar dict ke literal struct (field yang tidak ditulis dari dict, sisanya default).
+    ("sebar dict ke literal struct", r#"package main
+struct P { pub a: int, pub b: int = 2 }
+struct A { pub x: int = 7 }
+struct B: A { pub y: int = 8 }
+struct S { pub a: int, rahasia: int = 3 }
+impl S { fn r(self) { return self.rahasia } }
+pub fn main() {
+    wok(P { a: 1, ...{"a": 9} }, P { ...{"a": 4, "b": 9} })
+    let d = {"a": 4, "b": 5}
+    wok(P { b: 1, ...d }, B { y: 1, ...{"y": 0} }, B { ...{"x": 3} })
+    wok(S { a: 1, ...{"a": 2} }.r(), S { a: 1, ...{"rahasia": 2} }.r())
+}
+"#),
 ];
