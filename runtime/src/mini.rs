@@ -1,6 +1,6 @@
-// runtime/src/mini.rs — jembatan mini: builtin murni yang intinya bersama `jrgc` (`numerik_inti`, `teks_inti`, `semver_inti`) dilayani
-// di runtime sendiri, dengan ABI `jrg_jembatan` yang sama. `jrg_jembatan` di `primitif.c` mencobanya lebih dulu; yang bukan
-// miliknya, atau nilai yang tak ia kenali utuh, diserahkan ke jembatan `jrgc` (`TIDAK`), jadi jawabannya tidak berubah.
+// runtime/src/mini.rs — jembatan mini: builtin murni yang intinya bersama `jrgc` (`numerik_inti`, `teks_inti`,
+// `semver_inti`, `gzip_inti`, `xml_inti`) dilayani di runtime sendiri, dengan ABI `jrg_jembatan` yang sama; `primitif.c`
+// mencobanya lebih dulu, dan yang bukan miliknya atau tak ia kenali utuh diserahkan ke jembatan `jrgc` (`TIDAK`).
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -11,8 +11,14 @@ use crate::{borrow_str, jrg_alloc};
 /// Bukan milik jembatan mini: `jrg_jembatan` meneruskannya ke pustaka jembatan.
 const TIDAK: i32 = -100;
 
+/// Sarang paling dalam yang dibaca, sama dengan `dok::numeric::SARANG_NILAI`; di bawahnya diserahkan ke jembatan.
+const SARANG_NILAI: usize = 512;
+
 /// Kotak sebagai `NilaiK`, atau `None` kalau isinya butuh jembatan untuk dibaca utuh (struct, rune, titipan, ..).
-unsafe fn ke_nilai(a: &KotakAny) -> Option<NilaiK> {
+unsafe fn ke_nilai(a: &KotakAny) -> Option<NilaiK> { ke_nilai_di(a, 0) }
+
+unsafe fn ke_nilai_di(a: &KotakAny, dalam: usize) -> Option<NilaiK> {
+    if dalam >= SARANG_NILAI && matches!(a.tag & 255, 6 | 7) { return None; }
     Some(match a.tag & 255 {
         0 => NilaiK::Nil,
         1 => NilaiK::Bool(a.a & 255 != 0),
@@ -23,8 +29,19 @@ unsafe fn ke_nilai(a: &KotakAny) -> Option<NilaiK> {
         6 => {
             let s = seragamkan(a, KATA_ARRAY);
             let p = s.a as *const KotakAny;
-            let isi = (0..s.b as usize).map(|i| ke_nilai(&*p.add(i))).collect::<Option<Vec<_>>>()?;
+            let isi = (0..s.b as usize).map(|i| ke_nilai_di(&*p.add(i), dalam + 1)).collect::<Option<Vec<_>>>()?;
             NilaiK::Larik { isi, tampil: String::new() }
+        }
+        7 => {
+            let s = seragamkan(a, KATA_DICT);
+            let p = s.a as *const u8;
+            let field = (0..s.b as usize).map(|i| {
+                let pas = p.add(i * LANGKAH as usize);
+                let k = *(pas as *const [u64; 2]);
+                let kunci = String::from(borrow_str(k[0] as *const u8, k[1] as i64));
+                Some((kunci, ke_nilai_di(&*(pas.add(16) as *const KotakAny), dalam + 1)?))
+            }).collect::<Option<Vec<_>>>()?;
+            NilaiK::Struktur { nama: String::from("dict"), field, tampil: String::new() }
         }
         _ => return None,
     })
@@ -81,7 +98,7 @@ fn ke_kotak(n: &NilaiK) -> Option<KotakAny> {
 
 /// Apakah `nama` dilayani jembatan mini (dipakai `jrgc` lewat salinan daftar yang sama).
 fn milik(nama: &str) -> bool {
-    [crate::numerik_inti::NAMA, crate::teks_inti::NAMA, crate::semver_inti::NAMA].iter().any(|d| d.contains(&nama))
+    [crate::numerik_inti::NAMA, crate::teks_inti::NAMA, crate::semver_inti::NAMA, crate::gzip_inti::NAMA, crate::xml_inti::NAMA].iter().any(|d| d.contains(&nama))
 }
 
 /// ABI `jrg_jembatan_panggil` tanpa kait: 0 nilai biasa, 1 `Ok`, 3 `Err`, -1 galat (kalimatnya di `out`), `TIDAK` bukan milik ini.
@@ -94,7 +111,9 @@ pub unsafe extern "C" fn jrg_jembatan_mini(nama: *const u8, nl: i64, args: *cons
     if !milik(nama) { return TIDAK; }
     let Some(masuk) = (0..n as usize).map(|i| ke_nilai(&*args.add(i))).collect::<Option<Vec<_>>>() else { return TIDAK };
     let jawab = crate::numerik_inti::panggil(nama, &masuk).or_else(|| crate::teks_inti::panggil(nama, &masuk))
-        .map(|r| r.map(Keluar::Nilai)).or_else(|| crate::semver_inti::panggil(nama, &masuk));
+        .map(|r| r.map(Keluar::Nilai)).or_else(|| crate::semver_inti::panggil(nama, &masuk))
+        .or_else(|| crate::gzip_inti::panggil(nama, &masuk))
+        .or_else(|| crate::xml_inti::panggil(nama, &masuk));
     let (kode, v) = match jawab {
         None => return TIDAK,
         Some(Err(e)) => { let (p, l) = bocorkan(e); out.write(KotakAny { tag: 5, sela: 0, a: p, b: l }); return -1; }

@@ -5,8 +5,13 @@
 use crate::interpreter::{err_value, ok_value, Interpreter, RuntimeError, Signal, Value};
 use crate::nilai_k::{Keluar, NilaiK};
 
-/// `Value` sejauh yang dibaca inti numerik: angka, teks, larik; selain itu cuma nama tipenya.
-pub(crate) fn ke_nilai(v: &Value) -> NilaiK {
+/// `Value` sejauh yang dibaca inti bersama: angka, teks, larik, dict; selain itu cuma nama tipenya. Di bawah
+/// `SARANG_NILAI` tingkat juga cuma nama tipenya — tidak ada inti yang membaca sedalam itu, dan stack tidak habis.
+pub(crate) fn ke_nilai(v: &Value) -> NilaiK { ke_nilai_di(v, 0) }
+
+pub(crate) const SARANG_NILAI: usize = 512;
+
+fn ke_nilai_di(v: &Value, dalam: usize) -> NilaiK {
     match v {
         Value::Nil => NilaiK::Nil,
         Value::Unit => NilaiK::Unit,
@@ -14,7 +19,12 @@ pub(crate) fn ke_nilai(v: &Value) -> NilaiK {
         Value::Int(n) => NilaiK::Int(*n),
         Value::Float(f) => NilaiK::Float(*f),
         Value::Str(s) => NilaiK::Str(s.to_string()),
-        Value::Array(a) => NilaiK::Larik { isi: a.iter().map(ke_nilai).collect(), tampil: String::new() },
+        Value::Array(a) if dalam < SARANG_NILAI =>
+            NilaiK::Larik { isi: a.iter().map(|x| ke_nilai_di(x, dalam + 1)).collect(), tampil: String::new() },
+        Value::Struct { name, fields } if name == "dict" && dalam < SARANG_NILAI => NilaiK::Struktur {
+            nama: name.clone(), field: fields.iter().map(|(k, x)| (k.clone(), ke_nilai_di(x, dalam + 1))).collect(),
+            tampil: String::new(),
+        },
         lain => NilaiK::Lain { tipe: lain.type_name(), tampil: String::new() },
     }
 }

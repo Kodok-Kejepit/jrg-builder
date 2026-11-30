@@ -18,6 +18,8 @@ pub mod kalimat_inti;
 pub mod numerik_inti;
 pub mod teks_inti;
 pub mod semver_inti;
+pub mod gzip_inti;
+pub mod xml_inti;
 pub mod diag;
 pub mod host;
 pub mod pipa;

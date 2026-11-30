@@ -120,6 +120,34 @@ fn main() {
   coba(|| d.zz)
 }
 "#),
+    ("gzip:: lewat jembatan mini", r#"fn coba(f) { match tangkap(f) { Result::Ok(v) => wok("ok", v), Result::Err(g) => wok("err", g.pesan) } }
+fn main() {
+  let z = gzip::compress("halo halo halo gzip ✓")
+  wok(len(z), z[0], z[1], arr::take(z, 12))
+  wok(gzip::decompress_text(z), gzip::decompress(gzip::compress([1, 2, 3, 255])))
+  wok(gzip::decompress([80, 75, 3, 4]), gzip::decompress([]))
+  wok(gzip::decompress_text(gzip::compress([255, 254])))
+  var r = z
+  r[len(r) - 6] = (r[len(r) - 6] + 1) % 256
+  wok(gzip::decompress(r))
+  coba(|| gzip::compress(5))
+  coba(|| gzip::decompress([1, 300]))
+  coba(|| gzip::decompress("teks"))
+}
+"#),
+    ("xml:: lewat jembatan mini", r#"fn coba(f) { match tangkap(f) { Result::Ok(v) => wok("ok", v), Result::Err(g) => wok("err", g.pesan) } }
+fn main() {
+  let d = xml::parse("<?xml version=\"1.0\"?><a x='1' y=\"&lt;&#x41;\">t<b/><![CDATA[<i>]]>&amp;</a>").unwrap()
+  wok(d)
+  wok(d.nama, d.atribut["y"], len(d.anak))
+  wok(xml::stringify(d))
+  wok(xml::parse("<!DOCTYPE r [<!ENTITY x SYSTEM \"file:///etc/passwd\">]><r>&x;</r>"), xml::parse("<a x='1' x='2'/>"))
+  wok(xml::escape("\"<&>\n"))
+  wok(xml::stringify({"nama": "p", "atribut": {"n": 5, "f": 1.5, "b": true}, "anak": ["hai & <x>"]}))
+  wok(xml::stringify({"nama": "a onload=x"}), xml::stringify(5), xml::stringify({"nama": "q", "anak": 3}))
+  coba(|| xml::parse(5))
+}
+"#),
     ("stack habis di main, defer tetap jalan", r#"fn turun(n: int) -> int { return turun(n + 1) + 1 }
 fn main() {
   defer wok("defer jalan")
