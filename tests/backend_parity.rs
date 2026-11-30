@@ -232,6 +232,11 @@ const DITOLAK_DUA_BACKEND: &[(&str, &str, &str, &str)] = &[
     ("var dibaca sesudah cabang yang tidak mengisinya", "package main\nstruct D { pub x: int }\npub fn main() { var d: D\n if len(\"ab\") > 5 { d = D { x: 1 } }\n wok(d.x) }", "`d` dibaca sebelum diisi", "`d` dibaca sebelum diisi"),
     // Parser pintar 2026-11-18: bentuk dari bahasa lain dijawab padanannya (`antrean-fase.md` "Parser pintar").
     ("parser: elif", "var x = 2\nif x == 1 {\n wok(1)\n} elif x == 2 {\n wok(2)\n}\n", "JRG tidak punya `elif`", "JRG tidak punya `elif`"),
+    ("parser: make(chan T, n) gaya Go", "package main\npub fn main() { let c = make(chan int, 1)\n wok(1) }", "`Chan::new(n)`", "`Chan::new(n)`"),
+    ("parser: fungsi panah JS", "package main\npub fn main() { let f = (a) => a + 1\n wok(1) }", "`|a, b| a + b`", "`|a, b| a + b`"),
+    ("parser: lambda Python", "package main\npub fn main() { let f = lambda a: a + 1\n wok(1) }", "`|a| a + 1`", "`|a| a + 1`"),
+    ("parser: for x of", "package main\npub fn main() { let a = [1]\n for x of a { wok(x) } }", "`for _, x in daftar", "`for _, x in daftar"),
+    ("parser: var y int gaya Go", "package main\npub fn main() { var y int = 5\n wok(1) }", "`var y: T = ..`", "`var y: T = ..`"),
     ("parser: def gaya Python", "def tambah(a, b):\n    return a + b\n", "fungsi di JRG ditulis `fn nama(a, b)", "fungsi di JRG ditulis `fn nama(a, b)"),
     ("parser: for gaya C", "for (var i = 0; i < 3; i += 1) { wok(i) }\nwok(\"sesudah\")\n", "`for (awal; syarat; langkah)` gaya C bukan bentuk JRG", "`for (awal; syarat; langkah)` gaya C bukan bentuk JRG"),
     ("parser: ternary gaya C", "let x = 1\nlet y = x > 0 ? 2 : 3\nwok(y)\n", "ternary di JRG ditulis `syarat $ a : b`", "ternary di JRG ditulis `syarat $ a : b`"),
@@ -10042,6 +10047,14 @@ fn bentuk_asing_jadi_satu_galat() {
         "pub fn main() {\n    for (var i = 0; i < 3; i += 1) {\n        wok(i)\n    }\n    wok(\"x\")\n}\n",
         "pub fn main() {\n    var x = 2\n    if x == 1 {\n        wok(1)\n    } elif x == 2 {\n        wok(2)\n    }\n}\n",
         "pub fn main() {\n    var x = 1\n    if (x = 5) {\n        wok(5)\n    } else {\n        wok(0)\n    }\n    wok(x)\n}\n",
+        // Parser pintar langkah 3 (#1196): kebiasaan Go/JS/Python, masing-masing satu galat.
+        "pub fn main() {\n    var x = 1\n    switch (x) { case 1: wok(1); break; default: wok(2) }\n    wok(x)\n}\n",
+        "pub fn main() {\n    try { wok(1) } catch (e) { wok(2) } finally { wok(3) }\n    wok(4)\n}\n",
+        "pub fn main() {\n    let a = [1, 2]\n    for x of a { wok(x) }\n    wok(a)\n}\n",
+        "pub fn main() {\n    var y int = 5\n    wok(1)\n}\n",
+        "pub fn main() {\n    let c = make(chan int, 1)\n    wok(1)\n}\n",
+        "pub fn main() {\n    let f = (a) => a + 1\n    wok(1)\n}\n",
+        "pub fn main() {\n    let f = lambda a, b: a + b\n    wok(1)\n}\n",
     ];
     // Mode skrip (tanpa `package`) memulihkan galat lewat jalurnya sendiri.
     let skrip = ["var x = 1\nif (x = 5) {\n    wok(5)\n} else if x == 2 {\n    wok(2)\n}\nwok(x)\n",

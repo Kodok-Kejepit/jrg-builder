@@ -674,6 +674,28 @@ impl Parser {
                 }
             }
         }
+        // `make(chan int, 1)` (Go).
+        if matches!(self.current().kind, TokenKind::KwChan) && matches!(kb(1), Some(TokenKind::LParen))
+            && matches!(kb(2), Some(TokenKind::Ident(n)) if n == "make") {
+            return Some("`make(chan T, n)` gaya Go bukan bentuk JRG — channel dibuat `Chan::new(n)` (`n` = kapasitas, \
+                         0 tanpa penyangga)".to_string());
+        }
+        // `(a, b) => a + b` (JavaScript): kurung sudah dibaca sebagai ekspresi, `=>` tak punya tempat.
+        if matches!(self.current().kind, TokenKind::FatArrow) && matches!(kb(1), Some(TokenKind::RParen | TokenKind::Ident(_))) {
+            return Some("fungsi tanpa nama di JRG ditulis `|a, b| a + b` (atau `|a| { .. }`), bukan `(a, b) => ..`".to_string());
+        }
+        // `lambda a: a + 1` (Python): `lambda a` dibaca dua nama, `:` tak punya tempat.
+        if matches!(self.current().kind, TokenKind::Colon) {
+            let mut i = self.pos;
+            while let Some(j) = i.checked_sub(1) {
+                match &self.tokens[j].kind {
+                    TokenKind::Ident(n) if n == "lambda" =>
+                        return Some("`lambda a: ..` (Python) bukan bentuk JRG — fungsi tanpa nama ditulis `|a| a + 1`".to_string()),
+                    TokenKind::Ident(_) | TokenKind::Comma => i = j,
+                    _ => break,
+                }
+            }
+        }
         // `i++`: `+` pertama sudah dimakan operator biner.
         if matches!(self.current().kind, TokenKind::Plus)
             && matches!(kb(1), Some(TokenKind::Plus))

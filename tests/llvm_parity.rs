@@ -998,7 +998,7 @@ const DITOLAK_INTERP_DAN_LLVM: &[(&str, &str, &str, &str)] = &[
     // Dulu di `BELUM_DIDUKUNG_LLVM`, padahal ditolak PARSER untuk semua mesin: `make(chan T, n)` bukan JRG
     // (`Chan::new(n)`), jadi bukan celah backend (#1192).
     ("make(chan T, n) gaya Go", "package main\npub fn main() {\n    var c: chan int = make(chan int, 1)\n    wok(1)\n}",
-     "`chan`", "`chan`"),
+     "`Chan::new(n)`", "`Chan::new(n)`"),
     ("kebuntuan: Future membaca pointer di tengah ptr::update yang menunggunya (AGI-20261120-17)", "fn main() {\n    let p = ptr::new(1)\n    ptr::update(p, |x| { let f = Future::new(|| ptr::get(p)); x + future::await(f) })\n    wok(\"tidak sampai\")\n}\n",
      "kebuntuan: semua goroutine sedang menunggu channel", "kebuntuan: semua goroutine sedang menunggu channel"),
     ("kebuntuan: dua kunci AB-BA (AGI-20261119-44)", "fn main() {\n    let m1 = Mutex::new()\n    let m2 = Mutex::new()\n    let siap = Chan::new(0)\n    m1.lock()\n    spawn { m2.lock(); siap <- true; m1.lock() }\n    <-siap\n    m2.lock()\n    wok(\"tidak sampai\")\n}\n",
