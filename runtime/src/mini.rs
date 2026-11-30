@@ -1,5 +1,5 @@
 // runtime/src/mini.rs — jembatan mini: builtin murni yang intinya bersama `jrgc` (`numerik_inti`, `teks_inti`,
-// `semver_inti`, `gzip_inti`, `xml_inti`) dilayani di runtime sendiri, dengan ABI `jrg_jembatan` yang sama; `primitif.c`
+// `semver_inti`, `gzip_inti`, `xml_inti`, `url_inti`, `toml_inti`) dilayani di runtime sendiri, dengan ABI `jrg_jembatan` yang sama; `primitif.c`
 // mencobanya lebih dulu, dan yang bukan miliknya atau tak ia kenali utuh diserahkan ke jembatan `jrgc` (`TIDAK`).
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -98,7 +98,7 @@ fn ke_kotak(n: &NilaiK) -> Option<KotakAny> {
 
 /// Apakah `nama` dilayani jembatan mini (dipakai `jrgc` lewat salinan daftar yang sama).
 fn milik(nama: &str) -> bool {
-    [crate::numerik_inti::NAMA, crate::teks_inti::NAMA, crate::semver_inti::NAMA, crate::gzip_inti::NAMA, crate::xml_inti::NAMA].iter().any(|d| d.contains(&nama))
+    [crate::numerik_inti::NAMA, crate::teks_inti::NAMA, crate::semver_inti::NAMA, crate::gzip_inti::NAMA, crate::xml_inti::NAMA, crate::url_inti::NAMA, crate::toml_inti::NAMA].iter().any(|d| d.contains(&nama))
 }
 
 /// ABI `jrg_jembatan_panggil` tanpa kait: 0 nilai biasa, 1 `Ok`, 3 `Err`, -1 galat (kalimatnya di `out`), `TIDAK` bukan milik ini.
@@ -113,7 +113,9 @@ pub unsafe extern "C" fn jrg_jembatan_mini(nama: *const u8, nl: i64, args: *cons
     let jawab = crate::numerik_inti::panggil(nama, &masuk).or_else(|| crate::teks_inti::panggil(nama, &masuk))
         .map(|r| r.map(Keluar::Nilai)).or_else(|| crate::semver_inti::panggil(nama, &masuk))
         .or_else(|| crate::gzip_inti::panggil(nama, &masuk))
-        .or_else(|| crate::xml_inti::panggil(nama, &masuk));
+        .or_else(|| crate::xml_inti::panggil(nama, &masuk))
+        .or_else(|| crate::url_inti::panggil(nama, &masuk))
+        .or_else(|| crate::toml_inti::panggil(nama, &masuk));
     let (kode, v) = match jawab {
         None => return TIDAK,
         Some(Err(e)) => { let (p, l) = bocorkan(e); out.write(KotakAny { tag: 5, sela: 0, a: p, b: l }); return -1; }

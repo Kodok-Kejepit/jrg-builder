@@ -148,6 +148,36 @@ fn main() {
   coba(|| xml::parse(5))
 }
 "#),
+    ("url:: lewat jembatan mini", r#"fn coba(f) { match tangkap(f) { Result::Ok(v) => wok("ok", v), Result::Err(g) => wok("err", g.pesan) } }
+fn main() {
+  let u = url::parse("HTTPS://Pak:rahasia@Contoh.ID:443/a/./b/../c?x=1&y#f").unwrap()
+  wok(u)
+  wok(u.host, u.port, u.jalur)
+  wok(url::parse("http://[0:0::1]:81/%2e%2E/x"), url::parse("http://a b/"), url::parse("http://0x7f.1/"))
+  wok(url::build({"skema": "https", "host": "contoh.id", "port": 8080, "jalur": "/x", "query": "a=1"}))
+  wok(url::build({"skema": "http", "host": "a:6379"}))
+  coba(|| url::build({"skema": "http", "zz": 1, "aa": 2}))
+  wok(url::join("http://a/b/c/d;p?q", "../g"), url::join("http://a/b/c/d;p?q", "//g"))
+  wok(url::query_parse("a=1&b=%20x&a=2&c"), url::query_parse("%zz"))
+  wok(url::query_build({"b": "x y", "a": 1}), url::query_build([["k", "é&"], ["k", 2]]))
+  coba(|| url::parse(5))
+  coba(|| url::query_build([1]))
+  coba(|| url::build("x"))
+}
+"#),
+    ("toml:: lewat jembatan mini", r#"fn coba(f) { match tangkap(f) { Result::Ok(v) => wok("ok", v), Result::Err(g) => wok("err", g.pesan) } }
+fn main() {
+  let src = "judul = \"a\\tb\"\nx.y = 1_000\n[t]\nf = -1.5e3\nh = 0xff\nw = 1979-05-27 07:32:00Z\n[[l]]\nn = 1\n[[l]]\n[a.b]\n[a]\nc = [1, \"x\", [true], {k = 2},]\n"
+  let d = toml::parse(src).unwrap()
+  wok(d)
+  wok(d.t.h, d["x"]["y"], len(d.l))
+  wok(toml::stringify(d))
+  wok(toml::parse("a = 1\na = 2"), toml::parse("a = 9223372036854775808"), toml::parse("a = 2023-02-29"))
+  wok(toml::stringify({"b": [1, 2.5], "a": "x\"y", "s": {"k": true}, "l": [{"n": 1}, {"n": 2}]}))
+  wok(toml::stringify(5), toml::stringify({"a": [1, [2]]}))
+  coba(|| toml::parse(5))
+}
+"#),
     ("stack habis di main, defer tetap jalan", r#"fn turun(n: int) -> int { return turun(n + 1) + 1 }
 fn main() {
   defer wok("defer jalan")

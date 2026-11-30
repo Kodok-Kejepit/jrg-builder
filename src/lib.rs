@@ -20,6 +20,8 @@ pub mod teks_inti;
 pub mod semver_inti;
 pub mod gzip_inti;
 pub mod xml_inti;
+pub mod url_inti;
+pub mod toml_inti;
 pub mod diag;
 pub mod host;
 pub mod pipa;

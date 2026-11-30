@@ -96,7 +96,9 @@ impl Codegen {
         // atas dict berkunci itu juga dijawabnya; yang lain (titipan, tuple, kunci hilang) gagal keras saat jalan di kernel.
         let mini = (crate::numerik_inti::NAMA.contains(&nama) && nama != "dok::stat_linreg")
             || crate::teks_inti::NAMA.contains(&nama) || crate::semver_inti::NAMA.contains(&nama)
-            || crate::gzip_inti::NAMA.contains(&nama) || crate::xml_inti::NAMA.contains(&nama) || nama == "::field";
+            || crate::gzip_inti::NAMA.contains(&nama) || crate::xml_inti::NAMA.contains(&nama)
+            || crate::url_inti::NAMA.contains(&nama)
+            || crate::toml_inti::NAMA.contains(&nama) || nama == "::field";
         if self.jembatan_cadangan || mini { super::JEMBATAN_CADANGAN.store(true, std::sync::atomic::Ordering::Relaxed); }
         else { super::PAKAI_JEMBATAN.store(true, std::sync::atomic::Ordering::Relaxed); }
         if std::env::var_os("JRGC_LOG_JEMBATAN").is_some() { eprintln!("[jembatan] {}", nama); }

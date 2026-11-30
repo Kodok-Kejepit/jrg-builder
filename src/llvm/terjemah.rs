@@ -18,7 +18,9 @@ fn runtime() -> &'static str {
                     include_str!("../../runtime/src/teks_inti.rs"),
                     include_str!("../../runtime/src/semver_inti.rs"),
                     include_str!("../../runtime/src/gzip_inti.rs"),
-                    include_str!("../../runtime/src/xml_inti.rs")] {
+                    include_str!("../../runtime/src/xml_inti.rs"),
+                    include_str!("../../runtime/src/url_inti.rs"),
+                    include_str!("../../runtime/src/toml_inti.rs")] {
             literal(isi, &mut s);
         }
         s
