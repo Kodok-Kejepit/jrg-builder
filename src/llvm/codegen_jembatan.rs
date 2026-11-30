@@ -595,6 +595,8 @@ impl Codegen {
             let mut nilai = Vec::new();
             for (i, ft) in v.payload.field_types().iter().enumerate() {
                 let x = self.get_payload_field("%p", t, &ps, i, ft);
+                // `nil` tak terlukis di dict: dikotakkan, jadi `{"Some":null}` seperti acuan (dulu "tak punya padanan JSON").
+                let x = if matches!(x.ty, JrgType::Nil | JrgType::Unit) { self.kotak_any(&x, nol)? } else { x };
                 let tempat = self.spill_to_place(&x);
                 nilai.push(self.lokal_sementara(tempat, x.ty.clone(), nol));
             }

@@ -6207,4 +6207,14 @@ pub fn main() {
     wok(dict::from_pairs([("x", 1), ["y", 2]]))
 }
 "#),
+    // #1303: payload `nil` di JSON (`{"Some":null}`).
+    ("JSON enum berpayload nil", r#"package main
+enum B { Kotak { p: int, l: int } }
+pub fn main() {
+    wok(json::stringify(Option::Some(nil)))
+    wok(json::stringify([Option::Some(nil), Option::None]))
+    wok(json::stringify(Result::Ok(nil)))
+    wok(json::pretty({"b": B::Kotak { p: 1, l: 2 }}))
+}
+"#),
 ];
