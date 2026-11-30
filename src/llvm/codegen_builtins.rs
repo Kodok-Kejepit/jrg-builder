@@ -119,7 +119,8 @@ impl Codegen {
             _ if name.starts_with("chan::") && self.coba_nama_chan(&name[6..], args.len()) =>
                 return self.coba_builtin_chan(&name[6..], args, span),
             "json::parse" if args.len() == 1 => self.builtin_json_parse(&args[0], span),
-            "json::stringify" if args.len() == 1 => self.builtin_json_tulis(&args[0], None, span),
+            // `dok::json_encode` adalah penyandi yang sama (`dok::json::encode` → `stringify_pub`), kalimat galatnya juga.
+            "json::stringify" | "dok::json_encode" if args.len() == 1 => self.builtin_json_tulis(&args[0], None, span),
             "json::pretty" if args.len() == 1 || args.len() == 2 => self.builtin_json_tulis(&args[0], Some(args.get(1)), span),
             // Pintu sistem operasi (`jrg_os` di primitif.c) — cuma untuk `lapis.jrg`.
             "lapis::os" if args.len() == 4 && self.unit_lapis == Some(self.unit_kini) => self.builtin_lapis_os(args),

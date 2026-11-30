@@ -930,6 +930,13 @@ int64_t jrg_ko_siap_lain(void);
 // Dipancarkan codegen kalau ada isi buram yang bisa sampai ke jembatan (`jrg_buram_jembatan_isi`).
 __attribute__((weak)) void jrg_buram_jembatan_isi(const JrgAny *, JrgAny *);
 
+// Untuk jembatan mini (`runtime/src/mini.rs`): isi buram jadi dict bertanda kalau kaitnya dipancarkan; 0 kalau tidak.
+int32_t jrg_buram_ke_bertanda(const JrgAny *a, JrgAny *out) {
+    if (jrg_buram_jembatan_isi == 0) return 0;
+    jrg_buram_jembatan_isi(a, out);
+    return 1;
+}
+
 __attribute__((weak)) int32_t jrg_jembatan_panggil(const char *, int64_t, const JrgAny *, int64_t, JrgAny *, const JrgKait *);
 
 __attribute__((weak)) void jrg_jembatan_lepas_titipan(const JrgAny *);

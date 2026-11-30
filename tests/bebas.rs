@@ -178,6 +178,44 @@ fn main() {
   coba(|| toml::parse(5))
 }
 "#),
+    ("dok::json_encode native, dok::json_decode tanpa objek lewat jembatan mini", r#"struct T { a: int, b: string }
+enum E { A, B(int) }
+fn coba(f) { match tangkap(f) { Result::Ok(v) => wok("ok", v), Result::Err(g) => wok("err", g.pesan) } }
+fn main() {
+  wok(dok::json_encode({"a": 1, "b": [1, 2]}), dok::json_encode([1, 2.5, nil, "x"]), dok::json_encode(T { a: 1, b: "x" }))
+  wok(dok::json_encode(Some(3)), dok::json_encode(E::B(2)), dok::json_encode((1, "a")), dok::json_encode(()))
+  coba(|| dok::json_encode(1.0 / 0.0))
+  wok(dok::json_decode("[1, 2.5, null, \"é\", [true]]"), dok::json_decode("3"), dok::json_decode("\"x\""))
+  wok(dok::json_decode("{\"admin\": false, \"adm\\u0069n\": true}"), dok::json_decode("tidak"), dok::json_decode("1 2"))
+  wok(dok::json_decode("-1e999"), dok::json_decode("[1,"))
+  coba(|| dok::json_decode(5))
+}
+"#),
+    ("struct/tuple/enum milik program sebagai argumen jembatan mini", r#"struct Base { pub rahasia: int = 7, pub nama: string = "b", pub anak: Option<int> = None }
+struct T { pub a: int, pub b: string }
+fn main() {
+  let f = |x| x.rahasia
+  let g = |x| x.nama
+  wok(f(Base { rahasia: 5 }), g(Base {}))
+  let h = |x| x.anak
+  wok(h(Base {}))
+  let t = |x| x.1
+  wok(t((1, "dua")))
+  wok(toml::stringify(dict { a: (1, 2) }), toml::stringify({"x": T { a: 1, b: "q" }}))
+  wok(xml::stringify(T { a: 1, b: "q" }), semver::parse("1.0.0").is_ok())
+}
+"#),
+    ("field struct lewat closure tanpa tipe (::field atas struct buram)", r#"struct Base { rahasia: int = 7 }
+impl Base { fn intip(self, o) { let g = || o.rahasia
+ return g() }
+fn lewat(self, o) { let f = |x| x.rahasia
+ return f(o) }
+fn buka(self) { return |o| o.rahasia } }
+let b = Base {}
+wok(b.intip(Base { rahasia: 3 }), b.lewat(Base { rahasia: 5 }))
+let g = b.buka()
+wok(g(Base { rahasia: 4 }))
+"#),
     ("stack habis di main, defer tetap jalan", r#"fn turun(n: int) -> int { return turun(n + 1) + 1 }
 fn main() {
   defer wok("defer jalan")
