@@ -1592,7 +1592,11 @@ pub extern "C" fn jrg_panic_geser(x: i64, y: i64, bendera: i32, bit: i32) -> ! {
     let y: i128 = if bendera & 2 != 0 { y as u64 as i128 } else { y as i128 };
     let (op, balik) = if ke_kiri != 0 { ("<<", ">>") } else { (">>", "<<") };
     // `bit` negatif berarti tipe tak bertanda; hasilnya dihitung seperti acuan, di 128 bit.
-    let (lebar, tipe) = if bit < 0 { (-bit, "tak bertanda") } else { (bit, "bertanda") };
+    let (lebar, ekor) = if bit < 0 {
+        (-bit, " bit tak bertanda backend LLVM (dua mesin lain menghitung di 128 bit) — jalankan tanpa `--emit-llvm`, atau pakai float")
+    } else {
+        (bit, " bit bertanda backend LLVM (dua mesin lain menghitung di 128 bit) — jalankan tanpa `--emit-llvm`, atau pakai float")
+    };
     let xs = if bit < 0 { x as u64 as i128 } else { x as i128 };
     if y < 0 {
         eprint_line(format_args!(
@@ -1605,8 +1609,7 @@ pub extern "C" fn jrg_panic_geser(x: i64, y: i64, bendera: i32, bit: i32) -> ! {
     } else {
         let h = if ke_kiri != 0 { xs.wrapping_shl(y as u32) } else { xs >> y };
         eprint_line(format_args!(
-            "hasil `{} {} {}` = {} tidak muat di bilangan bulat {} bit {} backend LLVM (dua mesin lain menghitung di 128 bit) — jalankan tanpa `--emit-llvm`, atau pakai float",
-            xs, op, y, h, lebar, tipe));
+            "hasil `{} {} {}` = {} tidak muat di bilangan bulat {}{}", xs, op, y, h, lebar, ekor));
     }
     mati()
 }
@@ -1633,20 +1636,26 @@ fn luber(awal: &str, a: i64, b: i64, op: i32, bit: i32, bertanda: i32) -> ! {
         3 => ("/", x.checked_div(y)),
         _ => ("*", x.checked_mul(y)),
     };
-    let tipe = if bertanda != 0 { "bertanda" } else { "tak bertanda" };
+    // Ekor kalimat ditulis utuh per jenis: tabel terjemahan biner cuma memuat potongan yang ada sebagai literal.
+    let (ekor_bagi, ekor_bungkus, ekor_besar) = if bertanda != 0 {
+        (" bit bertanda backend LLVM (dua mesin lain menghitung di 128 bit) — jalankan tanpa `--emit-llvm`, atau pakai float",
+         " bit bertanda backend LLVM (dua mesin lain menghitung di 128 bit) — jalankan tanpa `--emit-llvm`, pakai float, \
+          atau tulis `math::wrap_add`/`wrap_sub`/`wrap_mul` kalau memang ingin membungkus di 64 bit",
+         " bit bertanda backend LLVM")
+    } else {
+        (" bit tak bertanda backend LLVM (dua mesin lain menghitung di 128 bit) — jalankan tanpa `--emit-llvm`, atau pakai float",
+         " bit tak bertanda backend LLVM (dua mesin lain menghitung di 128 bit) — jalankan tanpa `--emit-llvm`, pakai float, \
+          atau tulis `math::wrap_add`/`wrap_sub`/`wrap_mul` kalau memang ingin membungkus di 64 bit",
+         " bit tak bertanda backend LLVM")
+    };
     flush_stdout();
     match hasil {
         Some(h) if bit <= 64 && op == 3 => eprint_line(format_args!(
-            "{}hasil `{} {} {}` = {} tidak muat di bilangan bulat {} bit {} backend LLVM (dua mesin lain \
-             menghitung di 128 bit) — jalankan tanpa `--emit-llvm`, atau pakai float",
-            awal, x, simbol, y, h, bit, tipe)),
+            "{}hasil `{} {} {}` = {} tidak muat di bilangan bulat {}{}", awal, x, simbol, y, h, bit, ekor_bagi)),
         Some(h) if bit <= 64 => eprint_line(format_args!(
-            "{}hasil `{} {} {}` = {} tidak muat di bilangan bulat {} bit {} backend LLVM (dua mesin lain \
-             menghitung di 128 bit) — jalankan tanpa `--emit-llvm`, pakai float, atau tulis \
-             `math::wrap_add`/`wrap_sub`/`wrap_mul` kalau memang ingin membungkus di 64 bit",
-            awal, x, simbol, y, h, bit, tipe)),
+            "{}hasil `{} {} {}` = {} tidak muat di bilangan bulat {}{}", awal, x, simbol, y, h, bit, ekor_bungkus)),
         _ => eprint_line(format_args!(
-            "{}hasil `{} {} {}` kelewat besar buat bilangan bulat {} bit {} backend LLVM", awal, x, simbol, y, bit, tipe)),
+            "{}hasil `{} {} {}` kelewat besar buat bilangan bulat {}{}", awal, x, simbol, y, bit, ekor_besar)),
     }
     mati()
 }

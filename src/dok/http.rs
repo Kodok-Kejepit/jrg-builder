@@ -1113,8 +1113,10 @@ fn handle_connection(panggil: &mut PemanggilHandler, router_id: u64, mut stream:
                         // Awalan milik interpreter dibuang: badan 500 sama di dua mesin.
                         let e = e.to_string();
                         let e = e.strip_prefix("runtime error: ").unwrap_or(&e);
-                        crate::host::galat_baris(&format!(
-                            "dok::serve: {} {} gagal di handler: {}", method_kini, path_kini, e));
+                        // Dalam bahasa pesan, seperti galat lain; di LLVM isinya sudah diterjemahkan biner (idempoten).
+                        let e = &crate::terjemah::t(e);
+                        crate::host::galat_baris(&crate::terjemah::t(&format!(
+                            "dok::serve: {} {} gagal di handler: {}", method_kini, path_kini, e)));
                         (500, "text/plain; charset=utf-8".to_string(), format!("handler error: {}", e).into_bytes(), Vec::new())
                     }
                 }
