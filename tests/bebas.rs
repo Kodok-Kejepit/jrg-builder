@@ -469,7 +469,8 @@ fn kerangka_proyek_kernel_langsung_boot() {
 }
 
 /// Papan ketik USB (xHCI, `src/bebas/usb_xhci.c`): PS/2 dimatikan, jadi ketikan cuma bisa sampai lewat USB. Lewat
-/// `-kernel` (BAR di bawah 4 GiB) dan, kalau OVMF ada, image UEFI (serah terima firmware, BAR di atas 4 GiB).
+/// `-kernel` (BAR di bawah 4 GiB, juga di balik hub) dan, kalau OVMF ada, image UEFI (serah terima firmware, BAR di
+/// atas 4 GiB).
 #[test]
 fn papan_ketik_usb_lewat_xhci() {
     use std::io::{BufRead, Write};
@@ -484,18 +485,28 @@ fn papan_ketik_usb_lewat_xhci() {
     if img { susun.arg("--img").arg(dir.join("k.img")); }
     let out = susun.env("JRG_SOPAN", "1").stdin(Stdio::null()).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    let mut jalur: Vec<Vec<String>> = vec![vec!["-kernel".into(), dir.join("k.elf").display().to_string()]];
+    let kernel: Vec<String> = vec!["-kernel".into(), dir.join("k.elf").display().to_string()];
+    let langsung = "usb-kbd,bus=x.0";
+    // Di balik hub (QEMU `usb-hub`, full-speed): langsung, sesudah perangkat lain di port hub, dan hub di dalam hub.
+    let mut jalur: Vec<(Vec<String>, Vec<&str>)> = vec![
+        (kernel.clone(), vec![langsung]),
+        (kernel.clone(), vec!["usb-hub,bus=x.0,port=1", "usb-kbd,bus=x.0,port=1.1"]),
+        (kernel.clone(), vec!["usb-hub,bus=x.0,port=1", "usb-mouse,bus=x.0,port=1.1", "usb-kbd,bus=x.0,port=1.3"]),
+        (kernel.clone(), vec!["usb-hub,bus=x.0,port=1", "usb-hub,bus=x.0,port=1.2", "usb-kbd,bus=x.0,port=1.2.4"]),
+    ];
     if img {
-        jalur.push(vec!["-bios".into(), ovmf.display().to_string(), "-drive".into(),
-            format!("file={},format=raw", dir.join("k.img").display())]);
+        jalur.push((vec!["-bios".into(), ovmf.display().to_string(), "-drive".into(),
+            format!("file={},format=raw", dir.join("k.img").display())], vec![langsung]));
     }
-    for boot in jalur {
+    for (boot, perangkat) in jalur {
         let sok = std::env::temp_dir().join(format!("jrg-usb-{}.sock", std::process::id()));
         let _ = std::fs::remove_file(&sok);
         let mut q = Command::new("qemu-system-x86_64").args(&boot)
             .args(["-display", "none", "-serial", "stdio", "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04",
                    "-no-reboot", "-m", "512", "-cpu", "max", "-machine", "q35,accel=tcg,i8042=off",
-                   "-device", "qemu-xhci,id=x", "-device", "usb-kbd,bus=x.0", "-monitor"])
+                   "-device", "qemu-xhci,id=x"])
+            .args(perangkat.iter().flat_map(|d| ["-device", d]))
+            .arg("-monitor")
             .arg(format!("unix:{},server,nowait", sok.display()))
             .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
         let (kirim, terima) = std::sync::mpsc::channel();
@@ -520,7 +531,7 @@ fn papan_ketik_usb_lewat_xhci() {
         let _ = q.wait();
         let _ = std::fs::remove_file(&sok);
         let jawab: Vec<&String> = baris.iter().filter(|b| b.starts_with('[')).collect();
-        assert_eq!(jawab, ["[halo A1]", "[y?]"], "boot {:?}:\n{}", boot[0], baris.join("\n"));
+        assert_eq!(jawab, ["[halo A1]", "[y?]"], "boot {:?} {:?}:\n{}", boot[0], perangkat, baris.join("\n"));
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
