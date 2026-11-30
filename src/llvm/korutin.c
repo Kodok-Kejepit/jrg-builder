@@ -69,8 +69,9 @@ typedef struct JrgKo {
     // Pemilik logis: korutin yang dibuat `tangkap`/`jrg_masa_lindung` bertindak atas nama pemanggilnya (kunci, aktor
     // jembatan), seperti di dua mesin ber-thread yang menjalankannya di thread yang sama (AGI-20261119-13/20261120-17).
     struct JrgKo *wakil;
-    int tunggu;              // sedang menunggu kirim/terima channel (boleh menerima kebuntuan sebagai galat)
-    int buntu;               // kebuntuan ditemukan selagi ia menunggu di dalam `tangkap`
+    int tunggu;              // badan `tangkap` yang sedang menunggu channel/kunci/hasil (ada di `jrg_ko_penunggu`)
+    int buntu;               // kebuntuan ditemukan selagi ia menunggu: tunggunya jadi galat
+    struct JrgKo *tunggu_next;
     const void *asan_bawah;  // wilayah stack-nya untuk ASan (cuma dipakai biner ber-`-fsanitize=address`)
     size_t asan_ukuran;
     struct JrgKo *next;
@@ -161,6 +162,34 @@ static void jrg_ko_buntu(void) {
     jrg_panic((const unsigned char *)pesan, (int64_t)(sizeof pesan - 1));
 }
 
+// Badan `tangkap` (korutin ber-`wakil`) yang sedang menunggu, terbaru di depan (AGI-20261119-41).
+static JrgKo *jrg_ko_penunggu;
+
+static void jrg_ko_mulai_tunggu(void) {
+    JrgKo *k = jrg_ko_kini;
+    if (!k->wakil) return;
+    k->tunggu = 1;
+    k->tunggu_next = jrg_ko_penunggu;
+    jrg_ko_penunggu = k;
+}
+
+// 1 kalau tunggunya diakhiri kebuntuan (pemanggil mencabut dirinya dari antrean lalu `jrg_ko_gagal_buntu`).
+static int jrg_ko_selesai_tunggu(void) {
+    JrgKo *k = jrg_ko_kini;
+    if (!k->tunggu) return 0;
+    k->tunggu = 0;
+    for (JrgKo **p = &jrg_ko_penunggu; *p; p = &(*p)->tunggu_next) if (*p == k) { *p = k->tunggu_next; break; }
+    int b = k->buntu;
+    k->buntu = 0;
+    return b;
+}
+
+static void jrg_ko_gagal_buntu(void) {
+    static const char pesan[] =
+        "kebuntuan: semua goroutine sedang menunggu channel atau kunci dan tidak ada yang bisa melanjutkan";
+    jrg_panic((const unsigned char *)pesan, (int64_t)(sizeof pesan - 1));
+}
+
 // Yang tenggat tidurnya sudah lewat pindah ke antrean siap.
 static void jrg_ko_bangunkan(void) {
     int64_t kini = jrg_ko_jam();
@@ -183,7 +212,14 @@ static void jrg_ko_jadwal(void) {
         }
         if (jrg_ko_tidur_daftar == 0) {
             // Penunggu channel di dalam `tangkap`: kebuntuannya jadi galatnya, seperti di dua mesin ber-thread.
-            if (jrg_ko_kini->tunggu && jrg_ko_kini->wakil) { jrg_ko_kini->buntu = 1; return; }
+            // Penunggu terbaru di dalam `tangkap` (di korutin mana pun) yang menerima galatnya, seperti di dua mesin
+            // ber-thread; yang lain tetap menunggu dan dilaporkan di akhir kalau tetap buntu.
+            if (jrg_ko_penunggu) {
+                JrgKo *t = jrg_ko_penunggu;
+                t->buntu = 1;
+                if (t != jrg_ko_kini) jrg_ko_pindah(t);
+                return;
+            }
             jrg_ko_buntu();
         }
         // Yang tidur cuma `select` yang putarannya gagal tanpa ada yang berubah sejak putaran itu dimulai: buntu.
@@ -464,15 +500,11 @@ static void jrg_ch_cabut(JrgTunggu **kepala, JrgTunggu **ekor, JrgTunggu *t) {
 
 // Tunggu di antrean channel; kebuntuan di dalam `tangkap` mencabut tunggunya lalu gagal (AGI-20261119-41).
 static void jrg_ko_tunggu_ch(JrgTunggu **kepala, JrgTunggu **ekor, JrgTunggu *saya) {
-    jrg_ko_kini->tunggu = 1;
+    jrg_ko_mulai_tunggu();
     jrg_ko_jadwal();
-    jrg_ko_kini->tunggu = 0;
-    if (!saya->beres && jrg_ko_kini->buntu) {
-        static const char pesan[] =
-            "kebuntuan: semua goroutine sedang menunggu channel atau kunci dan tidak ada yang bisa melanjutkan";
-        jrg_ko_kini->buntu = 0;
+    if (jrg_ko_selesai_tunggu() && !saya->beres) {
         jrg_ch_cabut(kepala, ekor, saya);
-        jrg_panic((const unsigned char *)pesan, (int64_t)(sizeof pesan - 1));
+        jrg_ko_gagal_buntu();
     }
 }
 
@@ -711,7 +743,7 @@ void jrg_masa_ambil(JrgChan *c, void *out, const char *nama, int64_t nl) {
     if (jrg_ch_coba_terima(c, out) != 1) {
         JrgTunggu saya = { jrg_ko_kini, out, 0, 0 };
         jrg_ch_antre(&c->penerima, &c->penerima_ekor, &saya);
-        jrg_ko_jadwal();
+        jrg_ko_tunggu_ch(&c->penerima, &c->penerima_ekor, &saya);
         if (!saya.beres) {
             jrg_masa_sudah(c, nama, nl);
             jrg_ch_panik("channel sudah ditutup dan kosong: tidak akan ada nilai lagi");
@@ -847,7 +879,13 @@ void jrg_kunci_kunci(JrgKunci *k, int32_t dijaga, const char *nama, int64_t nl) 
             "mengunci lagi berarti menunggu dirimu sendiri selamanya. Lepas dulu dengan `mutex::unlock`");
         jrg_ko_kini->next = k->antre;
         k->antre = jrg_ko_kini;
+        jrg_ko_mulai_tunggu();
         jrg_ko_jadwal();
+        if (jrg_ko_selesai_tunggu()) {
+            // Masih di antrean kunci: dicabut dulu, supaya `unlock` berikutnya tidak membangunkan korutin yang sudah pergi.
+            for (JrgKo **p = &k->antre; *p; p = &(*p)->next) if (*p == jrg_ko_kini) { *p = jrg_ko_kini->next; break; }
+            jrg_ko_gagal_buntu();
+        }
     }
     k->pemilik = jrg_ko_efektif();
     k->ko = jrg_ko_kini;

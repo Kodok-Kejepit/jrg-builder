@@ -1,6 +1,11 @@
 // Tabel bersama `tests/llvm_parity.rs` dan `tests/jit_parity.rs`; disisipkan lewat `include!`.
 
 const GAGAL_SAAT_JALAN: &[(&str, &str, &str, &str)] = &[
+    // #1198: kebuntuan selagi badan `tangkap` menunggu kunci, hasil Future, atau channel (pemicunya goroutine lain)
+    // jadi `Err` badan itu; goroutine yang tetap buntu dilaporkan di akhir — dulu LLVM menghentikan program di tempat.
+    ("kebuntuan di dalam tangkap atas kunci dan Future",
+     "fn main() {\n let m = Mutex::new()\n m.lock()\n let r = tangkap(|| { let ch = Chan::new(0)\n spawn { m.lock(); ch <- 1 }\n <-ch })\n wok(r.is_err())\n let c2 = Chan::new(0)\n let f = Future::new(|| <-c2)\n let r2 = tangkap(|| future::await(f))\n wok(r2.is_err())\n let m2 = Mutex::new()\n spawn { m2.lock(); let x = Chan::new(0)\n <-x }\n time::sleep(0.05)\n let r3 = tangkap(|| m2.lock())\n wok(r3.is_err())\n}\n",
+     "true\ntrue\ntrue", "kebuntuan: semua goroutine sedang menunggu channel"),
     // #1194: `let` pola tuple atas nilai bertag yang isinya bukan tuple — kalimat menyebut tipe isinya.
     ("let pola tuple atas nilai bertag berisi int",
      "package main\npub fn main() {\n let n = len(env::args())\n wok(\"a\")\n let (r, s) = n > 99 $ (1, 2) : 3\n wok(r)\n}",
