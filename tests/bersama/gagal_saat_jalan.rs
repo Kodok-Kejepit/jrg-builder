@@ -47,6 +47,13 @@ const GAGAL_SAAT_JALAN: &[(&str, &str, &str, &str)] = &[
     ("spread kosong ke fungsi berparameter pengumpul",
      "package main\nfn banyak(a, sisa...) { return a + arr::sum(sisa) }\npub fn main() {\n let k: []int = []\n wok(\"mulai\")\n wok(banyak(...k))\n}",
      "mulai", "parameter `a` (posisi 1) wajib diisi"),
+    // #1302: bentuk pasangan `dict::from_pairs` yang salah, SAAT JALAN dengan kalimat acuan.
+    ("from_pairs dengan unsur bukan pasangan",
+     "package main\npub fn main() {\n wok(\"mulai\")\n wok(dict::from_pairs([[\"a\", 1], 5]))\n}",
+     "mulai", "harus pasangan [kunci, nilai], dapat `int`"),
+    ("from_pairs dengan pasangan tiga unsur",
+     "package main\npub fn main() {\n wok(\"mulai\")\n wok(dict::from_pairs([[\"a\", 1, 2]]))\n}",
+     "mulai", "dapat 3 elemen"),
     ("spread kurang lewat var",
      "package main\npub fn main() {\n var f = |a, b| a + b\n var v = [1]\n wok(\"mulai\")\n wok(f(...v))\n}",
      "mulai", "parameter `b` (posisi 2) wajib diisi"),

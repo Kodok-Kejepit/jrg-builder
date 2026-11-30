@@ -6196,4 +6196,15 @@ pub fn main() {
     wok(f())
 }
 "#),
+    // #1302: anotasi `map[K]V` gaya Go dan pasangan tuple di `dict::from_pairs`.
+    ("anotasi map dan pasangan tuple", r#"package main
+fn f(m: map[string]float) -> float { return m["p"] }
+pub fn main() {
+    let d: map[string]int = {"a": 1}
+    var e: map[string][]int = dict::new()
+    e["x"] = [1]
+    wok(d, e, f(dict::from_pairs([("p", 2.5)])))
+    wok(dict::from_pairs([("x", 1), ["y", 2]]))
+}
+"#),
 ];

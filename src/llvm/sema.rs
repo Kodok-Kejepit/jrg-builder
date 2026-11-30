@@ -313,7 +313,8 @@ pub fn resolve_type_expr(te: &TypeExpr, ctx: &TypeResolveCtx) -> Result<JrgType,
         }
         TypeExpr::Pointer(p) => resolve_type_expr(&p.inner, ctx), // v1: raw pointers behave like their pointee's owning value; see mod.rs notes
         TypeExpr::Ownership(o) => resolve_type_expr(&o.inner, ctx), // ownership qualifiers parsed, not yet semantically enforced (see LIMITATIONS)
-        TypeExpr::Map(_) => Err("tipe `map` belum didukung backend LLVM".into()),
+        // `map[K]V` gaya Go: dict yang kuncinya bentuk tampil, seperti di dua mesin lain.
+        TypeExpr::Map(m) => Ok(JrgType::Dict(Box::new(resolve_type_expr(&m.val, ctx)?))),
         TypeExpr::Chan(c) => Ok(JrgType::Chan(Box::new(resolve_type_expr(&c.elem, ctx)?))),
         TypeExpr::Fn(f) => {
             if !f.generics.params.is_empty() {

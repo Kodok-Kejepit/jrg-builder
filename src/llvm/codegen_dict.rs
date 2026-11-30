@@ -1,7 +1,7 @@
 // src/llvm/codegen_dict.rs — llvm/codegen_dict.rs — namespace `dict::` dan literal `{ "k": v }`.
 
 use crate::lexer::Span;
-use crate::parser::{Block, Expr, Ident};
+use crate::parser::{Block, Expr, Ident, LitKind};
 
 use super::codegen::{Codegen, LoopCtx, Val};
 use super::types::JrgType;
@@ -254,14 +254,25 @@ impl Codegen {
         // Kumpulkan (kunci, ekspresi nilai) tanpa menurunkan apa pun dulu —
         // tipe nilainya baru bisa disatukan sesudah semuanya terlihat.
         let mut pasangan: Vec<(&Expr, &Expr)> = Vec::with_capacity(elems.len());
-        for e in elems {
-            let Expr::Array { elems: kv, .. } = e else {
-                return Err(super::galat::tandai(span,
-                    "tiap pasangan dict harus berbentuk `[kunci, nilai]`".to_string()));
+        for (i, e) in elems.iter().enumerate() {
+            // Pasangan boleh array ATAU tuple, seperti acuan; bentuk salah yang terlihat di literal gagal SAAT JALAN
+            // dengan kalimat acuan (dulu ditolak saat kompilasi dengan kalimat sendiri).
+            let kv = match e {
+                Expr::Array { elems: kv, .. } | Expr::Tuple { elems: kv, .. } => kv,
+                Expr::Literal(lit, _) => {
+                    let t = match lit { LitKind::Int(_) => "int", LitKind::Float(_) => "float", LitKind::Bool(_) => "bool",
+                                        LitKind::Rune(_) => "rune", _ => "string" };
+                    return self.gagal_sesudah_argumen(
+                        &crate::interpreter::pesan_bukan_pasangan("dict::from_pairs", i, t), elems)
+                    .map(|_| { let t = harap.cloned().unwrap_or(JrgType::Dict(Box::new(JrgType::Any))); self.zero_value(&t) });
+                }
+                _ => return Err(super::galat::tandai(span,
+                    "tiap pasangan dict harus berbentuk `[kunci, nilai]`".to_string())),
             };
             if kv.len() != 2 {
-                return Err(super::galat::tandai(span,
-                    "tiap pasangan dict harus punya tepat 2 unsur".to_string()));
+                return self.gagal_sesudah_argumen(
+                    &crate::interpreter::pesan_pasangan_bukan_dua("dict::from_pairs", i, kv.len()), elems)
+                    .map(|_| { let t = harap.cloned().unwrap_or(JrgType::Dict(Box::new(JrgType::Any))); self.zero_value(&t) });
             }
             pasangan.push((&kv[0], &kv[1]));
         }
