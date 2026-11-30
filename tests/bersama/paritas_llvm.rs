@@ -6231,4 +6231,31 @@ pub fn main() {
     wok(S { a: 1, ...{"a": 2} }.r(), S { a: 1, ...{"rahasia": 2} }.r())
 }
 "#),
+    // #1305: tipe kembalian disimpulkan dari badan ekspresi (`fn f() = e`, juga method dan default trait) dan
+    // dari `var x = None` yang diisi `Some(..)` belakangan.
+    ("tipe kembalian dari badan ekspresi dan var None", r#"package main
+struct A { pub a: int }
+impl A { fn dua(self) = self.a * 2 }
+trait H { fn f(self) = self.a + 1
+          fn g(self) = 42 }
+impl H for A { }
+fn g() = 42
+fn h(x) = x + 1
+fn s(x: string) = x + "!"
+fn akhir(xs) {
+    var hasil = Option::None
+    for _, x in xs { if x > 1 { hasil = Option::Some(x) } }
+    return hasil
+}
+fn teks(xs: []string) {
+    var hasil = None
+    for _, x in xs { hasil = Some(x) }
+    return hasil
+}
+pub fn main() {
+    let a = A { a: 4 }
+    wok(a.dua(), a.f(), a.g(), g(), h(2), s("a"), typeof(g()))
+    wok(akhir([1, 2, 3]), akhir([0]), teks(["a", "b"]).unwrap() + "!", teks([]))
+}
+"#),
 ];

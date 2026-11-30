@@ -37,7 +37,16 @@ impl Codegen {
     pub fn simpulkan_tipe_return_dgn(
         &self, decl: &FnDecl, subst: &TypeSubst, awal: &[(String, JrgType)],
     ) -> Option<JrgType> {
-        let FnBody::Block(body) = &*decl.body else { return None };
+        // `fn f() = e` dibaca sebagai blok berekor `e`; dulu tidak tersimpulkan sama sekali (nilainya "dibuang").
+        let blok_ekspr;
+        let body = match &*decl.body {
+            FnBody::Block(b) => b,
+            FnBody::Expr(e) => {
+                blok_ekspr = crate::parser::Block { stmts: vec![], tail: Some(e.clone()), span: e.span() };
+                &blok_ekspr
+            }
+            FnBody::Abstrak => return None,
+        };
 
         let mut lokal = Lokal::new();
         // `var` tingkat modul dulu: parameter dan tangkapan boleh membayanginya,
@@ -214,7 +223,18 @@ impl Codegen {
                 // Lokal yang tumbuh bertipe hasil analisisnya, bukan tipe nilai awalnya.
                 let t = self.tipe_dari_anotasi(&v.ty.clone().unwrap_or(TypeExpr::Inferred), subst)
                     .or_else(|| lokal.get(&format!("{}{}", AWALAN_TUMBUH, v.name)).cloned())
-                    .or_else(|| v.init.as_ref().and_then(|e| self.tipe_ekspresi(e, lokal, subst, nama_diri)));
+                    .or_else(|| v.init.as_ref().and_then(|e| self.tipe_ekspresi(e, lokal, subst, nama_diri)))
+                    // `var x = None` tanpa anotasi: penurunannya `Option<any>` (diisi `Some(..)` apa pun belakangan),
+                    // jadi `return x` tersimpulkan sama — dulu tak terbaca dan nilainya ditolak sebagai "dibuang".
+                    .or_else(|| v.init.as_deref().filter(|e| match e {
+                        Expr::Ident(n, _) => n == "None",
+                        Expr::PathExpr { segments, .. } => segments.len() == 2 && segments[0] == "Option" && segments[1] == "None",
+                        _ => false,
+                    }).map(|_| {
+                        let nama = crate::llvm::mangle::mangle_option(&JrgType::Any);
+                        self.opsi_tertunda.borrow_mut().insert(nama.clone(), JrgType::Any);
+                        JrgType::Enum(nama)
+                    }));
                 if let Some(t) = t {
                     lokal.insert(v.name.clone(), t);
                 }
