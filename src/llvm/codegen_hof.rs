@@ -288,6 +288,8 @@ impl Codegen {
                 Ok(Err(Self::pesan_aritas_hof(&n, &nama, ptys.len())))
             }
             JrgType::Fn(..) => Ok(Ok(v)),
+            // Nilai yang jenisnya baru diketahui saat jalan (parameter tanpa anotasi): celah backend, bukan "bukan fungsi".
+            JrgType::Any => Err(super::galat::tandai(e.span(), PESAN_FUNGSI_BERTAG.to_string())),
             lain => Ok(Err(crate::interpreter::pesan_bukan_fungsi(&lain.nama_typeof()))),
         }
     }
@@ -353,3 +355,8 @@ impl Codegen {
         Ok(())
     }
 }
+
+/// Callback yang tersimpan sebagai nilai bertag: tipe parameternya tidak diketahui saat kompilasi.
+pub(crate) const PESAN_FUNGSI_BERTAG: &str = "fungsi yang diserahkan lewat nilai tanpa tipe tetap (mis. parameter tanpa \
+    anotasi yang diisi fungsi atau bawaan) belum bisa dipanggil di backend LLVM: tipe parameternya baru diketahui saat \
+    jalan; beri parameternya anotasi `fn(..) -> ..`. Interpreter dan `--vm` mendukungnya";

@@ -43,6 +43,10 @@ const GAGAL_SAAT_JALAN: &[(&str, &str, &str, &str)] = &[
     ("argumen bernama kurang lewat var",
      "package main\npub fn main() {\n var f = |a, b| a + b\n wok(\"mulai\")\n wok(f(a: 1))\n}",
      "mulai", "parameter `b` (posisi 2) wajib diisi"),
+    // #1300: pengumpul dengan parameter tetap yang tidak terisi, panjang dari variabel.
+    ("spread kosong ke fungsi berparameter pengumpul",
+     "package main\nfn banyak(a, sisa...) { return a + arr::sum(sisa) }\npub fn main() {\n let k: []int = []\n wok(\"mulai\")\n wok(banyak(...k))\n}",
+     "mulai", "parameter `a` (posisi 1) wajib diisi"),
     ("spread kurang lewat var",
      "package main\npub fn main() {\n var f = |a, b| a + b\n var v = [1]\n wok(\"mulai\")\n wok(f(...v))\n}",
      "mulai", "parameter `b` (posisi 2) wajib diisi"),

@@ -332,6 +332,8 @@ pub struct Codegen {
     pub(crate) milik_berikutnya: bool,
     /// Nama lokal yang sebagai argumen PERTAMA panggilan berikutnya dipindahkan, bukan disalin.
     pub(crate) arg_pindah: Option<String>,
+    /// Lokal sementara pengumpul `f(...v)` yang SUDAH berupa array (tidak dikemas lagi).
+    pub(crate) sudah_dikemas: std::collections::HashSet<String>,
     /// Mode `--uji`: tabel baris situs ikut dipancarkan, dan nomor badan tes berikutnya.
     pub(crate) pakai_uji: bool,
     /// Fungsi yang diturunkan kini pernah memancarkan `ret`; instans yang tidak pernah (selalu panik)
@@ -493,6 +495,7 @@ impl Codegen {
             tangkap_masuk: std::collections::HashSet::new(),
             milik_berikutnya: false,
             arg_pindah: None,
+            sudah_dikemas: Default::default(),
             pakai_uji: false,
             pernah_kembali: false,
             fn_tak_kembali: Default::default(),

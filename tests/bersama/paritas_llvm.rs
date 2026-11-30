@@ -6161,4 +6161,22 @@ fn main() {
     wok(Induk::sapa(a), Anak::sapa(a), a.sapa(), Induk::sapa(i), i.sapa())
 }
 "#),
+    // #1300: spread ke fungsi bernama berparameter pengumpul, panjang dari variabel; `terap` atas bawaan bernamespace.
+    ("spread ke fungsi berparameter pengumpul", r#"package main
+fn banyak(a, sisa...) { return a + arr::sum(sisa) }
+fn g(a, b = 2, sisa...) { return [a, b, len(sisa)] }
+fn bacaan() { return [7, 8, 9] }
+pub fn main() {
+    var w = [5]
+    let v = [2, 3]
+    wok(banyak(1, ...v), banyak(...v), banyak(...[1, 2, 3, 4]), banyak(...[], 5))
+    let d = bacaan()
+    wok(banyak(...d), g(...d), g(...w), g(...[1]))
+    w = arr::push(w, 6)
+    wok(g(...w))
+    wok(terap(arr::fold, [[1, 2, 3], 0, |a, b| a + b]))
+    let m = Mutex::new()
+    wok(terap(mutex::with_lock, [m, || 4]))
+}
+"#),
 ];

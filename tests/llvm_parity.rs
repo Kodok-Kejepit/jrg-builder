@@ -865,6 +865,10 @@ include!("bersama/paritas_llvm.rs");
 // ───────────────────────────────────────────
 
 const BELUM_DIDUKUNG_LLVM: &[(&str, &str, &str)] = &[
+    // #1300: fungsi di parameter tanpa anotasi dipanggil — dulu "nilai bertipe `<any: ...>` bukan fungsi".
+    ("bawaan HOF lewat parameter tanpa anotasi",
+     "package main\nfn pakai(h, xs) { return h(xs, |x| x * 10) }\nfn m(xs, f) { return arr::map(xs, f) }\npub fn main() { wok(pakai(m, [1, 2])) }",
+     "beri parameternya anotasi `fn(..) -> ..`"),
     // AGI-20261120-14 (#1113): indeks `u64` di luar 64 bit bertanda — ditolak di luar batas (dulu membaca `a[-1]`),
     // tapi kalimatnya menyebut `i64::MAX`, bukan angka aslinya.
     ("indeks u64 raksasa", "package main\npub fn main() {\n let a = [10, 20, 30]\n let b = (9223372036854775807 as u64) * 2 + 1\n wok(a[b])\n}",

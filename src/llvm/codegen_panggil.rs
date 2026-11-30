@@ -33,6 +33,9 @@ impl Codegen {
                         let f = self.load_place(&ptr, &ty);
                         return self.panggil_nilai_fungsi(&f, args, span);
                     }
+                    if ty == JrgType::Any {
+                        return Err(super::galat::tandai(span, super::codegen_hof::PESAN_FUNGSI_BERTAG.to_string()));
+                    }
                 }
                 // Fungsi milik PROGRAM menang atas bawaan bernama sama, seperti di dua mesin
                 // acuan — dulu `fn len(a, b, c)` dijawab "`len` butuh 1 argumen", dan `fn abs`
@@ -424,6 +427,14 @@ impl Codegen {
     fn terap_statis(&mut self, name: &str, args: &[Expr], expected: Option<&JrgType>, span: Span)
                     -> Option<Result<Val, String>> {
         if !matches!(name, "terap" | "terap_bernama") { return None; }
+        // `terap(arr::fold, [..])` (bawaan bernamespace sebagai nilai) dengan daftar literal: panggilan langsung.
+        if name == "terap" {
+            if let (Some(f @ Expr::PathExpr { segments, .. }), Some(Expr::Array { elems, .. })) = (args.first(), args.get(1)) {
+                if segments.len() == 2 && crate::vm::ada_builtin(&segments.join("::")) {
+                    return Some(self.codegen_call(f, elems, expected, span));
+                }
+            }
+        }
         let Some(Expr::Ident(fnama, fspan)) = args.first() else { return None };
         // Lokal: cuma closure literal yang diikat `let` (daftar parameternya pasti); kalimat galatnya `<closure>`.
         let lokal = match self.lookup_local(fnama) {
@@ -441,7 +452,8 @@ impl Codegen {
             None => self.tables.functions.get(&self.k(fnama))?.params.clone(),
         };
         let disebut = if self.lookup_local(fnama).is_some() { "<closure>".to_string() } else { fnama.clone() };
-        if params.iter().any(|p| p.is_variadic) { return None; }
+        let variadic = params.last().is_some_and(|p| p.is_variadic);
+        if variadic && name == "terap_bernama" { return None; }
         let param: Vec<String> = params.iter().map(|p| match &p.pattern {
             Pattern::Ident { name, .. } => name.clone(),
             _ => String::new(),
@@ -487,8 +499,24 @@ impl Codegen {
         let tetap = if let JrgType::Array(_, n) = v.ty { Some(n as usize) } else { None };
         let isi = self.lokal_sementara(ptr, v.ty, span);
         let lit = |n: usize| Expr::Literal(LitKind::Int(n as u128), span);
-        let maks = param.len();
-        let wajib = params.iter().take_while(|p| p.default.is_none()).count();
+        // Pengumpul: parameter TETAP-nya saja yang dihitung; sisanya (`arr::skip`) diserahkan sudah terkemas.
+        let maks = if variadic { param.len() - 1 } else { param.len() };
+        let wajib = params.iter().take_while(|p| p.default.is_none() && !p.is_variadic).count();
+        if variadic && tetap.is_some_and(|n| n >= wajib) {
+            let n = tetap.unwrap_or(0);
+            let a: Vec<Expr> = (0..n).map(|i| Expr::Index { obj: Box::new(isi.clone()), idx: Box::new(lit(i)), span }).collect();
+            return Some(self.codegen_call(&fungsi, &a, expected, span));
+        }
+        let ekor = if variadic {
+            let skip = Expr::Call { func: Box::new(Expr::PathExpr {
+                segments: vec![String::new(), "arr".into(), "skip".into()], span }),
+                args: vec![isi.clone(), lit(maks)], span };
+            let v = match self.codegen_expr(&skip, None) { Ok(v) => v, Err(g) => return Some(Err(g)) };
+            let p = self.spill_to_place(&v);
+            let e = self.lokal_sementara(p, v.ty, span);
+            if let Expr::Ident(n, _) = &e { self.sudah_dikemas.insert(n.clone()); }
+            Some(e)
+        } else { None };
         // Panjang tetap yang muat dipanggil langsung; yang tidak muat lewat `match` di bawah, jadi gagalnya SAAT
         // JALAN dengan kalimat acuan (dulu ditolak saat kompilasi: "butuh 2 argumen, diberi 1").
         if let Some(n) = tetap.filter(|n| (wajib..=maks).contains(n)) {
@@ -509,6 +537,13 @@ impl Codegen {
                 Expr::Call { func: Box::new(fungsi.clone()), args: a, span }
             };
             arms.push(lengan(Pattern::Literal { lit: LitKind::Int(n as u128), span }, isi_lengan));
+        }
+        if let Some(ekor) = ekor {
+            let mut a: Vec<Expr> = (0..maks).map(|i| Expr::Index { obj: Box::new(isi.clone()), idx: Box::new(lit(i)), span }).collect();
+            a.push(ekor);
+            arms.push(lengan(Pattern::Wildcard(span), Expr::Call { func: Box::new(fungsi.clone()), args: a, span }));
+            let m = Expr::Match { scrutinee: Box::new(bawaan("len", vec![isi])), arms, span };
+            return Some(self.codegen_expr(&m, expected));
         }
         // Kalimat "kebanyakan" milik acuan, dengan jumlahnya disisipkan saat jalan.
         const PENANDA: usize = 3_987_654_321;
@@ -651,7 +686,9 @@ impl Codegen {
         let args_kemas: Vec<Expr>;
         // Argumen TETAP yang belum lengkap tidak dikemas: sisanya dihitung di dalam
         // fungsinya (default, dan array kosong untuk pengumpulnya) seperti acuan.
-        let args: &[Expr] = if variadic && args.len() >= decl.params.len() - 1 {
+        let kemas_siap = variadic && args.len() == decl.params.len()
+            && matches!(args.last(), Some(Expr::Ident(n, _)) if self.sudah_dikemas.contains(n));
+        let args: &[Expr] = if variadic && !kemas_siap && args.len() >= decl.params.len() - 1 {
             let tetap = decl.params.len() - 1;
             let mut v: Vec<Expr> = args[..tetap].to_vec();
             v.push(Expr::Array { elems: args[tetap..].to_vec(), span });
