@@ -221,6 +221,13 @@ impl Codegen {
         let expected = expected.filter(|t| !self.turunan_dari(&val.ty, t));
         let nil_polos = v.ty.is_none() && expected.is_none() && val.ty == JrgType::Nil;
         let final_ty = if nil_polos { JrgType::Any } else { expected.unwrap_or(val.ty.clone()) };
+        // Array berukuran tetap di dalam tuple `var` diluruhkan: elemennya boleh ditulis array lain panjang
+        // (`t.0 = t.0 + [5]`, `u.1 = [0]`) — dulu ditolak `[2]int` sebagai `[1]int`.
+        let final_ty = match final_ty {
+            JrgType::Tuple(ts) if v.ty.is_none() && ts.iter().any(|t| matches!(t, JrgType::Array(..))) =>
+                JrgType::Tuple(ts.iter().map(super::codegen_any::luruh).collect()),
+            t => t,
+        };
         // Sama seperti `codegen_let`: tunjuk inisialisasinya, bukan seluruh
         // statement. `None` kalau tidak ada inisialisasi — di situ statement
         // memang satu-satunya tempat yang bisa ditunjuk.

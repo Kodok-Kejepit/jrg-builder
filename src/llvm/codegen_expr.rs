@@ -266,6 +266,8 @@ impl Codegen {
             }
             UnaryOp::Not => {
                 let v = self.codegen_expr(e, Some(&JrgType::Bool))?;
+                // `not`/`bit_not` milik pemakai, seperti `neg` di atas — dulu cuma `-` yang dilayani.
+                if let Some(h) = self.operator_pengguna_unary(op, &v, span)? { return Ok(h); }
                 if v.ty.is_int() || v.ty.is_float() || matches!(v.ty, JrgType::Str | JrgType::Rune | JrgType::Nil) {
                     if v.ty.is_int() {
                         return Err("operator `!` cuma untuk bool, dapat `int` — kalau maksudnya \
@@ -283,6 +285,7 @@ impl Codegen {
             UnaryOp::BitNot => {
                 let hint = expected.cloned();
                 let v = self.codegen_expr(e, hint.as_ref())?;
+                if let Some(h) = self.operator_pengguna_unary(op, &v, span)? { return Ok(h); }
                 if !v.ty.is_int() { return Err(format!("operator `~` butuh tipe integer, dapat `{}`", v.ty)); }
                 let r = self.fresh("bnot.");
                 self.emit(format!("{} = xor {} {}, -1", r, v.ty.llvm_ty(), v.text));

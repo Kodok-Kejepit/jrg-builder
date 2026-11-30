@@ -376,7 +376,12 @@ impl Codegen {
                     .map_err(|e| super::galat::tandai(v.span, e))?),
                 None => None,
             };
-            let nilai = match &v.value {
+            // Tanpa nilai awal: nilai NOL tipenya, aturan `parser::nilai_nol` yang sama dengan dua mesin lain.
+            let nol = match (&v.value, &v.ty) {
+                (None, Some(te)) => crate::parser::nilai_nol(te, v.span),
+                _ => None,
+            };
+            let nilai = match v.value.as_deref().or(nol.as_ref()) {
                 Some(e) => {
                     let val = self.codegen_expr(e, want.as_ref())
                         .map_err(|e| super::galat::beri_span_bila_kosong(e, v.span))?;

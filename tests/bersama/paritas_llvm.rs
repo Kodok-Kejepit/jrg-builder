@@ -1,6 +1,9 @@
 // Tabel bersama `tests/llvm_parity.rs` dan `tests/jit_parity.rs`; disisipkan lewat `include!`.
 
 const PARITAS_LLVM: &[(&str, &str)] = &[
+    // #1195: operator awalan `!`/`~` milik pemakai (dulu cuma `-`), `var` modul tanpa nilai awal mendapat nilai nol
+    // tipenya, array panjang tetap di dalam tuple `var` boleh ditulis array lain panjang — dulu tiga-tiganya ditolak.
+    ("operator awalan milik pemakai, var modul bernilai nol, array di tuple var", "package main\nstruct P { pub n: int }\nimpl P { fn bit_not(self) -> int { return 0 - self.n }\nfn not(self) -> string { return \"bukan\" }\nfn neg(self) -> P { return P { n: self.n * 2 } } }\nvar G: [2]int\nvar H: f64\nvar S: string\npub fn main() {\n let p = P { n: 3 }\n wok(~p, !p, (-p).n)\n G[0] = 4\n wok(G, H, len(S))\n var t = (1, [2, 3])\n var u = t\n u.1 = [0]\n u[-1] = u[-1] + [4, 5]\n wok(t, u)\n var w = ([1], \"x\")\n w.0 = w.0 + [5]\n wok(w)\n}\n"),
     // #1194: pola tuple atas nilai bertag (`match`, `let`, `case let` di `select`) — dulu ditolak saat kompilasi; bentuk
     // lain di instans monomorf (`f(7)` dari `fn f(x)` yang juga menerima tuple) tidak cocok, bukan ditolak.
     ("pola tuple atas nilai bertag", "package main\nfn cek(x) {\n match x {\n  (a, 5) => wok(\"lima\", a),\n  (a, (b, c)) => wok(\"sarang\", a, b, c),\n  (a, b, c) => wok(\"tiga\", a, c),\n  _ => wok(\"lain\", x),\n }\n}\nfn f(x) { match x { (a, 5) => wok(\"f lima\", a), _ => wok(\"f lain\", x) } }\npub fn main() {\n let n = len(env::args())\n let xs = [n > 99 $ 0 : (1, 5), n > 99 $ 0 : (\"x\", (2, \"y\")), n > 99 $ 0 : (1, 2, 3), n > 99 $ 0 : (1, 2), n > 99 $ (1, 1) : 7]\n for _, x in xs { cek(x) }\n f((3, 5))\n f(7)\n let (p, q) = n > 99 $ 0 : (\"u\", 9)\n wok(p, q)\n let ch = Chan::new(1)\n ch <- xs[0]\n select { case let (a, 5) = <-ch: { wok(\"select\", a) } }\n}\n"),
