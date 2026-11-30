@@ -251,7 +251,8 @@ fn ke_nilai(s: Simpul) -> NilaiK {
 fn isi_atribut(v: &NilaiK) -> Option<String> {
     match v {
         NilaiK::Str(s) => Some(s.clone()),
-        NilaiK::Struktur { tampil, .. } | NilaiK::Larik { tampil, .. } | NilaiK::Lain { tampil, .. } if tampil.is_empty() => None,
+        NilaiK::Struktur { tampil, .. } | NilaiK::Larik { tampil, .. } | NilaiK::Tupel { tampil, .. }
+        | NilaiK::Lain { tampil, .. } if tampil.is_empty() => None,
         lain => Some(lain.tampil()),
     }
 }

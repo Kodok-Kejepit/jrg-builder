@@ -5099,7 +5099,7 @@ pub fn main() {
         var b = json::parse("1")
         var j = 0
         while j < 8000 { b = [b]; j = j + 1 }
-        ch <- len(json::stringify(b)) + len(dok::json_encode(b))
+        ch <- len(json::stringify(b)) + len(dok::json_encode(b)) + len(dok::escape_html(b))
     }
     wok(<- ch)
 }

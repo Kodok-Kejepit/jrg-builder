@@ -216,6 +216,26 @@ wok(b.intip(Base { rahasia: 3 }), b.lewat(Base { rahasia: 5 }))
 let g = b.buka()
 wok(g(Base { rahasia: 4 }))
 "#),
+    ("dok::host_check/multipart/berkas_aman lewat jembatan mini", r#"fn req(hs, b) { return dict { headers: hs, body: b } }
+fn coba(f) { match tangkap(f) { Result::Ok(v) => wok("ok", v), Result::Err(g) => wok("err", g.pesan) } }
+fn main() {
+  let izin = ["contoh.id", ".jrg.web.id", "127.0.0.1:8080", "[::1]:8080"]
+  for _, h in ["contoh.id", "CONTOH.id.", "a.jrg.web.id:443", "evil-jrg.web.id", "127.0.0.1:9090", "[0::1]:8080", "0x7f.0.0.1:8080", "contoh.id@evil"] {
+    wok(h, dok::host_check(req([("Host", h)], ""), izin))
+  }
+  wok(dok::host_check(req([], ""), izin), dok::host_check(req([("host", "a"), ("Host", "b")], ""), izin))
+  coba(|| dok::host_check(req([("Host", "a")], ""), ["*"]))
+  coba(|| dok::host_check(req([("Host", "a")], ""), []))
+  coba(|| dok::host_check(5, izin))
+  let mp = "--XyZ\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nsatu\r\n--XyZ\r\nContent-Disposition: form-data; name=\"f\"; filename=\"../../x.txt\"\r\nContent-Type: text/plain\r\n\r\nhalo\r\n--XyZ--\r\n"
+  let bs = dok::multipart(req([("Content-Type", "multipart/form-data; boundary=XyZ")], mp)).unwrap()
+  wok(len(bs), bs[0].nama, bs[0].isi, bs[1].berkas, bs[1].tipe)
+  wok(dok::multipart(req([("Content-Type", "text/plain")], "")), dok::multipart(req([("Content-Type", "multipart/form-data; boundary=\"a\\\"\"")], "")))
+  wok(dok::form(req([("Content-Type", "text/plain")], "a=1")), dok::form(req([], "a=1")))
+  wok(dok::berkas_aman("../../etc/passwd"), dok::berkas_aman("..."), dok::berkas_aman("CON.txt"), dok::berkas_aman("é x.png"))
+  coba(|| dok::berkas_aman(5))
+}
+"#),
     ("stack habis di main, defer tetap jalan", r#"fn turun(n: int) -> int { return turun(n + 1) + 1 }
 fn main() {
   defer wok("defer jalan")

@@ -5,7 +5,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
-use crate::nilai_k::{Keluar, NilaiK};
+use crate::nilai_k::{byte_dari, larik_byte, Keluar, NilaiK};
 
 /// Hasil bongkaran paling besar, seluruh anggota dijumlah — di atasnya dianggap bom gzip.
 pub const MAKS_HASIL: usize = 256 << 20;
@@ -94,18 +94,12 @@ pub const NAMA: &[&str] = &["gzip::compress", "gzip::decompress", "gzip::decompr
 fn byte_arg(a: &[NilaiK], nama: &str, teks_boleh: bool) -> Result<Vec<u8>, String> {
     match a.first() {
         Some(NilaiK::Str(s)) if teks_boleh => Ok(s.as_bytes().to_vec()),
-        Some(NilaiK::Larik { isi, .. }) => isi.iter().enumerate().map(|(i, e)| match e {
-            NilaiK::Int(n) if (0..=255).contains(n) => Ok(*n as u8),
-            NilaiK::Int(n) => Err(format!("{}: elemen ke-{} array byte harus 0 sampai 255, dapat {}", nama, i, n)),
-            lain => Err(format!("{}: elemen ke-{} array byte harus bilangan 0 sampai 255, dapat `{}`", nama, i, lain.nama_tipe())),
-        }).collect(),
+        Some(NilaiK::Larik { isi, .. }) => byte_dari(isi, nama),
         Some(lain) => Err(format!("{}: argumen ke-1 harus {}array byte, dapat `{}`", nama,
                                   if teks_boleh { "string atau " } else { "" }, lain.nama_tipe())),
         None => Err(format!("{}: argumen ke-1 wajib diisi", nama)),
     }
 }
-
-fn larik_byte(b: Vec<u8>) -> NilaiK { NilaiK::Larik { isi: b.into_iter().map(|x| NilaiK::Int(x as i128)).collect(), tampil: String::new() } }
 
 /// `gzip::compress(isi)` → array byte; `gzip::decompress(byte)` → `Result<array>`; `decompress_text` → `Result<string>`.
 pub fn panggil(nama: &str, a: &[NilaiK]) -> Option<Result<Keluar, String>> {

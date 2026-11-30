@@ -19,15 +19,29 @@ pub enum NilaiK {
     /// Struct milik program (`nama` tanpa awalan) atau dict (`nama` = `"dict"`).
     Struktur { nama: String, field: Vec<(String, NilaiK)>, tampil: String },
     Larik { isi: Vec<NilaiK>, tampil: String },
+    /// Tuple (kepala permintaan `dok::` berbentuk `[(nama, isi)]`).
+    Tupel { isi: Vec<NilaiK>, tampil: String },
     /// Kanvas lain; nomornya dimengerti `Tuan::sumber`.
     Kanvas(usize),
     Lain { tipe: String, tampil: String },
 }
 
-/// Jawaban inti bersama yang bisa berbentuk `Result` (`semver_inti`, ..): jembatan mini menulisnya dengan kode hasil
-/// `jrg_jembatan` yang sama (0 nilai, 1 `Ok`, 3 `Err`).
+/// Jawaban inti bersama yang bisa berbentuk `Result`/`Option` (`semver_inti`, ..): jembatan mini menulisnya dengan kode
+/// hasil `jrg_jembatan` yang sama (0 nilai, 1 `Ok`/`Some`, 2 `None`, 3 `Err`).
 #[derive(Debug, Clone)]
-pub enum Keluar { Nilai(NilaiK), Ok(NilaiK), Err(NilaiK) }
+pub enum Keluar { Nilai(NilaiK), Ok(NilaiK), Err(NilaiK), Some(NilaiK), None }
+
+/// Array bilangan 0 sampai 255 sebagai byte; kalimatnya sama dengan `dok::crypto::array_ke_byte`.
+pub fn byte_dari(isi: &[NilaiK], nama: &str) -> Result<Vec<u8>, String> {
+    isi.iter().enumerate().map(|(i, e)| match e {
+        NilaiK::Int(n) if (0..=255).contains(n) => Ok(*n as u8),
+        NilaiK::Int(n) => Err(format!("{}: elemen ke-{} array byte harus 0 sampai 255, dapat {}", nama, i, n)),
+        lain => Err(format!("{}: elemen ke-{} array byte harus bilangan 0 sampai 255, dapat `{}`", nama, i, lain.nama_tipe())),
+    }).collect()
+}
+
+/// Byte sebagai array bilangan, bentuk `dok::crypto::byte_ke_array`.
+pub fn larik_byte(b: Vec<u8>) -> NilaiK { NilaiK::Larik { isi: b.into_iter().map(|x| NilaiK::Int(x as i128)).collect(), tampil: String::new() } }
 
 impl NilaiK {
     /// Sama dengan `Value::type_name` mesin acuan.
@@ -42,6 +56,7 @@ impl NilaiK {
             NilaiK::Struktur { nama, .. } if nama == "dict" => "dict".to_string(),
             NilaiK::Struktur { nama, .. } => format!("struct:{}", nama),
             NilaiK::Larik { .. } => "array".to_string(),
+            NilaiK::Tupel { .. } => "tuple".to_string(),
             NilaiK::Kanvas(_) => "canvas".to_string(),
             NilaiK::Lain { tipe, .. } => tipe.clone(),
         }
@@ -56,7 +71,8 @@ impl NilaiK {
             NilaiK::Int(n) => n.to_string(),
             NilaiK::Float(f) => tampil_pecahan(*f),
             NilaiK::Str(s) => s.clone(),
-            NilaiK::Struktur { tampil, .. } | NilaiK::Larik { tampil, .. } | NilaiK::Lain { tampil, .. } => tampil.clone(),
+            NilaiK::Struktur { tampil, .. } | NilaiK::Larik { tampil, .. } | NilaiK::Tupel { tampil, .. }
+            | NilaiK::Lain { tampil, .. } => tampil.clone(),
             NilaiK::Kanvas(_) => "<canvas>".to_string(),
         }
     }

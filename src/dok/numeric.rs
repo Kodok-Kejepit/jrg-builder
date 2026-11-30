@@ -5,7 +5,7 @@
 use crate::interpreter::{err_value, ok_value, Interpreter, RuntimeError, Signal, Value};
 use crate::nilai_k::{Keluar, NilaiK};
 
-/// `Value` sejauh yang dibaca inti bersama: angka, teks, larik, dict; selain itu cuma nama tipenya. Di bawah
+/// `Value` sejauh yang dibaca inti bersama: angka, teks, larik, tuple, dict dan struct; selain itu cuma nama tipenya. Di bawah
 /// `SARANG_NILAI` tingkat juga cuma nama tipenya — tidak ada inti yang membaca sedalam itu, dan stack tidak habis.
 pub(crate) fn ke_nilai(v: &Value) -> NilaiK { ke_nilai_di(v, 0) }
 
@@ -21,7 +21,9 @@ fn ke_nilai_di(v: &Value, dalam: usize) -> NilaiK {
         Value::Str(s) => NilaiK::Str(s.to_string()),
         Value::Array(a) if dalam < SARANG_NILAI =>
             NilaiK::Larik { isi: a.iter().map(|x| ke_nilai_di(x, dalam + 1)).collect(), tampil: String::new() },
-        Value::Struct { name, fields } if name == "dict" && dalam < SARANG_NILAI => NilaiK::Struktur {
+        Value::Tuple(t) if dalam < SARANG_NILAI =>
+            NilaiK::Tupel { isi: t.iter().map(|x| ke_nilai_di(x, dalam + 1)).collect(), tampil: String::new() },
+        Value::Struct { name, fields } if dalam < SARANG_NILAI => NilaiK::Struktur {
             nama: name.clone(), field: fields.iter().map(|(k, x)| (k.clone(), ke_nilai_di(x, dalam + 1))).collect(),
             tampil: String::new(),
         },
@@ -38,6 +40,7 @@ pub(crate) fn dari_nilai(v: NilaiK) -> Value {
         NilaiK::Float(f) => Value::Float(f),
         NilaiK::Str(s) => Value::Str(std::sync::Arc::new(s)),
         NilaiK::Larik { isi, .. } => Value::Array(isi.into_iter().map(dari_nilai).collect::<Vec<_>>().into()),
+        NilaiK::Tupel { isi, .. } => Value::Tuple(isi.into_iter().map(dari_nilai).collect::<Vec<_>>().into()),
         NilaiK::Struktur { nama, field, .. } => Value::Struct {
             name: nama,
             fields: field.into_iter().map(|(k, x)| (k, dari_nilai(x))).collect::<std::collections::HashMap<_, _>>().into(),
@@ -57,6 +60,8 @@ pub(crate) fn lewat_keluar(nama: &str, args: &[Value],
     f(nama, &a).expect("nama milik inti bersama").map(|k| match k {
         Keluar::Nilai(v) => dari_nilai(v),
         Keluar::Ok(v) => ok_value(dari_nilai(v)),
+        Keluar::Some(v) => crate::interpreter::some_value(dari_nilai(v)),
+        Keluar::None => crate::interpreter::none_value(),
         Keluar::Err(v) => Value::Enum { type_name: "Result".to_string(), variant: "Err".to_string(), payload: Some(Box::new(dari_nilai(v))) },
     })
 }

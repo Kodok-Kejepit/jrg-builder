@@ -204,7 +204,7 @@ fn dari_nilai(n: NilaiK) -> Value {
             Value::Struct { name: nama, fields: fields.into() }
         }
         // `panggil` tidak pernah menjawab ketiganya.
-        NilaiK::Larik { .. } | NilaiK::Kanvas(_) | NilaiK::Lain { .. } => Value::Unit,
+        NilaiK::Larik { .. } | NilaiK::Tupel { .. } | NilaiK::Kanvas(_) | NilaiK::Lain { .. } => Value::Unit,
     }
 }
 

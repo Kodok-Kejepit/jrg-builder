@@ -214,7 +214,7 @@ fn ke_kotak(n: NilaiK) -> KotakAny {
                 k(TAG_HASIL_POSISI, pecahan("x"), pecahan("y"))
             }
         }
-        NilaiK::Larik { .. } | NilaiK::Kanvas(_) | NilaiK::Lain { .. } => k(8, 0, 0),
+        NilaiK::Larik { .. } | NilaiK::Tupel { .. } | NilaiK::Kanvas(_) | NilaiK::Lain { .. } => k(8, 0, 0),
     }
 }
 

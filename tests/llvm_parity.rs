@@ -1895,6 +1895,7 @@ fn salinan_json_inti_di_runtime_identik() {
         ("src/xml_inti.rs", "runtime/src/xml_inti.rs", include_str!("../src/xml_inti.rs"), include_str!("../runtime/src/xml_inti.rs")),
         ("src/url_inti.rs", "runtime/src/url_inti.rs", include_str!("../src/url_inti.rs"), include_str!("../runtime/src/url_inti.rs")),
         ("src/toml_inti.rs", "runtime/src/toml_inti.rs", include_str!("../src/toml_inti.rs"), include_str!("../runtime/src/toml_inti.rs")),
+        ("src/form_inti.rs", "runtime/src/form_inti.rs", include_str!("../src/form_inti.rs"), include_str!("../runtime/src/form_inti.rs")),
         ("src/semver_inti.rs", "runtime/src/semver_inti.rs", include_str!("../src/semver_inti.rs"), include_str!("../runtime/src/semver_inti.rs")),
     ] {
         assert!(isi_asli == isi_salinan, "{} berbeda dari {} — salin ulang: cp {} {}", salinan, asli, asli, salinan);

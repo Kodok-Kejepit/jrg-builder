@@ -1,5 +1,5 @@
 // runtime/src/mini.rs — jembatan mini: builtin murni yang intinya bersama `jrgc` (`numerik_inti`, `teks_inti`,
-// `semver_inti`, `gzip_inti`, `xml_inti`, `url_inti`, `toml_inti`) dilayani di runtime sendiri, dengan ABI `jrg_jembatan` yang sama; `primitif.c`
+// `semver_inti`, `gzip_inti`, `xml_inti`, `url_inti`, `toml_inti`, `form_inti`) dilayani di runtime sendiri, dengan ABI `jrg_jembatan` yang sama; `primitif.c`
 // mencobanya lebih dulu, dan yang bukan miliknya atau tak ia kenali utuh diserahkan ke jembatan `jrgc` (`TIDAK`).
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -56,7 +56,7 @@ unsafe fn ke_nilai_di(a: &KotakAny, dalam: usize) -> Option<NilaiK> {
             let field = pasangan(a).iter().map(|(k, v)| Some((k.clone(), ke_nilai_di(v, dalam + 1)?))).collect::<Option<Vec<_>>>()?;
             NilaiK::Struktur { nama: String::from("dict"), field, tampil: String::new() }
         }
-        // Enum dan tuple cuma dilihat nama tipenya — sama dengan yang dilihat VM lewat `dok::numeric::ke_nilai`.
+        // Enum dan struct cuma dilihat nama tipenya, tuple dengan isinya — sama dengan `dok::numeric::ke_nilai` di VM.
         TAG_BERTANDA => {
             let p = pasangan(a);
             let tanda = |t: &str| p.iter().find(|(k, _)| k == t).map(|(_, v)| *v);
@@ -64,7 +64,14 @@ unsafe fn ke_nilai_di(a: &KotakAny, dalam: usize) -> Option<NilaiK> {
             if let (Some(e), Some(_)) = (tanda(TANDA_ENUM).and_then(teks), tanda(TANDA_VARIAN).and_then(teks)) {
                 return Some(NilaiK::Lain { tipe: alloc::format!("enum:{}", e), tampil: String::new() });
             }
-            if tanda(TANDA_TUPLE).is_some() { return Some(NilaiK::Lain { tipe: String::from("tuple"), tampil: String::new() }); }
+            if tanda(TANDA_TUPLE).is_some() {
+                let n = p.iter().filter(|(k, _)| !k.starts_with('\u{1}')).count();
+                let isi = (0..n).map(|i| {
+                    let k = alloc::format!("{}", i);
+                    ke_nilai_di(&p.iter().find(|(t, _)| *t == k)?.1, dalam + 1)
+                }).collect::<Option<Vec<_>>>()?;
+                return Some(NilaiK::Tupel { isi, tampil: String::new() });
+            }
             // Struct milik program juga cuma nama tipenya, seperti di VM; inti bersama hanya membuka dict.
             match tanda(TANDA_STRUCT).and_then(teks) {
                 Some(t) => return Some(NilaiK::Lain { tipe: alloc::format!("struct:{}", t), tampil: String::new() }),
@@ -94,7 +101,7 @@ extern "C" {
 unsafe fn polos(v: &KotakAny) -> bool {
     fn bersih(n: &NilaiK) -> bool {
         match n {
-            NilaiK::Lain { .. } | NilaiK::Kanvas(_) => false,
+            NilaiK::Lain { .. } | NilaiK::Kanvas(_) | NilaiK::Tupel { .. } => false,
             NilaiK::Larik { isi, .. } => isi.iter().all(bersih),
             NilaiK::Struktur { field, .. } => field.iter().all(|(_, x)| bersih(x)),
             _ => true,
@@ -153,7 +160,7 @@ fn ke_kotak(n: &NilaiK) -> Option<KotakAny> {
             }
             k(KATA_DICT, d.ptr as u64, d.len as u64)
         }
-        NilaiK::Struktur { .. } | NilaiK::Kanvas(_) | NilaiK::Lain { .. } => return None,
+        NilaiK::Struktur { .. } | NilaiK::Tupel { .. } | NilaiK::Kanvas(_) | NilaiK::Lain { .. } => return None,
     })
 }
 
@@ -185,7 +192,7 @@ fn json_decode(a: &[NilaiK]) -> Option<Result<Keluar, String>> {
 
 /// Apakah `nama` dilayani jembatan mini (dipakai `jrgc` lewat salinan daftar yang sama).
 fn milik(nama: &str) -> bool {
-    nama == "dok::json_decode" || [crate::numerik_inti::NAMA, crate::teks_inti::NAMA, crate::semver_inti::NAMA, crate::gzip_inti::NAMA, crate::xml_inti::NAMA, crate::url_inti::NAMA, crate::toml_inti::NAMA].iter().any(|d| d.contains(&nama))
+    nama == "dok::json_decode" || [crate::numerik_inti::NAMA, crate::teks_inti::NAMA, crate::semver_inti::NAMA, crate::gzip_inti::NAMA, crate::xml_inti::NAMA, crate::url_inti::NAMA, crate::toml_inti::NAMA, crate::form_inti::NAMA].iter().any(|d| d.contains(&nama))
 }
 
 /// ABI `jrg_jembatan_panggil` tanpa kait: 0 nilai biasa, 1 `Ok`, 3 `Err`, -1 galat (kalimatnya di `out`), `TIDAK` bukan milik ini.
@@ -203,6 +210,7 @@ pub unsafe extern "C" fn jrg_jembatan_mini(nama: *const u8, nl: i64, args: *cons
         .or_else(|| crate::xml_inti::panggil(nama, &masuk))
         .or_else(|| crate::url_inti::panggil(nama, &masuk))
         .or_else(|| crate::toml_inti::panggil(nama, &masuk))
+        .or_else(|| crate::form_inti::panggil(nama, &masuk))
         .or_else(|| if nama == "dok::json_decode" { json_decode(&masuk) } else { None });
     let (kode, v) = match jawab {
         None => return TIDAK,
@@ -210,6 +218,8 @@ pub unsafe extern "C" fn jrg_jembatan_mini(nama: *const u8, nl: i64, args: *cons
         Some(Ok(Keluar::Nilai(v))) => (0, v),
         Some(Ok(Keluar::Ok(v))) => (1, v),
         Some(Ok(Keluar::Err(v))) => (3, v),
+        Some(Ok(Keluar::Some(v))) => (1, v),
+        Some(Ok(Keluar::None)) => { out.write(KotakAny { tag: 0, sela: 0, a: 0, b: 0 }); return 2; }
     };
     match ke_kotak(&v) { Some(x) => { out.write(x); kode } None => TIDAK }
 }
