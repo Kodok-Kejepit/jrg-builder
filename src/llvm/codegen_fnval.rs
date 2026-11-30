@@ -175,7 +175,12 @@ impl Codegen {
     }
 
     pub(crate) fn nilai_bawaan(&mut self, nama: &str, harap: Option<&JrgType>, span: Span) -> Option<Result<Val, String>> {
-        let closure = self.closure_bawaan(nama, span, None)?;
+        // Aritas tidak tetap (`wok`, `eprint`): aritas tempat tujuannya, atau satu argumen (`let f = wok; f(x)`,
+        // `arr::each(xs, wok)`); panggilan dengan jumlah lain ditolak seperti nilai fungsi beraritas tetap.
+        let closure = self.closure_bawaan(nama, span, None).or_else(|| {
+            let k = match harap { Some(JrgType::Fn(ps, _)) => ps.len(), _ => 1 };
+            self.closure_bawaan(nama, span, Some(k))
+        })?;
         // Harapan yang hasilnya lain dari tanda tangan bawaannya (`[len, typeof]`: elemen kedua diharap
         // `fn(..) -> int`) tidak dipakai. Dulu badan closure dipaksa ke hasil itu dan galatnya lahir tanpa situs
         // ("string sebagai int"); sekarang tipe aslinya ditolak di situs pemakai seperti fungsi milik program.

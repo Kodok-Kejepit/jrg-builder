@@ -1,6 +1,9 @@
 // Tabel bersama `tests/llvm_parity.rs` dan `tests/jit_parity.rs`; disisipkan lewat `include!`.
 
 const PARITAS_LLVM: &[(&str, &str)] = &[
+    // #1199: bawaan beraritas bebas (`wok`, `eprint`) sebagai nilai mengambil aritas tempat tujuannya, atau satu;
+    // `typeof` nilai fungsi di dalam kotak bertag bertanya ke `@jrg_jenis_fn` (dulu selalu `function`).
+    ("wok sebagai nilai dan typeof fungsi di dalam kotak", "package main\nstruct P { pub n: int }\nimpl P { fn to_string(self) -> string { return \"P#\" + fmt::sprint(self.n) } }\nenum E { A(int) }\nfn g(a) { return a }\npub fn main() {\n arr::each([1, 2], wok)\n let f = wok\n f(P { n: 1 })\n let e: native_fn = wok\n let n = len(env::args())\n let k = 3\n let xs = [n > 99 $ 0 : |a| a + k, n > 99 $ 0 : g, n > 99 $ 0 : E::A, n > 99 $ 0 : wok, e]\n for _, x in xs { wok(typeof(x)) }\n}\n"),
     // #1195: operator awalan `!`/`~` milik pemakai (dulu cuma `-`), `var` modul tanpa nilai awal mendapat nilai nol
     // tipenya, array panjang tetap di dalam tuple `var` boleh ditulis array lain panjang — dulu tiga-tiganya ditolak.
     ("operator awalan milik pemakai, var modul bernilai nol, array di tuple var", "package main\nstruct P { pub n: int }\nimpl P { fn bit_not(self) -> int { return 0 - self.n }\nfn not(self) -> string { return \"bukan\" }\nfn neg(self) -> P { return P { n: self.n * 2 } } }\nvar G: [2]int\nvar H: f64\nvar S: string\npub fn main() {\n let p = P { n: 3 }\n wok(~p, !p, (-p).n)\n G[0] = 4\n wok(G, H, len(S))\n var t = (1, [2, 3])\n var u = t\n u.1 = [0]\n u[-1] = u[-1] + [4, 5]\n wok(t, u)\n var w = ([1], \"x\")\n w.0 = w.0 + [5]\n wok(w)\n}\n"),

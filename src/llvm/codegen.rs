@@ -1218,7 +1218,8 @@ impl Codegen {
             out.push_str(&super::situs::nolkan_panik_tanpa_situs(def, lapis.as_deref()));
             out.push('\n');
         }
-        if self.pakai_nama_fn {
+        // `@jrg_typeof_buram` memanggil `@jrg_jenis_fn` untuk kotak berisi fungsi.
+        if self.pakai_nama_fn || self.pakai_buram && self.tipe_buram.iter().any(|t| matches!(t, JrgType::Fn(..))) {
             out.push_str(&self.definisi_nama_fn());
         }
         if self.pakai_buram {

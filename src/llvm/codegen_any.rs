@@ -510,11 +510,13 @@ impl Codegen {
                 bt.push_str(&format!("b{}:\n  br label %lain\n", i + 1));
             }
             // Fungsi bernama dan closure satu tipe statis: lingkungannya (null = bernama) yang membedakan.
+            // Tanpa lingkungan: `@jrg_jenis_fn` seperti nilai fungsi langsung (`native_fn`, `enum_ctor:E::A`, `function`).
             if matches!(t, JrgType::Fn(..)) {
                 bn.push_str(&format!(
                     "b{0}:\n  %e{0} = getelementptr %JrgFn, ptr %p, i32 0, i32 1\n  %v{0} = load ptr, ptr %e{0}\n  \
-                     %n{0} = icmp eq ptr %v{0}, null\n  %s{0} = select i1 %n{0}, %JrgStr {{ ptr @.tbur.{0}, i64 {1} }}, \
-                     %JrgStr {{ ptr @.tbur.c, i64 7 }}\n  ret %JrgStr %s{0}\n", i + 1, ty.len()));
+                     %n{0} = icmp eq ptr %v{0}, null\n  br i1 %n{0}, label %bf{0}, label %bc{0}\n\
+                     bf{0}:\n  %k{0} = load ptr, ptr %p\n  %j{0} = call %JrgStr @jrg_jenis_fn(ptr %k{0})\n  ret %JrgStr %j{0}\n\
+                     bc{0}:\n  ret %JrgStr {{ ptr @.tbur.c, i64 7 }}\n", i + 1));
                 continue;
             }
             bn.push_str(&format!("b{}:\n  ret %JrgStr {{ ptr @.tbur.{}, i64 {} }}\n", i + 1, i + 1, ty.len()));
