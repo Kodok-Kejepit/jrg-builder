@@ -168,6 +168,22 @@ pub fn arr_fill<T>(v: T, n: int) -> []T {
     return keluar
 }
 
+// Bentuk METHOD tiga nama ini beda urutan dengan namespace-nya: `a.fill(v)` mengganti tiap elemen `a` dengan `v`.
+fn arr_metode__fill<T, U>(a: []T, v: U) -> []U { return arr_fill(v, len(a)) }
+
+fn arr_metode__starts_with<T, U>(a: []T, b: []U) -> bool {
+    if len(b) > len(a) { return false }
+    for i, y in b { if a[i] != y { return false } }
+    return true
+}
+
+fn arr_metode__ends_with<T, U>(a: []T, b: []U) -> bool {
+    if len(b) > len(a) { return false }
+    let m = len(a) - len(b)
+    for i, y in b { if a[m + i] != y { return false } }
+    return true
+}
+
 pub fn arr_rotate<T>(a: []T, n: int) -> []T {
     let p = len(a)
     if p == 0 { return a }

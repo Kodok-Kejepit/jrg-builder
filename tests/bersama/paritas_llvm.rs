@@ -6338,4 +6338,27 @@ pub fn main() {
     wok("selesai", ptr::get(p))
 }
 "#),
+    // #1331: bentuk method `a.fill(v)`/`starts_with`/`ends_with` atas larik — dulu LLVM menurunkan `fill` ke `arr::fill(a, v)`.
+    ("method fill starts_with ends_with atas larik", r#"package main
+pub fn main() {
+    let a = [4, 5]
+    wok(a.fill(0), a.fill("x"), [1, 2, 3].fill(9), len([1, 2, 3].fill(|x| x)), arr::fill(1, 2))
+    wok([1, 2, 3].starts_with([1, 2]), [1, 2, 3].ends_with([3]), [1].ends_with([1, 1]), [1.5, 2.0].ends_with([2]))
+}
+"#),
+    // #1332: sebar varian enum ber-field ke literal struct, variannya dipilih saat jalan.
+    ("sebar varian enum ke literal struct", r#"package main
+enum E { V { a: int, b: int }, W { z: int }, U, X { c: int } }
+struct P { pub a: int, pub b: int = 2, pub c: int = 3 }
+fn lapor(r) { match r { Ok(p) => wok(p), Err(g) => wok(g.baris, g.pesan) } }
+fn coba(e: E) { lapor(tangkap(|| P { a: 5, ...e })) }
+pub fn main() {
+    coba(E::V { a: 1, b: 20 })
+    coba(E::W { z: 1 })
+    coba(E::U)
+    coba(E::X { c: 7 })
+    lapor(tangkap(|| P { ...E::X { c: 7 } }))
+    wok(P { ...E::V { a: 1, b: 2 } })
+}
+"#),
 ];

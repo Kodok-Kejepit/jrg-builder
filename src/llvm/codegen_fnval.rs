@@ -146,7 +146,14 @@ impl Codegen {
         use crate::parser::{BorrowKind, FnParam, Pattern};
         use crate::interpreter::arity;
         if !crate::vm::ada_builtin(nama) { return None; }
-        let (min, maks) = (arity::minimal(nama).unwrap_or(0), arity::maks(nama));
+        // Builtin stdlib VM yang dicapai lewat jembatan (`dok::num_*`) tidak ada di tabel `MAKS`: batasnya di indeks VM.
+        let info = crate::vm::info_native::info_nama(nama);
+        let min = arity::minimal(nama).or_else(|| info.and_then(|i| i.min)).unwrap_or(0);
+        // Tanpa batas atas tercatat: jumlah parameter tanda tangan `--doc`, kalau tanpa parameter opsional/pengumpul.
+        let dari_tanda = arity::tanda_tangan(nama).and_then(|t| t.split_once('(')?.1.split_once(')').map(|(isi, _)| isi))
+            .filter(|isi| !isi.contains("...") && !isi.contains('=') && !isi.contains('[') && !isi.contains('?'))
+            .map(|isi| if isi.trim().is_empty() { 0 } else { isi.split(',').count() }).filter(|n| *n >= min);
+        let maks = arity::maks(nama).or_else(|| info.and_then(|i| i.maks)).or(dari_tanda);
         let n = match paksa {
             Some(k) if k >= min && maks.map_or(true, |m| k <= m) => k,
             _ => { let n = maks?; if n == 0 || min != n { return None; } n }

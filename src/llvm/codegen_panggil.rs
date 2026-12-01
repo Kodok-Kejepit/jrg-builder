@@ -1207,7 +1207,11 @@ impl Codegen {
                     let panggil = Expr::Call { func: Box::new(jalur), args: vec![penerima, args[0].clone()], span };
                     return self.codegen_expr(&panggil, _expected);
                 }
-                if let Some(kunci) = ns.filter(|_| ada).and_then(|n| self.kunci_lapis_menurut(n, method, Some(&oty))) {
+                // Urutan argumen bentuk method ini beda dengan namespace-nya (`interpreter::value::maks_arg_metode`).
+                let kunci_metode = (ns == Some("arr") && ["fill", "starts_with", "ends_with"].contains(&method))
+                    .then(|| self.unit_lapis.map(|u| super::modul::kunci(u, &format!("arr_metode__{}", method))))
+                    .flatten().filter(|k| self.tables.functions.contains_key(k));
+                if let Some(kunci) = kunci_metode.or_else(|| ns.filter(|_| ada).and_then(|n| self.kunci_lapis_menurut(n, method, Some(&oty)))) {
                     let mut semua = Vec::with_capacity(args.len() + 1);
                     semua.push(self.lokal_sementara(optr.clone(), oty.clone(), span));
                     semua.extend(args.iter().cloned());

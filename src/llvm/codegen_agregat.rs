@@ -107,6 +107,9 @@ impl Codegen {
         let mut set_mask = vec![false; layout.fields.len()];
         if let Some(sp) = spread {
             let (sptr, spty) = self.get_place(sp)?;
+            if let JrgType::Enum(en) = &spty {
+                return self.sebar_varian_ke_struct(ty, &sname, &sty, &layout, fields, &sptr, en, expected, span);
+            }
             if matches!(spty, JrgType::Dict(_) | JrgType::DictCampur(_)) {
                 let d = self.lokal_sementara(sptr, spty.clone(), span);
                 self.sebar_dict_ke_struct(&d, &sname, &sty, &layout, &slot, fields, &mut set_mask, span)?;
@@ -485,6 +488,73 @@ impl Codegen {
         self.codegen_expr(&gabung, expected).map_err(|e| if !e.contains("`dict::merge` butuh") { e } else { super::galat::tandai(span,
             "sebar di literal `dict { .., ...basis }` belum didukung backend `--emit-llvm` kalau basisnya bukan dict \
              atau tipe nilainya berbeda dari field yang ditulis\nbantuan: jalankan tanpa `--emit-llvm` (interpreter) atau dengan `--vm`".to_string()) })
+    }
+
+    /// `P { a: 1, ...e }` dengan `e` varian enum: varian dipilih saat jalan; tiap cabang jadi literal biasa dengan
+    /// field basis sebagai field tertulis. Varian tanpa field, field liar, dan field wajib yang kosong gagal saat jalan.
+    #[allow(clippy::too_many_arguments)]
+    fn sebar_varian_ke_struct(&mut self, ty: &TypeExpr, sname: &str, sty: &JrgType, layout: &StructLayout,
+                              fields: &[FieldInit], tempat_b: &str, en: &str, expected: Option<&JrgType>, span: Span)
+                              -> Result<Val, String> {
+        use crate::interpreter::galat_index as gi;
+        let el = self.types.enums.get(en).cloned().ok_or_else(|| format!("enum `{}` tidak dikenal", en))?;
+        let bty = JrgType::Enum(en.to_string());
+        let tag = self.get_tag(tempat_b, &bty);
+        let slot = self.alloca_typed("sebarv.", sty);
+        let akhir = self.fresh_label("sebarv.end.");
+        let label: Vec<String> = el.variants.iter().map(|_| self.fresh_label("sebarv.v.")).collect();
+        let kasus: Vec<String> = el.variants.iter().zip(&label).map(|(w, l)| format!("i32 {}, label %{}", w.tag, l)).collect();
+        let mustahil = self.fresh_label("sebarv.x.");
+        self.terminate(format!("switch i32 {}, label %{} [ {} ]", tag, mustahil, kasus.join(" ")));
+        let raw = self.tables.field_rata(sname);
+        let ditulis: std::collections::HashSet<&str> = fields.iter().map(|f| f.name.as_str()).collect();
+        let sebutan = format!("struct `{}`", super::modul::tampil(sname));
+        for (w, l) in el.variants.iter().zip(label) {
+            self.start_block(l);
+            let nama = w.payload.field_names();
+            let wajib_kosong = layout.fields.iter().enumerate().find(|(i, (n, _))| !ditulis.contains(n.as_str())
+                && !nama.contains(n) && raw.get(*i).map_or(true, |(_, f)| f.default.is_none())).map(|(_, (n, _))| n.clone());
+            if nama.is_empty() {
+                self.panik(&crate::interpreter::pesan_sebar_bukan_wadah(&format!("enum:{}", super::modul::tampil(en))));
+            } else if let Some(f) = gi::field_sebar_liar(nama.iter(), &layout.fields.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>()) {
+                self.panik(&gi::sebar_field_liar(&sebutan, f));
+            } else if let Some(f) = wajib_kosong {
+                self.panik(&gi::field_wajib(sname, &f));
+            } else {
+                let sl = w.payload.as_llvm_struct();
+                let mut isi: Vec<FieldInit> = fields.to_vec();
+                let mut beda = None;
+                for (i, (f, ft)) in nama.iter().zip(w.payload.field_types()).enumerate() {
+                    let tujuan = layout.fields[layout.field_index(f).expect("liar sudah diperiksa")].1.tanpa_kotak();
+                    let asal = ft.tanpa_kotak();
+                    if ditulis.contains(f.as_str()) { continue; }
+                    if asal != tujuan && !(tujuan == JrgType::Any || asal.is_int() && tujuan.is_int()) {
+                        beda = Some((f.clone(), asal, tujuan));
+                        break;
+                    }
+                    let x = self.get_payload_field(tempat_b, &bty, &sl, i, &ft);
+                    let t = x.ty.clone();
+                    let p = self.spill_to_place(&x);
+                    isi.push(FieldInit { name: f.clone(), value: self.lokal_sementara(p, t, span), span });
+                }
+                // Tipe tetap per field: cabang varian yang tidak muat gagal SAAT varian itu benar-benar datang.
+                if let Some((f, asal, tujuan)) = beda {
+                    self.panik(&format!("field `{}` dari basis sebar bertipe `{}`, sedangkan `{}.{}` bertipe `{}` — di \
+                        backend `--emit-llvm` tipe sebuah field tetap (interpreter dan `--vm` menyimpan tipe bersama nilainya)",
+                        f, asal.nama_typeof(), sname, f, tujuan.nama_typeof()));
+                } else {
+                    let r = self.codegen_struct_lit(ty, &isi, &None, expected, span)?;
+                    if !self.is_terminated() {
+                        self.emit(format!("store {} {}, ptr {}", sty.llvm_ty(), r.text, slot));
+                    }
+                }
+            }
+            if !self.is_terminated() { self.terminate(format!("br label %{}", akhir)); }
+        }
+        self.start_block(mustahil);
+        self.terminate("unreachable".to_string());
+        self.start_block(akhir);
+        Ok(self.load_place(&slot, sty))
     }
 
     fn literal_varian_berfield(&mut self, en: &str, varian: &str, fields: &[FieldInit], sebar: Option<&Expr>, span: Span) -> Result<Val, String> {
