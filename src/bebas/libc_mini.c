@@ -281,9 +281,12 @@ static uint64_t *tabel_anak(uint64_t *t, unsigned i) {
     if (!(t[i] & 1)) { void *b = bingkai_baru(); if (!b) return 0; t[i] = (uint64_t)(uintptr_t)b | 3; }
     return (uint64_t *)(uintptr_t)(t[i] & 0x000FFFFFFFFFF000ULL);
 }
+/* Entri halaman besar (bit PS, peta identitas 2 MiB/1 GiB) bukan tabel: dulu dibaca sebagai tabel dan PTE-nya
+   ditulis nol, menimpa memori kernel sendiri (AGI-20261201-04). */
 static uint64_t *pte_untuk(uint64_t v, int buat) {
+    if (v >= (512ULL << 30) || (pdpt[(v >> 30) & 511] & 0x80)) return 0;
     uint64_t *pd = (pdpt[(v >> 30) & 511] & 1) || buat ? tabel_anak(pdpt, (v >> 30) & 511) : 0;
-    if (!pd) return 0;
+    if (!pd || (pd[(v >> 21) & 511] & 0x80)) return 0;
     uint64_t *pt = (pd[(v >> 21) & 511] & 1) || buat ? tabel_anak(pd, (v >> 21) & 511) : 0;
     return pt ? &pt[(v >> 12) & 511] : 0;
 }
@@ -299,6 +302,12 @@ void *mmap(void *a, size_t n, int prot, int fl, int fd, long off) {
     (void)a; (void)prot; (void)fl; (void)fd; (void)off;
     n = (n + 4095) & ~(size_t)4095;
     uint64_t v = wilayah_kini;
+    /* Halaman yang sudah dipetakan `asli::petakan` dilompati (dulu `petakan` menggeser `wilayah_kini` ke atasnya,
+       dan pemetaan di ujung 512 GiB membuat tiap `mmap` sesudahnya gagal). */
+    for (uint64_t p = 0; p < n + 4096 && v + n + 4096 <= (512ULL << 30); p += 4096) {
+        uint64_t *e = pte_untuk(v + p, 0);
+        if (e && (*e & 1)) { v = v + p + 8192; p = (uint64_t)-4096; }
+    }
     if (v + n + 4096 > (512ULL << 30)) return (void *)-1;
     for (uint64_t p = 0; p < n; p += 4096) {
         uint64_t *e = pte_untuk(v + p, 1);
@@ -306,7 +315,7 @@ void *mmap(void *a, size_t n, int prot, int fl, int fd, long off) {
         if (!b) { for (uint64_t q = 0; q < p; q += 4096) lepas_halaman(v + q); return (void *)-1; }
         *e = (uint64_t)(uintptr_t)b | 3;
     }
-    wilayah_kini += n + 4096;              /* satu halaman tak terpeta di antara dua pemetaan */
+    wilayah_kini = v + n + 4096;           /* satu halaman tak terpeta di antara dua pemetaan */
     return (void *)(uintptr_t)v;
 }
 /* Halaman penjaga stack korutin, dicatat persis: page fault di sana = stack habis, di tempat lain = galat biasa. */
@@ -330,8 +339,11 @@ int mprotect(void *a, size_t n, int p) {
 /* `asli::` atas memori: bingkai fisik 4 KiB dan pemetaan di wilayah 4 KiB (di atas 4 GiB, di bawah 512 GiB).
    Jawaban negatif = kegagalan yang codegen ubah jadi galat berkalimat. */
 int64_t jrg_bebas_bingkai_baru(void) { void *b = bingkai_baru(); return b ? (int64_t)(uintptr_t)b : -1; }
+/* Cuma bingkai yang pernah dibagikan `bingkai_baru` (heap kernel): alamat 0, negatif, atau di luar heap dulu
+   menulis ke sana dan merusak daftar bingkai bebas, atau berhenti dengan #PF (AGI-20261201-04). */
 int64_t jrg_bebas_bingkai_lepas(int64_t f) {
     if (f & 4095) return -1;
+    if ((uint64_t)f < (uint64_t)(uintptr_t)__heap_awal || (uint64_t)f > (uint64_t)(uintptr_t)heap_kini - 4096) return -2;
     uint64_t *h = (uint64_t *)(uintptr_t)f; *h = (uint64_t)(uintptr_t)halaman_bebas; halaman_bebas = h;
     return 0;
 }
@@ -342,11 +354,11 @@ int64_t jrg_bebas_petakan(int64_t v, int64_t f, int64_t bendera) {
     if (!e) return -3;
     *e = ((uint64_t)f & 0x000FFFFFFFFFF000ULL) | ((uint64_t)bendera & 0x8000000000000FFFULL) | 1;
     __asm__ volatile("invlpg (%0)" :: "r"(v) : "memory");
-    if ((uint64_t)v + 4096 > wilayah_kini) wilayah_kini = (uint64_t)v + 8192;
     return 0;
 }
 int64_t jrg_bebas_lepas_peta(int64_t v) {
     if (v & 4095) return -1;
+    if ((uint64_t)v < WILAYAH_AWAL || (uint64_t)v >= (512ULL << 30)) return -2;
     uint64_t *e = pte_untuk((uint64_t)v, 0);
     if (e) { *e = 0; __asm__ volatile("invlpg (%0)" :: "r"(v) : "memory"); }
     return 0;

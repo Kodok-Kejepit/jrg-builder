@@ -424,6 +424,63 @@ fn sistem_berkas_ram_seperti_proses_biasa() {
     assert_eq!(String::from_utf8_lossy(&host.stderr).lines().next(), String::from_utf8_lossy(&kern.stderr).lines().next());
 }
 
+/// AGI-20261201-03: VFS RAM — `rename` atas penunjuk basi, induk yang tidak ada, akar, dan jalur dalam (dulu dipotong
+/// di komponen ke-257 dan menimpa berkas lain). Jawabannya seperti OS biasa.
+#[test]
+fn berkas_ram_rename_dan_jalur_dalam() {
+    if !ada_qemu() { eprintln!("dilewati: qemu-system-x86_64 tidak ada"); return; }
+    let src = r#"fn main() {
+  fs::write("/dst", "LAMA")
+  for i in 0..62 { fs::write("/f" + str(i), "x") }
+  var n = 0
+  let r = fs::rename("/tmp", "/dst")
+  for _, x in fs::ls("/") { if x == "dst" { n = n + 1 } }
+  wok(r, n, fs::read("/dst"))
+  fs::write("/a.txt", "halo")
+  wok(fs::rename("/a.txt", "/tak_ada/b.txt"), fs::exists("/tak_ada/b.txt"), fs::exists("/a.txt"))
+  wok(fs::rmdir("/"), fs::exists("/"))
+  fs::mkdir("/x")
+  wok(fs::rename("/x", "/x/y"), fs::is_dir("/x"))
+  var p = ""
+  for i in 0..257 { p = p + "/d"
+    fs::mkdir(p) }
+  fs::write(p + "/t", "ASLI")
+  wok(tangkap(|| fs::write(p + "/t/e", "TIMPA")).is_err(), fs::read(p + "/t"))
+}
+"#;
+    let b = jalankan(src, &["--bebas"]);
+    assert_eq!(b.keluaran, "false 1 LAMA\nfalse false true\nfalse true\nfalse true\ntrue ASLI\n", "{}", b.galat);
+}
+
+/// AGI-20261201-04: `asli::lepas_peta` di luar wilayah 4 KiB dan `asli::bingkai_lepas` atas yang bukan bingkai ditolak
+/// berkalimat (dulu menimpa memori kernel / merusak daftar bingkai), dan pemetaan di ujung 512 GiB tidak mematikan `mmap`.
+#[test]
+fn asli_memori_dijaga() {
+    if !ada_qemu() { eprintln!("dilewati: qemu-system-x86_64 tidak ada"); return; }
+    let src = r#"fn coba(f) { match tangkap(f) { Result::Ok(_) => wok("ok"), Result::Err(g) => wok("err", g.pesan) } }
+fn main() {
+  asli::tulis64(0x2000000, 99)
+  coba(|| asli::lepas_peta(0x2000000))
+  coba(|| asli::lepas_peta(549755813888 + 0x2200000))
+  wok(asli::baca64(0x2000000))
+  coba(|| asli::bingkai_lepas(0))
+  coba(|| asli::bingkai_lepas(-4096))
+  let f = asli::bingkai_baru()
+  asli::petakan(549755813888 - 4096, f, 3)
+  let ch = Chan::new(1)
+  spawn { ch <- "anak" }
+  wok(<-ch)
+  let g = asli::bingkai_baru()
+  asli::bingkai_lepas(g)
+  wok(asli::bingkai_baru() == g)
+}
+"#;
+    let b = jalankan(src, &["--bebas"]);
+    let lepas = "err `asli::lepas_peta`: alamat virtual harus kelipatan 4096, di wilayah halaman 4 KiB (0x100000000 sampai 512 GiB)";
+    let bingkai = "err `asli::bingkai_lepas`: alamat bingkai harus kelipatan 4096 dan bingkai yang pernah diberikan `asli::bingkai_baru`";
+    assert_eq!(b.keluaran, format!("{lepas}\n{lepas}\n99\n{bingkai}\n{bingkai}\nanak\ntrue\n"), "{}", b.galat);
+}
+
 /// AGI-20261201-02: tautan simbolik di folder `--berkas` ditolak sebelum menanam apa pun (dulu berkas di luar folder
 /// ikut tertanam). Galatnya saat kompilasi, jadi tanpa QEMU.
 #[test]
