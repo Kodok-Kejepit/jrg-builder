@@ -1230,4 +1230,17 @@ pub fn main() {
      "package main\npub fn main() {\n    wok(\"sebelum\")\n    let r = tangkap(|x| x)\n    wok(r)\n}\n",
      "sebelum",
      "tangkap butuh fungsi tanpa argumen, dapat fungsi yang butuh 1 argumen"),
+    // #1335: argumen berlebih ke method HOF (`map`, `flat_map`, `Option::map`) memakai kalimat HOF acuan di LLVM.
+    ("method HOF kelebihan argumen atas larik",
+     "package main\npub fn main() {\n    wok(\"sebelum\")\n    wok([1].map(|x| x, 2))\n}\n",
+     "sebelum",
+     "method `map` butuh 1 argumen (fn), dapat 2"),
+    ("method HOF kelebihan argumen atas Option",
+     "package main\npub fn main() {\n    wok(\"sebelum\")\n    wok(Some(1).map(|x| x, 2))\n}\n",
+     "sebelum",
+     "method `map` butuh 1 argumen (fn), dapat 2"),
+    ("method sort_by tanpa argumen",
+     "package main\npub fn main() {\n    wok(\"sebelum\")\n    wok([3, 1].sort_by())\n}\n",
+     "sebelum",
+     "method `sort_by` butuh 1 argumen"),
 ];

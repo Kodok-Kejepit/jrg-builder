@@ -1202,6 +1202,9 @@ impl Codegen {
                 }
                 // Lapis ketiga melayani bentuk method juga; penerimanya SUDAH dievaluasi, jadi
                 // ia diserahkan lewat lokal bernama mustahil, bukan dievaluasi sekali lagi.
+                if ns == Some("arr") && method == "flat_map" && args.len() != 1 {
+                    return self.gagal_sesudah_argumen(&crate::interpreter::pesan_hof_method_argumen(method, args.len()), args);
+                }
                 if ns == Some("arr") && method == "flat_map" && args.len() == 1 {
                     let penerima = self.lokal_sementara(optr.clone(), oty.clone(), span);
                     let jalur = Expr::PathExpr { segments: vec!["arr".to_string(), "flat_map".to_string()], span };

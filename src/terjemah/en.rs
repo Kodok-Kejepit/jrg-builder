@@ -3546,6 +3546,8 @@ pub(crate) static TABEL: &[(&str, &str)] = &[
      "run without `--emit-llvm` (the interpreter) or with `--vm`; both fully support FFI"),
     ("tidak bisa menyimpulkan tipe elemen `array` untuk parameter ke-",
      "cannot infer the element type of `array` for parameter "),
+    ("method `.{}` untuk `{}` ada di pustaka standar, tapi backend `--emit-llvm` belum mendukungnya",
+     "the method `.{}` for `{}` is in the standard library, but the `--emit-llvm` backend does not support it yet"),
     ("ada di pustaka standar, tapi backend `--emit-llvm` belum mendukungnya",
      "is in the standard library, but the `--emit-llvm` backend does not support it yet"),
     ("bukan instance method (tidak punya parameter `self`)",
