@@ -473,12 +473,21 @@ fn main() {
   let g = asli::bingkai_baru()
   asli::bingkai_lepas(g)
   wok(asli::bingkai_baru() == g)
+  let h = asli::bingkai_baru()
+  asli::bingkai_lepas(h)
+  coba(|| asli::bingkai_lepas(h))
+  let s = str::repeat("A", 1100000)
+  coba(|| asli::petakan(0x100000000, asli::bingkai_baru(), 3))
+  coba(|| asli::lepas_peta(0x100000000))
+  wok(str::sub(s, 0, 4))
 }
 "#;
     let b = jalankan(src, &["--bebas"]);
-    let lepas = "err `asli::lepas_peta`: alamat virtual harus kelipatan 4096, di wilayah halaman 4 KiB (0x100000000 sampai 512 GiB)";
-    let bingkai = "err `asli::bingkai_lepas`: alamat bingkai harus kelipatan 4096 dan bingkai yang pernah diberikan `asli::bingkai_baru`";
-    assert_eq!(b.keluaran, format!("{lepas}\n{lepas}\n99\n{bingkai}\n{bingkai}\nanak\ntrue\n"), "{}", b.galat);
+    let lepas = "err `asli::lepas_peta`: alamat virtual harus kelipatan 4096, di wilayah halaman 4 KiB (0x100000000 sampai 512 GiB), dan halaman yang dipetakan `asli::petakan`";
+    let bingkai = "err `asli::bingkai_lepas`: alamat bingkai harus kelipatan 4096 dan bingkai dari `asli::bingkai_baru` yang belum dilepas";
+    let petakan = "err `asli::petakan`: alamat virtual dan fisik harus kelipatan 4096, alamat virtualnya di wilayah halaman 4 KiB (0x100000000 sampai 512 GiB), dan bukan halaman yang sedang dipakai kernel (`mmap`)";
+    assert_eq!(b.keluaran, format!("{lepas}\n{lepas}\n99\n{bingkai}\n{bingkai}\nanak\ntrue\n{bingkai}\n{petakan}\n{lepas}\nAAAA\n"),
+        "{}", b.galat);
 }
 
 /// AGI-20261201-05: CPU tanpa RDRAND (`-cpu qemu64`, perintah boot yang dicetak `--no-run`) tetap boot — dulu `#UD`
