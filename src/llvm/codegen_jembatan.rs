@@ -439,6 +439,10 @@ impl Codegen {
             self.tandai_dict(&d, nol)?
         } else if let JrgType::Enum(en) = &t {
             self.enum_ke_jembatan(en, &t, nol)?
+        } else if matches!(t, JrgType::Fn(..)) {
+            // Fungsi di dalam nilai bertag (`let g = dok::num_solve; g(|x| ..)`): kotak fungsi seperti argumen langsung.
+            let f = self.load_place("%p", &t);
+            self.kotak_fungsi_jembatan(&f)
         } else {
             // Selain struct: kotaknya dikembalikan apa adanya, jembatan yang menolaknya.
             let kata = super::codegen_any::TAG_BURAM | ((no as i32 + 1) << 8);

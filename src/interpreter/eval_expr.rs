@@ -809,7 +809,7 @@ impl Interpreter {
             }
             "rotate_left" | "rotate_right" => {
                 let nama = if method == "rotate_left" { "arr::rotate_left" } else { "arr::rotate_right" };
-                let n = args.first().map(|v| cacah_untuk(nama, v)).transpose()?.unwrap_or(1);
+                let n = args.first().map(|v| jumlah_untuk(nama, "jumlah", v)).transpose()?.unwrap_or(1);
                 let mut r: Vec<Value> = a.to_vec();
                 if !r.is_empty() {
                     let n = n % r.len();

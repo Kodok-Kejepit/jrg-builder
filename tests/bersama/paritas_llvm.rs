@@ -6400,4 +6400,13 @@ pub fn main() {
     wok(a, m)
 }
 "#),
+    // #1333/#1341: builtin jembatan sebagai nilai, closure-nya lewat nilai bertag ke jembatan sebagai kotak fungsi.
+    ("builtin jembatan sebagai nilai dengan callback", r#"package main
+pub fn main() {
+    let h = dok::num_is_prime
+    wok(h(7))
+    let g = dok::num_solve
+    wok(g(|x| x - 3.0, 1.0, 5.0))
+}
+"#),
 ];

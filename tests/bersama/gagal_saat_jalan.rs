@@ -499,7 +499,7 @@ const GAGAL_SAAT_JALAN: &[(&str, &str, &str, &str)] = &[
         "str::center: lebar negatif",
         "package main\npub fn main() { wok(\"sebelum\")\n wok(str::center(\"ab\", 0 - 1)) }",
         "sebelum",
-        "index tidak boleh negatif: -1",
+        "str::center: lebar tidak boleh negatif, dapat -1",
     ),
     (
         "method chunks(0)",
@@ -578,7 +578,7 @@ const GAGAL_SAAT_JALAN: &[(&str, &str, &str, &str)] = &[
         "str::substr: panjang negatif",
         "package main\npub fn main() { wok(\"sebelum\")\n wok(str::substr(\"halo\", 1, 0 - 1)) }",
         "sebelum",
-        "index tidak boleh negatif: -1",
+        "str::substr: panjang tidak boleh negatif, dapat -1",
     ),
     // Fase BERKAS: kalimat gagal `fs::`/`time::` dari lapis ketiga sama dengan acuannya.
     (
@@ -1243,4 +1243,9 @@ pub fn main() {
      "package main\npub fn main() {\n    wok(\"sebelum\")\n    wok([3, 1].sort_by())\n}\n",
      "sebelum",
      "method `sort_by` butuh 1 argumen"),
+    // #1343: lebar, panjang dan jumlah negatif disebut sebagai itu, bukan "index" (sekelas AGI-20261124-01).
+    ("rotate_left dan rand::sample jumlah negatif",
+     "package main\npub fn main() {\n    wok(\"sebelum\")\n    wok([1, 2].rotate_left(0 - 1))\n}\n",
+     "sebelum",
+     "arr::rotate_left: jumlah tidak boleh negatif, dapat -1"),
 ];
