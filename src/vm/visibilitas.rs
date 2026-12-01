@@ -115,6 +115,14 @@ fn garis_keturunan(nama: &str) -> Vec<String> {
     rantai
 }
 
+/// Struct yang field privatnya boleh dibaca dari method bertipe `tipe_self` (aturan `periksa`), untuk jembatan mini.
+pub fn terkait(tipe_self: &str) -> Vec<String> {
+    let mut v: Vec<String> = nama_struct().into_iter()
+        .filter(|x| menurun_dari(x, tipe_self) || menurun_dari(tipe_self, x)).collect();
+    v.sort();
+    v
+}
+
 /// Apakah `anak` adalah `leluhur` sendiri, atau menurun darinya?
 /// Tabelnya global (bukan `thread_local`), jadi jawabannya sama di goroutine.
 pub fn menurun_dari(anak: &str, leluhur: &str) -> bool {
@@ -123,6 +131,18 @@ pub fn menurun_dari(anak: &str, leluhur: &str) -> bool {
 
 /// Boleh tidak mengakses `field` pada objek bertipe `tipe_objek`, dari dalam
 /// method bertipe `tipe_self`?
+/// Struct yang mendeklarasikan `field` privat bagi `tipe_objek` (deklarasi terdekat), kalau privat.
+pub fn pemilik_privat(tipe_objek: &str, field: &str) -> Option<String> {
+    let keturunan = garis_keturunan(tipe_objek);
+    let semua = tabel_field().lock().unwrap_or_else(|p| p.into_inner());
+    let t = tabel().lock().unwrap_or_else(|p| p.into_inner());
+    for n in &keturunan {
+        if t.get(n).map(|(_, privat)| privat.iter().any(|f| f == field)).unwrap_or(false) { return Some(n.clone()); }
+        if semua.get(n).map(|(_, f)| f.iter().any(|x| x == field)).unwrap_or(false) { return None; }
+    }
+    None
+}
+
 pub fn periksa(tipe_objek: &str, field: &str, tipe_self: Option<&str>) -> Result<(), String> {
     let keturunan = garis_keturunan(tipe_objek);
     // Deklarasi TERDEKAT yang menentukan, seperti acuan: anak yang mendeklarasikan ulang
@@ -149,12 +169,7 @@ pub fn periksa(tipe_objek: &str, field: &str, tipe_self: Option<&str>) -> Result
             return Ok(());
         }
     }
-    Err(format!(
-        "field `{}` di `{}` bersifat private — cuma bisa diakses dari dalam method \
-         tipe itu sendiri atau turunannya. Tambahkan `pub` di depan field itu di \
-         deklarasi struct kalau memang harus publik.",
-        field, pemilik
-    ))
+    Err(crate::kalimat_inti::pesan_field_privat(field, &pemilik))
 }
 
 /// Opcode yang tepat untuk membaca sebuah field.

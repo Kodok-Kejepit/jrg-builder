@@ -75,6 +75,13 @@ const GAGAL_SAAT_JALAN: &[(&str, &str, &str, &str)] = &[
     ("var tanpa nilai awal, indeks ditulis sebelum diisi",
      "package main\npub fn main() {\n var d: dict\n wok(\"mulai\")\n d[\"k\"] = 1\n}",
      "mulai", "`d` dibaca sebelum diisi"),
+    // AGI-20261201-01 (#1310): field privat struct di dalam wadah campur dibaca dari luar — dulu dijawab di LLVM/`--bebas`.
+    ("field privat lewat wadah campur dari luar",
+     "package main\nstruct B { pub nama: string, pin: string = \"R\" }\npub fn main() {\n let w = [B { nama: \"u\" }, 1]\n wok(\"mulai\")\n wok(w[0].pin)\n}",
+     "mulai", "field `pin` di `B` bersifat private"),
+    ("field privat warisan lewat wadah campur dari luar",
+     "package main\nstruct I { pub a: int, rahasia: string = \"R\" }\nstruct A: I { pub b: int }\npub fn main() {\n let w = [A { a: 1, b: 2 }, 1]\n wok(\"mulai\")\n wok(w[0].rahasia)\n}",
+     "mulai", "field `rahasia` di `I` bersifat private"),
     ("spread kurang lewat var",
      "package main\npub fn main() {\n var f = |a, b| a + b\n var v = [1]\n wok(\"mulai\")\n wok(f(...v))\n}",
      "mulai", "parameter `b` (posisi 2) wajib diisi"),

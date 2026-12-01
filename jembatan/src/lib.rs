@@ -118,7 +118,8 @@ impl Peta {
         match self.nama_struct {
             Some(t) => {
                 let t = nama(t);
-                let privat = self.privat.map(|p| p.split(',').map(str::to_string).collect()).unwrap_or_default();
+                let privat = self.privat.map(|p| p.split(',')
+                    .map(|e| e.split_once(':').map_or(e, |(f, _)| f).to_string()).collect()).unwrap_or_default();
                 jrgc::vm::visibilitas::pasang_rata(&t, self.m.keys().cloned().collect(), privat);
                 VmValue::struktur(&t, self.m)
             }

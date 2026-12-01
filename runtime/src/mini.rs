@@ -16,6 +16,7 @@ const TIDAK: i32 = -100;
 const TAG_BERTANDA: i32 = 12;
 const TAG_BURAM: i32 = 10;
 const TANDA_STRUCT: &str = "\u{1}struct";
+const TANDA_PRIVAT: &str = "\u{1}privat";
 const TANDA_TUPLE: &str = "\u{1}tuple";
 const TANDA_ENUM: &str = "\u{1}enum";
 const TANDA_VARIAN: &str = "\u{1}varian";
@@ -113,13 +114,31 @@ unsafe fn polos(v: &KotakAny) -> bool {
 /// `::field` (`d.k` atas nilai bertag) yang isinya dict: kunci yang hilang dilaporkan dengan kalimat acuan yang
 /// disusun saat kompilasi (`depan`, `belakang`); selain dict (tuple, titipan) milik jembatan.
 unsafe fn field_dict(a: *const KotakAny, out: *mut KotakAny) -> i32 {
-    let (d, k, depan, belakang) = (&*a, &*a.add(1), &*a.add(2), &*a.add(3));
+    let (d, k, depan, belakang, izin) = (&*a, &*a.add(1), &*a.add(2), &*a.add(3), &*a.add(4));
     if k.tag & 255 != 5 { return TIDAK; }
     // Struct/tuple milik program: field yang ada dijawab; enum, field hilang dan kalimatnya milik jembatan.
     if d.tag & 255 == TAG_BERTANDA {
         let kunci = borrow_str(k.a as *const u8, k.b as i64);
         let p = pasangan(d);
         if p.iter().any(|(t, _)| t == TANDA_ENUM || t == TANDA_VARIAN) { return TIDAK; }
+        // Field privat (`field:Pemilik` di `TANDA_PRIVAT`): ditolak dengan kalimat acuan, juga di `--bebas` yang tanpa
+        // jembatan penuh — dulu dijawab apa adanya (AGI-20261201-01).
+        let nama_struct = p.iter().find(|(t, _)| t == TANDA_STRUCT)
+            .filter(|(_, v)| v.tag & 255 == 5).map(|(_, v)| borrow_str(v.a as *const u8, v.b as i64));
+        let boleh = izin.tag & 255 == 5 && nama_struct.is_some_and(|n|
+            borrow_str(izin.a as *const u8, izin.b as i64).split(',').any(|x| x == n));
+        if let Some((_, v)) = p.iter().find(|(t, _)| t == TANDA_PRIVAT).filter(|_| !boleh) {
+            if v.tag & 255 == 5 {
+                let daftar = borrow_str(v.a as *const u8, v.b as i64);
+                if let Some(pemilik) = daftar.split(',').find_map(|e| {
+                    let (f, pm) = e.split_once(':').unwrap_or((e, ""));
+                    (f == kunci).then_some(pm)
+                }) {
+                    let pesan = crate::kalimat_inti::pesan_field_privat(kunci, pemilik);
+                    crate::jrg_panic(pesan.as_ptr(), pesan.len() as i64);
+                }
+            }
+        }
         return match p.iter().find(|(t, _)| t == kunci) {
             Some((_, v)) if polos(v) => { out.write(*v); 0 }
             _ => TIDAK,
@@ -220,7 +239,7 @@ pub unsafe extern "C" fn jrg_tupel_bertag(a: *const KotakAny, n: i64, keluar: *m
 #[no_mangle]
 pub unsafe extern "C" fn jrg_jembatan_mini(nama: *const u8, nl: i64, args: *const KotakAny, n: i64, out: *mut KotakAny) -> i32 {
     let nama = borrow_str(nama, nl);
-    if nama == "::field" && n == 4 { return field_dict(args, out); }
+    if nama == "::field" && n == 5 { return field_dict(args, out); }
     if !milik(nama) { return TIDAK; }
     let Some(masuk) = (0..n as usize).map(|i| ke_nilai(&*args.add(i))).collect::<Option<Vec<_>>>() else { return TIDAK };
     let jawab = crate::numerik_inti::panggil(nama, &masuk).or_else(|| crate::teks_inti::panggil(nama, &masuk))

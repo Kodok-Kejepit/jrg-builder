@@ -424,6 +424,26 @@ fn sistem_berkas_ram_seperti_proses_biasa() {
     assert_eq!(String::from_utf8_lossy(&host.stderr).lines().next(), String::from_utf8_lossy(&kern.stderr).lines().next());
 }
 
+/// AGI-20261201-02: tautan simbolik di folder `--berkas` ditolak sebelum menanam apa pun (dulu berkas di luar folder
+/// ikut tertanam). Galatnya saat kompilasi, jadi tanpa QEMU.
+#[test]
+fn berkas_symlink_tidak_ditanam() {
+    let dasar = std::env::temp_dir().join(format!("jrg-uji-sym-{}", std::process::id()));
+    std::fs::create_dir_all(dasar.join("isi")).unwrap();
+    std::fs::write(dasar.join("rahasia.txt"), "RAHASIA_HOST").unwrap();
+    std::os::unix::fs::symlink("../rahasia.txt", dasar.join("isi/bocor.txt")).unwrap();
+    std::fs::write(dasar.join("k.jrg"), "fn main() { wok(fs::ls(\"/\")) }\n").unwrap();
+    let out = Command::new(jrgc()).arg(dasar.join("k.jrg")).args(["--bebas", "--berkas"]).arg(dasar.join("isi"))
+        .arg("-o").arg(dasar.join("k.elf")).env("JRG_BAHASA", "id").env("JRG_SOPAN", "1").stdin(Stdio::null())
+        .output().unwrap();
+    let elf = std::fs::read(dasar.join("k.elf")).unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&dasar);
+    let galat = String::from_utf8_lossy(&out.stderr);
+    assert!(galat.contains("`/bocor.txt` adalah tautan simbolik"), "{}", galat);
+    assert_ne!(out.status.code(), Some(0));
+    assert!(!elf.windows(12).any(|w| w == b"RAHASIA_HOST"), "isi berkas host tertanam");
+}
+
 /// `--img`: image disk UEFI (MBR + partisi EFI FAT16 + GRUB) boot di QEMU lewat OVMF seperti flashdisk sungguhan.
 #[test]
 fn image_uefi_boot_lewat_ovmf() {

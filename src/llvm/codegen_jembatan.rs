@@ -374,8 +374,10 @@ impl Codegen {
         let teks = |t: &str| Expr::Literal(LitKind::Str(t.to_string()), span);
         let pasang = |k: Expr, v: Expr| Expr::Array { elems: vec![k, v], span };
         let mut isi = vec![pasang(teks(TANDA_STRUCT), teks(&crate::ruang_tipe::bersih(super::generik::dasar(nama))))];
-        let privat: Vec<&str> = layout.fields.iter().map(|(f, _)| f.as_str())
-            .filter(|f| crate::vm::visibilitas::periksa(super::generik::dasar(nama), f, None).is_err()).collect();
+        // `field:Pemilik` — pemiliknya struct yang mendeklarasikannya (bisa leluhur), untuk kalimat jembatan mini.
+        let privat: Vec<String> = layout.fields.iter().filter_map(|(f, _)|
+            crate::vm::visibilitas::pemilik_privat(super::generik::dasar(nama), f)
+                .map(|pm| format!("{}:{}", f, crate::ruang_tipe::bersih(&pm)))).collect();
         if !privat.is_empty() { isi.push(pasang(teks(TANDA_PRIVAT), teks(&privat.join(",")))); }
         for (f, ft) in &layout.fields {
             let _ = ft;
@@ -658,8 +660,11 @@ impl Codegen {
         let saran = crate::diag::saran_nama_terdekat(field, calon.iter().map(|s| s.as_str()));
         let utuh = crate::interpreter::pesan_method_tak_ada("dict", field, "\u{0}", saran.as_deref());
         let (depan, belakang) = utuh.split_once('\u{0}').expect("penanda kunci");
+        // Kelima: struct yang field privatnya boleh dibaca dari method tempat situs ini (AGI-20261201-01).
+        let izin = self.cur_self_ty.as_deref().map(|t| crate::vm::visibilitas::terkait(super::generik::dasar(t))
+            .iter().map(|n| crate::ruang_tipe::bersih(n)).collect::<Vec<_>>().join(",")).unwrap_or_default();
         let mut semua = vec![a, b];
-        for teks in [depan, belakang] {
+        for teks in [depan, belakang, izin.as_str()] {
             let v = self.intern_string(teks);
             let pv = self.spill_to_place(&v);
             semua.push(self.lokal_sementara(pv, JrgType::Str, span));

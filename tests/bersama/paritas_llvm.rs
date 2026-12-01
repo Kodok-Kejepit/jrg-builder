@@ -6304,4 +6304,14 @@ pub fn main() {
     wok(a, o, d)
 }
 "#),
+    // AGI-20261201-01 (#1310): field privat lewat wadah campur — sah dari method tipenya sendiri dan turunannya.
+    ("field privat lewat wadah campur dari method sendiri", r#"package main
+struct S { pub n: int, x: int = 7 }
+impl S { fn f(self) { let w = [self, 1]
+    return w[0].x } }
+struct T: S { pub m: int }
+impl T { fn g(self) { let w = [self, "a"]
+    return w[0].x + w[0].m } }
+pub fn main() { wok(S { n: 1 }.f(), T { n: 1, m: 2 }.g(), [S { n: 3 }, 1][0].n) }
+"#),
 ];
