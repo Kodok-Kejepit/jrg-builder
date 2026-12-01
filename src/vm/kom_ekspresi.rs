@@ -106,7 +106,11 @@ impl Compiler {
             let diri = self.chunk.tipe_self.as_deref().map_or(VmValue::Nil, VmValue::str);
             let ti = self.chunk.add_constant(diri);
             self.chunk.emit_arg(OpCode::Const, ti);
-            self.chunk.emit_arg(OpCode::Call, 4);
+            // Field yang ditulis literalnya tidak dibaca dari basis (AGI-20261201-20).
+            let tulis = VmValue::array(fields.iter().map(|f| VmValue::str(&f.name)).collect());
+            let li = self.chunk.add_constant(tulis);
+            self.chunk.emit_arg(OpCode::Const, li);
+            self.chunk.emit_arg(OpCode::Call, 5);
         }
         // Prototipe (argumen `BuildStruct`) membawa label dan nama field berurutan; stack cuma nilainya.
         // `dict { a: 1 }` membangun dict sungguhan, bukan struct berlabel "dict".

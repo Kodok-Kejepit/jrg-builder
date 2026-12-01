@@ -91,17 +91,25 @@ impl Interpreter {
 
         if let Some(sp) = spread {
             let sv = self.eval_expr(sp, env)?;
-            // Sebar ke dict MEMBACA tiap field, jadi aturan bacanya sama dengan `v.f` (AGI-20261119-37).
-            if tname == crate::interpreter::builtin::dict::DICT_TYPE_NAME {
-                if let Value::Struct { name, fields: sf } = &sv {
-                    if crate::interpreter::galat_index::HANDLE_PUSTAKA.contains(&name.as_str())
-                        && !self.struct_defs.contains_key(name) {
-                        return runtime_err!("{}", crate::interpreter::galat_index::sebar_pegangan(name));
-                    }
-                    let mut kunci: Vec<&String> = sf.keys().collect();
-                    kunci.sort();
-                    let ruang = self.ruang_kini.clone();
-                    for k in kunci { self.check_field_access_as(&sv, k, ruang.as_deref().map(|s| s.as_str()))?; }
+            // Sebar MEMBACA tiap field basis yang tidak ditimpa literalnya, jadi aturan bacanya sama dengan `v.f`
+            // (dict: AGI-20261119-37; struct lain: AGI-20261201-20) — kecuali sasarannya memegang deklarasi privat
+            // yang sama (tipe sama atau turunannya), karena di sana field itu tetap privat.
+            if let Value::Struct { name, fields: sf } = &sv {
+                if tname == crate::interpreter::builtin::dict::DICT_TYPE_NAME
+                    && crate::interpreter::galat_index::HANDLE_PUSTAKA.contains(&name.as_str())
+                    && !self.struct_defs.contains_key(name) {
+                    return runtime_err!("{}", crate::interpreter::galat_index::sebar_pegangan(name));
+                }
+                let mut kunci: Vec<&String> = sf.keys().filter(|k| !fields.iter().any(|fi| &fi.name == *k)).collect();
+                kunci.sort();
+                let ruang = self.ruang_kini.clone();
+                for k in kunci {
+                    let asal = self.deklarasi_field(name, k).flatten();
+                    if asal.map_or(true, |(_, privat)| !privat) { continue; }
+                    let sasaran = if self.varian_struct_field.contains_key(&kunci_varian) { None }
+                                  else { self.deklarasi_field(&tname, k).flatten() };
+                    if sasaran.is_some() && sasaran == asal { continue; }
+                    self.check_field_access_as(&sv, k, ruang.as_deref().map(|s| s.as_str()))?;
                 }
             }
             let sf = match sv {

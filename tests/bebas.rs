@@ -484,10 +484,42 @@ fn main() {
 "#;
     let b = jalankan(src, &["--bebas"]);
     let lepas = "err `asli::lepas_peta`: alamat virtual harus kelipatan 4096, di wilayah halaman 4 KiB (0x100000000 sampai 512 GiB), dan halaman yang dipetakan `asli::petakan`";
-    let bingkai = "err `asli::bingkai_lepas`: alamat bingkai harus kelipatan 4096 dan bingkai dari `asli::bingkai_baru` yang belum dilepas";
+    let bingkai = "err `asli::bingkai_lepas`: alamat bingkai harus kelipatan 4096 dan bingkai dari `asli::bingkai_baru` yang belum dilepas dan tidak sedang dipetakan `asli::petakan`";
     let petakan = "err `asli::petakan`: alamat virtual dan fisik harus kelipatan 4096, alamat virtualnya di wilayah halaman 4 KiB (0x100000000 sampai 512 GiB), dan bukan halaman yang sedang dipakai kernel (`mmap`)";
     assert_eq!(b.keluaran, format!("{lepas}\n{lepas}\n99\n{bingkai}\n{bingkai}\nanak\ntrue\n{bingkai}\n{petakan}\n{lepas}\nAAAA\n"),
         "{}", b.galat);
+}
+
+/// AGI-20261201-18: bingkai yang masih dipetakan `asli::petakan` tidak bisa dilepas, dan halaman penjaga stack korutin
+/// (tak hadir di tabel halaman) bukan tempat kosong untuk `asli::petakan`.
+#[test]
+fn asli_pemetaan_dan_penjaga_dijaga() {
+    if !ada_qemu() { eprintln!("dilewati: qemu-system-x86_64 tidak ada"); return; }
+    let src = r#"fn coba(f) { match tangkap(f) { Result::Ok(_) => wok("ok"), Result::Err(g) => wok("err") } }
+fn main() {
+  let g = asli::bingkai_baru()
+  let ch = make_chan(int)
+  spawn { let _ = <-ch }
+  var celah = 0
+  var i = 0
+  while i < 2000 && celah == 0 {
+    let a = 0x100000000 + i * 4096
+    if str::contains(str(tangkap(|| asli::petakan(a, g, 3))), "Ok") { asli::lepas_peta(a)  celah = a }
+    i += 1
+  }
+  coba(|| asli::petakan(celah + 4096, g, 3))
+  coba(|| asli::lepas_peta(celah + 4096))
+  ch <- 1
+  let f = asli::bingkai_baru()
+  asli::petakan(0x200000000, f, 3)
+  coba(|| asli::bingkai_lepas(f))
+  asli::lepas_peta(0x200000000)
+  coba(|| asli::bingkai_lepas(f))
+  wok("selesai")
+}
+"#;
+    let b = jalankan(src, &["--bebas"]);
+    assert_eq!(b.keluaran, "err\nerr\nerr\nok\nselesai\n", "{}", b.galat);
 }
 
 /// AGI-20261201-05: CPU tanpa RDRAND (`-cpu qemu64`, perintah boot yang dicetak `--no-run`) tetap boot — dulu `#UD`

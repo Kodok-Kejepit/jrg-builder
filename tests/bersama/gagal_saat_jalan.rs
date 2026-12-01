@@ -19,6 +19,17 @@ const GAGAL_SAAT_JALAN: &[(&str, &str, &str, &str)] = &[
      "package main\nstruct V { pub o: string, s: string }\nimpl V { fn baru() -> V { V { o: \"a\", s: \"r\" } } }\n\
       pub fn main() {\n let v = V::baru()\n wok(\"a\")\n wok(dict { ...v })\n}",
      "a", "field `s` di `V` bersifat private"),
+    // AGI-20261201-20 (#1330): sebar ke struct atau varian LAIN dulu menyalin field privat tanpa pemeriksaan.
+    ("sebar struct berfield privat ke struct lain",
+     "package main\nstruct V { pub o: string, s: string }\nstruct C { pub o: string, pub s: string }\n\
+      impl V { fn baru() -> V { V { o: \"a\", s: \"r\" } } }\n\
+      pub fn main() {\n let v = V::baru()\n let w = V { ...v }\n wok(C { s: \"t\", ...v }.s)\n wok(C { ...w }.s)\n}",
+     "t", "field `s` di `V` bersifat private"),
+    ("sebar struct berfield privat ke varian",
+     "package main\nstruct V { pub o: string, s: string }\nenum E { K { o: string, s: string } }\n\
+      impl V { fn baru() -> V { V { o: \"a\", s: \"r\" } } }\n\
+      pub fn main() {\n let v = V::baru()\n wok(\"a\")\n let k = E::K { ...v }\n match k { E::K { s } => wok(s) }\n}",
+     "a", "field `s` di `V` bersifat private"),
     ("sebar pegangan pustaka ke dict",
      "package main\npub fn main() {\n let p = jawa::alloc(7)\n wok(\"a\")\n wok(dict { ...p })\n}",
      "a", "`dict { ...x }`: `Ptr` adalah pegangan pustaka, bukan data"),
@@ -124,7 +135,7 @@ const GAGAL_SAAT_JALAN: &[(&str, &str, &str, &str)] = &[
      "mulai", "basis `...` membawa field `z` yang tidak dideklarasikan varian `E::V`"),
     ("sebar varian: basis varian tanpa field", "package main\nenum E { V { a: int }, U }\nfn f(e: E) -> E { E::V { ...e } }\npub fn main() {\n wok(f(E::V { a: 1 }))\n wok(f(E::U))\n}",
      "E::V(V {a: 1})", "dapat `enum:E`, yang tidak punya field untuk disalin"),
-    ("sebar varian: struct membawa field liar", "package main\nenum E { V { a: int } }\nstruct P { a: int, c: int }\npub fn main() {\n wok(\"mulai\")\n wok(E::V { ...P { a: 1, c: 2 } })\n}",
+    ("sebar varian: struct membawa field liar", "package main\nenum E { V { a: int } }\nstruct P { pub a: int, pub c: int }\npub fn main() {\n wok(\"mulai\")\n wok(E::V { ...P { a: 1, c: 2 } })\n}",
      "mulai", "basis `...` membawa field `c` yang tidak dideklarasikan varian `E::V`"),
     // Fase TAMBAH-TEKS (#969): operator aritmetika atas nilai bertag yang golongannya salah — kalimat acuan.
     ("bertag: array + int", "package main\npub fn main() {\n var x = nil\n x = [1]\n wok(\"a\")\n wok(x + 5)\n}",

@@ -3907,8 +3907,8 @@ fn main() {
     // Fase SEBAR-VARIAN (#975): sebar di literal varian ber-field dari struct atau varian enum yang sama.
     ("sebar di literal varian: dari struct dan varian enum", r#"package main
 enum E { V { a: int, b: int }, W { a: int }, U, T(int), X { z: string } }
-struct P { a: int, b: int }
-struct Q { a: int }
+struct P { pub a: int, pub b: int }
+struct Q { pub a: int }
 fn ambil(e: E) -> E { E::V { a: 7, ...e } }
 pub fn main() {
     let x = E::V { a: 1, b: 2 }

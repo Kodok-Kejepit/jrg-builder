@@ -290,13 +290,28 @@ static uint64_t *pte_untuk(uint64_t v, int buat) {
     uint64_t *pt = (pd[(v >> 21) & 511] & 1) || buat ? tabel_anak(pd, (v >> 21) & 511) : 0;
     return pt ? &pt[(v >> 12) & 511] : 0;
 }
+/* Pemetaan `asli::petakan` bertanda bit 9 PTE, halaman penjaga `mprotect` bit 10 di PTE tak-hadir (bit bebas untuk
+   OS); jumlah pemetaan `asli::` per bingkai dihitung, jadi bingkai yang masih dipetakan tidak bisa dilepas. */
+#define PTE_ASLI 0x200ULL
+#define PTE_JAGA 0x400ULL
+#define ALAMAT_PTE 0x000FFFFFFFFFF000ULL
+static uint8_t terpeta[(4ULL << 30) / 4096];
+static void hitung_peta(uint64_t e, int ubah) {
+    uint64_t i = (e & ALAMAT_PTE) / 4096;
+    if (!(e & 1) || !(e & PTE_ASLI) || i >= sizeof terpeta) return;
+    terpeta[i] = (uint8_t)(terpeta[i] + ubah);
+}
+/* Bingkai pemetaan `asli::` bukan milik `mmap`: PTE-nya dicabut, bingkainya tidak masuk daftar bebas (AGI-20261201-18). */
 static void lepas_halaman(uint64_t v) {
     uint64_t *e = pte_untuk(v, 0);
-    if (!e || !(*e & 1)) return;
-    uint64_t *f = (uint64_t *)(uintptr_t)(*e & 0x000FFFFFFFFFF000ULL);
+    if (!e) return;
+    if (!(*e & 1)) { *e = 0; return; }
+    uint64_t *f = (uint64_t *)(uintptr_t)(*e & ALAMAT_PTE);
+    int asli = (*e & PTE_ASLI) != 0;
+    hitung_peta(*e, -1);
     *e = 0;
     __asm__ volatile("invlpg (%0)" :: "r"(v) : "memory");
-    *f = (uint64_t)(uintptr_t)halaman_bebas; halaman_bebas = f;
+    if (!asli) { *f = (uint64_t)(uintptr_t)halaman_bebas; halaman_bebas = f; }
 }
 void *mmap(void *a, size_t n, int prot, int fl, int fd, long off) {
     (void)a; (void)prot; (void)fl; (void)fd; (void)off;
@@ -306,7 +321,7 @@ void *mmap(void *a, size_t n, int prot, int fl, int fd, long off) {
        dan pemetaan di ujung 512 GiB membuat tiap `mmap` sesudahnya gagal). */
     for (uint64_t p = 0; p < n + 4096 && v + n + 4096 <= (512ULL << 30); p += 4096) {
         uint64_t *e = pte_untuk(v + p, 0);
-        if (e && (*e & 1)) { v = v + p + 8192; p = (uint64_t)-4096; }
+        if (e && (*e & (1 | PTE_JAGA))) { v = v + p + 8192; p = (uint64_t)-4096; }
     }
     if (v + n + 4096 > (512ULL << 30)) return (void *)-1;
     for (uint64_t p = 0; p < n; p += 4096) {
@@ -332,7 +347,11 @@ int munmap(void *a, size_t n) {
 /* PROT_NONE melepas halamannya dan mencatatnya sebagai penjaga; izin lain tidak berubah. */
 int mprotect(void *a, size_t n, int p) {
     if (p != 0) return 0;
-    for (uint64_t q = 0; q < n; q += 4096) lepas_halaman((uint64_t)(uintptr_t)a + q);
+    for (uint64_t q = 0; q < n; q += 4096) {
+        lepas_halaman((uint64_t)(uintptr_t)a + q);
+        uint64_t *e = pte_untuk((uint64_t)(uintptr_t)a + q, 0);
+        if (e) *e = PTE_JAGA;
+    }
     if (penjaga_n < 4096) { penjaga_awal[penjaga_n] = (uint64_t)(uintptr_t)a; penjaga_ukuran[penjaga_n++] = n; }
     return 0;
 }
@@ -341,7 +360,6 @@ int mprotect(void *a, size_t n, int p) {
 /* Kepemilikan dicatat (AGI-20261201-17): bingkai yang sedang dipegang JRG ditandai di bitmap (4 GiB peta identitas),
    jadi `bingkai_lepas` menolak lepas dua kali, halaman heap `malloc` dan tabel halaman; pemetaan `asli::petakan`
    bertanda bit 9 PTE (bit bebas untuk OS), jadi `petakan`/`lepas_peta` tidak menyentuh halaman milik `mmap`. */
-#define PTE_ASLI 0x200ULL
 static uint8_t bingkai_asli[(4ULL << 30) / 4096 / 8];
 static int bingkai_tanda(uint64_t f, int ubah) {
     uint64_t i = f / 4096;
@@ -360,6 +378,7 @@ int64_t jrg_bebas_bingkai_baru(void) {
 int64_t jrg_bebas_bingkai_lepas(int64_t f) {
     if (f & 4095) return -1;
     if ((uint64_t)f < (uint64_t)(uintptr_t)__heap_awal || (uint64_t)f > (uint64_t)(uintptr_t)heap_kini - 4096) return -2;
+    if ((uint64_t)f / 4096 < sizeof terpeta && terpeta[(uint64_t)f / 4096]) return -2;
     if (!bingkai_tanda((uint64_t)f, -1)) return -2;
     uint64_t *h = (uint64_t *)(uintptr_t)f; *h = (uint64_t)(uintptr_t)halaman_bebas; halaman_bebas = h;
     return 0;
@@ -369,8 +388,12 @@ int64_t jrg_bebas_petakan(int64_t v, int64_t f, int64_t bendera) {
     if ((uint64_t)v < WILAYAH_AWAL || (uint64_t)v >= (512ULL << 30)) return -2;
     uint64_t *e = pte_untuk((uint64_t)v, 1);
     if (!e) return -3;
-    if ((*e & 1) && !(*e & PTE_ASLI)) return -4;
-    *e = ((uint64_t)f & 0x000FFFFFFFFFF000ULL) | ((uint64_t)bendera & 0x8000000000000DFFULL) | PTE_ASLI | 1;
+    if (((*e & 1) && !(*e & PTE_ASLI)) || (*e & PTE_JAGA)) return -4;
+    uint64_t i = (uint64_t)f / 4096;
+    if (i < sizeof terpeta && terpeta[i] == 255) return -4;
+    hitung_peta(*e, -1);
+    *e = ((uint64_t)f & ALAMAT_PTE) | ((uint64_t)bendera & 0x8000000000000BFFULL) | PTE_ASLI | 1;
+    hitung_peta(*e, 1);
     __asm__ volatile("invlpg (%0)" :: "r"(v) : "memory");
     return 0;
 }
@@ -378,8 +401,8 @@ int64_t jrg_bebas_lepas_peta(int64_t v) {
     if (v & 4095) return -1;
     if ((uint64_t)v < WILAYAH_AWAL || (uint64_t)v >= (512ULL << 30)) return -2;
     uint64_t *e = pte_untuk((uint64_t)v, 0);
-    if (e && (*e & 1) && !(*e & PTE_ASLI)) return -4;
-    if (e) { *e = 0; __asm__ volatile("invlpg (%0)" :: "r"(v) : "memory"); }
+    if (e && (((*e & 1) && !(*e & PTE_ASLI)) || (*e & PTE_JAGA))) return -4;
+    if (e) { hitung_peta(*e, -1); *e = 0; __asm__ volatile("invlpg (%0)" :: "r"(v) : "memory"); }
     return 0;
 }
 static uint32_t mb_info_salin;

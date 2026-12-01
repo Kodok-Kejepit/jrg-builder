@@ -124,6 +124,9 @@ impl Codegen {
             }
             // Field yang ditulis literalnya tidak dibaca dari basis, jadi tipenya tidak perlu sama.
             let ditulis: std::collections::HashSet<&str> = fields.iter().map(|f| f.name.as_str()).collect();
+            let sumber = match &spty { JrgType::Struct(n) => n.clone(), _ => unreachable!() };
+            self.periksa_sebar_privat(&sumber, Some(&sname), asal.fields.iter().map(|(n, _)| n.as_str())
+                .filter(|n| !ditulis.contains(n)));
             for (i, (fname, fty)) in asal.fields.iter().enumerate() {
                 let ke = layout.field_index(fname).expect("sudah diperiksa di atas");
                 if ditulis.contains(fname.as_str()) { continue; }
@@ -542,6 +545,25 @@ impl Codegen {
         self.construct_user_enum_variant(en, varian, &urut, span)
     }
 
+    /// Sebar membaca field basis `sumber` yang tidak ditimpa literalnya; field privat cuma boleh terbawa ke sasaran
+    /// yang memegang deklarasi privat yang sama (tipe sama atau turunannya), selain itu aturan `v.f` (AGI-20261201-20).
+    fn periksa_sebar_privat<'a>(&mut self, sumber: &str, sasaran: Option<&str>, dibaca: impl Iterator<Item = &'a str>) {
+        let dasar = super::generik::dasar(sumber).to_string();
+        let tuju = sasaran.map(|t| super::generik::dasar(t).to_string());
+        let mut kunci: Vec<&str> = dibaca.collect();
+        kunci.sort();
+        for f in kunci {
+            let Some(asal) = crate::vm::visibilitas::pemilik_privat(&dasar, f) else { continue };
+            if tuju.as_deref().and_then(|t| crate::vm::visibilitas::pemilik_privat(t, f)).as_deref() == Some(asal.as_str()) {
+                continue;
+            }
+            if let Err(e) = crate::vm::visibilitas::periksa(&dasar, f, self.cur_self_ty.as_deref()) {
+                self.panik_statis(&e);
+                return;
+            }
+        }
+    }
+
     /// `E::V { a: 1, ...b }`: basis dulu, lalu field tertulis; field basis di luar `V` dan field `V` yang
     /// tidak terisi gagal SAAT JALAN dengan kalimat acuan. Basis enum yang sama dipilih variannya saat jalan.
     fn literal_varian_sebar(&mut self, en: &str, varian: &str, fields: &[FieldInit], basis: &Expr, span: Span, tampil: &str)
@@ -587,8 +609,11 @@ impl Codegen {
         };
         match &bty {
             JrgType::Struct(sn) => {
-                // Field privat ikut tersalin, seperti di acuan: dibaca lewat tempatnya, bukan `b.f`.
+                // Field basis yang tidak ditulis literalnya DIBACA: aturan `b.f` (AGI-20261201-20).
                 let fs = self.types.structs.get(sn).map(|l| l.fields.clone()).unwrap_or_default();
+                let sn = sn.clone();
+                self.periksa_sebar_privat(&sn, None, fs.iter().map(|(n, _)| n.as_str())
+                    .filter(|n| !fields.iter().any(|fi| fi.name == *n)));
                 let mut dari = Vec::with_capacity(fs.len());
                 for (idx, (f, fty)) in fs.into_iter().enumerate() {
                     let r = self.fresh("sebar.f.");
