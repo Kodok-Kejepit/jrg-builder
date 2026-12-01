@@ -46,6 +46,9 @@ mod tes {
         // Pra-rilis tidak menyusup lewat batas atas atau pembanding yang tidak menulisnya.
         assert!(!c("2.0.0-rc.1", "<2.0.0") && !c("1.3.0-beta", "^1.2.3") && !c("1.0.0-a", "*"));
         assert!(c("1.2.3-beta.2", "^1.2.3-beta.1") && !c("1.2.4-beta", "^1.2.3-beta.1") && c("1.2.4", "^1.2.3-beta.1"));
+        // AGI-20261201-11: `<1.2.3` membiarkan pra-rilis 1.2.3 yang dibuka pembanding lain di kelompoknya.
+        assert!(c("1.2.3-alpha", ">=1.2.3-alpha, <1.2.3") && c("1.2.3-0", ">=1.2.3-0, <1.2.3") && c("1.2.3-beta", "^1.2.3-alpha, <1.2.3"));
+        assert!(!c("1.2.3-alpha", "<1.2.3") && !c("1.2.0-alpha", ">=1.1.0-a, <1.2"));
         for r in ["1.2.3", ">= 1.2 <2", "1.2.3 - 2.0.0", "1.x", "^1.*", ">=v1.0.0", "", ">=1,", "|| ^1", "^1.2.3.4", "~01.2"] {
             assert!(cocok(&urai("1.2.3").unwrap(), r).is_err(), "{:?} diterima", r);
         }

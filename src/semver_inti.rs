@@ -153,7 +153,7 @@ fn pembanding(s: &str) -> Result<Batas, String> {
         Op::LebihSama => Batas { bawah: bawah(&v), atas: None, pra },
         Op::Lebih if sebagian == 3 => Batas { bawah: Some((v.clone(), false)), atas: None, pra },
         Op::Lebih => Batas { bawah: Some((naik(sebagian - 1), true)), atas: None, pra },
-        Op::Kurang => Batas { bawah: None, atas: Some((if sebagian == 3 && pra.is_some() { v.clone() } else { nol(v.clone()) }, false)), pra },
+        Op::Kurang => Batas { bawah: None, atas: Some((if sebagian == 3 { v.clone() } else { nol(v.clone()) }, false)), pra },
         Op::KurangSama if sebagian == 3 => Batas { bawah: None, atas: Some((v.clone(), true)), pra },
         Op::KurangSama => Batas { bawah: None, atas: Some((naik(sebagian - 1), false)), pra },
         Op::Tilde => Batas { bawah: bawah(&v), atas: Some((naik(if sebagian == 1 { 0 } else { 1 }), false)), pra },

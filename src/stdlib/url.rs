@@ -60,7 +60,7 @@ mod tes {
         assert!(galat("http://a@b@c/").contains("ambigu"));
         assert!(galat("http:a/").contains("`//`"));
         assert!(galat("//a/b").contains("berskema"));
-        for h in ["0x7f.1", "2130706433", "0177.0.0.1", "127.1", "1.2.3.256", "1.2.3.4."] {
+        for h in ["0x7f.1", "2130706433", "0177.0.0.1", "127.1", "1.2.3.256", "1.2.3.4.", "0x", "127.0.0.0x", "169.254.169.0X"] {
             assert!(galat(&format!("http://{}/", h)).contains("tak baku"), "{}", h);
         }
         assert!(galat("http://%31%32%37.0.0.1/").contains("%XX"));

@@ -89,7 +89,7 @@ fn periksa_host(h: &str, skema: &str) -> Result<String, String> {
     // Aturan WHATWG: label terakhir berupa angka berarti seluruh host dibaca sebagai IPv4 — juga oktal dan heksa.
     let akhir = label[label.len() - 1];
     let angka = akhir.bytes().all(|c| c.is_ascii_digit())
-        || (akhir.len() > 2 && akhir[..2].eq_ignore_ascii_case("0x") && akhir[2..].bytes().all(|c| c.is_ascii_hexdigit()));
+        || (akhir.len() >= 2 && akhir[..2].eq_ignore_ascii_case("0x") && akhir[2..].bytes().all(|c| c.is_ascii_hexdigit()));
     if angka {
         let baku = label.len() == 4 && label.iter().all(|l| {
             l.bytes().all(|c| c.is_ascii_digit()) && l.len() <= 3 && (l.len() == 1 || !l.starts_with('0'))

@@ -705,6 +705,10 @@ pub fn main() {
     wok(dok::db_query(db, "SELECT CAST(x'ff41' AS TEXT) AS rusak"))
     wok(dok::db_query(db, "SELECT CAST(CAST(x'ff41' AS TEXT) AS BLOB) AS rusak"))
     dok::db_close(db)
+    let d16 = dok::db_open(":memory:").unwrap()
+    dok::db_exec(d16, "PRAGMA encoding = 'UTF-16le'", []).unwrap()
+    wok(dok::db_query(d16, "SELECT x'41004200' AS b, 'é' AS t"))
+    dok::db_close(d16)
 }
 "#),
     // Fase SEBAR: basis bertipe lain sah selama field-nya bagian dari sasaran.
