@@ -328,6 +328,25 @@ impl Codegen {
         }
     }
 
+    /// Pembanding atas literal larik yang elemen literalnya jelas berjenis lain dari petunjuknya (`[2] > [1.5]`):
+    /// petunjuknya tidak dipakai, jadi kedua larik dibandingkan per elemen seperti acuan.
+    fn literal_larik_lain(op: &BinaryOp, e: &Expr, petunjuk: &JrgType) -> bool {
+        if !matches!(op, BinaryOp::Eq | BinaryOp::Ne | BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge) { return false; }
+        fn beda(e: &Expr, t: &JrgType) -> bool {
+            match (e, t) {
+                (Expr::Array { elems, .. }, JrgType::Array(el, _) | JrgType::Slice(el)) => elems.iter().any(|x| beda(x, el)),
+                (Expr::Literal(lit, _), t) => {
+                    let j = match lit { LitKind::Int(_) => 0, LitKind::Float(_) => 1, LitKind::Str(_) | LitKind::RawStr(_) => 2,
+                                        LitKind::Bool(_) => 3, _ => return false };
+                    let k = if t.is_int() { 0 } else { match t { JrgType::F64 => 1, JrgType::Str => 2, JrgType::Bool => 3, _ => return false } };
+                    j != k
+                }
+                _ => false,
+            }
+        }
+        matches!(e, Expr::Array { .. }) && beda(e, petunjuk)
+    }
+
     fn codegen_binary(&mut self, op: &BinaryOp, lhs: &Expr, rhs: &Expr, span: Span) -> Result<Val, String> {
         if matches!(op, BinaryOp::And | BinaryOp::Or) {
             return self.codegen_short_circuit(op, lhs, rhs, span);
@@ -343,6 +362,7 @@ impl Codegen {
         let (lv, rv) = if lhs_malleable && !rhs_malleable {
             let rv = self.codegen_expr(rhs, None)?;
             let h = Self::petunjuk_biner(&rv.ty);
+            let h = h.filter(|t| !Self::literal_larik_lain(op, lhs, t));
             let lv = self.codegen_expr(lhs, h.as_ref())?;
             let lv = self.koersi_dengan_lawan(op, lhs, lv, &rv.ty, h.is_some());
             (lv, rv)
@@ -352,6 +372,7 @@ impl Codegen {
             let lv = if (Self::punya_penunjuk(&lv.ty) || self.isi_dalam_perlu_salin(&lv.ty))
                 && self.akar_var_modul(lhs) && self.bisa_menulis_modul(rhs) { self.salin_dalam(&lv) } else { lv };
             let h = Self::petunjuk_biner(&lv.ty);
+            let h = h.filter(|t| !Self::literal_larik_lain(op, rhs, t));
             let rv = self.codegen_expr(rhs, h.as_ref())?;
             let rv = if rhs_malleable {
                 self.koersi_dengan_lawan(op, rhs, rv, &lv.ty, h.is_some())
@@ -657,6 +678,10 @@ impl Codegen {
         };
         let (lv, rv) = match (sebagai_slice(&lv.ty), sebagai_slice(&rv.ty)) {
             (Some(a), Some(b)) if a == b && lv.ty != rv.ty => (self.coerce_longgar(&lv, &a), self.coerce_longgar(&rv, &b)),
+            // Elemen berjenis lain (`[2] > [1.5]`, `[1] != ["a"]`): dibandingkan lewat jalur kotak per elemen, seperti
+            // acuan — dulu ditolak saat kompilasi ("`float` sebagai `int`").
+            (Some(a), Some(b)) if a != b && matches!(op, BinaryOp::Eq | BinaryOp::Ne | BinaryOp::Lt | BinaryOp::Le
+                | BinaryOp::Gt | BinaryOp::Ge) => (self.coerce(&lv, &JrgType::Any), self.coerce(&rv, &JrgType::Any)),
             _ => (lv, rv),
         };
 

@@ -6258,4 +6258,14 @@ pub fn main() {
     wok(akhir([1, 2, 3]), akhir([0]), teks(["a", "b"]).unwrap() + "!", teks([]))
 }
 "#),
+    // #1307: larik berelemen jenis lain dibandingkan per elemen (`[2] > [1.5]`), juga bersarang dan lewat variabel.
+    ("banding larik berelemen jenis lain", r#"package main
+pub fn main() {
+    let a = [2, 3]
+    let b = [1.5]
+    let c: []int = []
+    wok(a > b, b < a, a == b, c == [], [] == c, a != [], [[1]] < [[1.5]], ["a"] == [1])
+    wok([true] < [false], [1, 2] > [1], [] >= [], [1] > [1, 0], [2] > [1.5], ["a"] < ["b"], [1] == [1.0])
+}
+"#),
 ];

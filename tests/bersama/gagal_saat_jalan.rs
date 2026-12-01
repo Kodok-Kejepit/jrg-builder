@@ -61,6 +61,10 @@ const GAGAL_SAAT_JALAN: &[(&str, &str, &str, &str)] = &[
     ("sebar dict tanpa field wajib ke struct",
      "package main\nstruct P { pub a: int, pub b: int = 2 }\npub fn main() {\n wok(\"mulai\")\n wok(P { ...{\"b\": 9} })\n}",
      "mulai", "field `a` wajib diisi"),
+    // #1307: larik berelemen tak sebanding, SAAT JALAN dengan kalimat acuan.
+    ("banding urutan larik bulat lawan larik teks",
+     "package main\npub fn main() {\n let a = [2, 3]\n wok(\"mulai\")\n wok(a < [\"z\"])\n}",
+     "mulai", "tidak bisa membandingkan `int` dengan `string`"),
     ("spread kurang lewat var",
      "package main\npub fn main() {\n var f = |a, b| a + b\n var v = [1]\n wok(\"mulai\")\n wok(f(...v))\n}",
      "mulai", "parameter `b` (posisi 2) wajib diisi"),
