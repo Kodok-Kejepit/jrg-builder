@@ -481,6 +481,29 @@ fn main() {
     assert_eq!(b.keluaran, format!("{lepas}\n{lepas}\n99\n{bingkai}\n{bingkai}\nanak\ntrue\n"), "{}", b.galat);
 }
 
+/// AGI-20261201-05: CPU tanpa RDRAND (`-cpu qemu64`, perintah boot yang dicetak `--no-run`) tetap boot — dulu `#UD`
+/// sebelum `main` — dan `crypto::` gagal berkalimat alih-alih memakai acak dari jam.
+#[test]
+fn boot_tanpa_rdrand() {
+    if !ada_qemu() { eprintln!("dilewati: qemu-system-x86_64 tidak ada"); return; }
+    let dir = std::env::temp_dir().join(format!("jrg-uji-rdrand-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("k.jrg"), "fn main() {\n  wok(\"boot\")\n  wok(len(crypto::random_hex(4)))\n}\n").unwrap();
+    let susun = Command::new(jrgc()).arg(dir.join("k.jrg")).args(["--bebas", "--no-run", "-o"]).arg(dir.join("k.elf"))
+        .env("JRG_BAHASA", "id").env("JRG_SOPAN", "1").stdin(Stdio::null()).output().unwrap();
+    assert!(susun.status.success(), "{}", String::from_utf8_lossy(&susun.stderr));
+    let jalan = |cpu: &str| Command::new("timeout").arg("30").arg("qemu-system-x86_64").arg("-kernel").arg(dir.join("k.elf"))
+        .args(["-cpu", cpu, "-monitor", "none", "-serial", "stdio", "-chardev", "file,id=galat,path=/dev/stderr,append=on",
+               "-serial", "chardev:galat", "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04",
+               "-no-reboot", "-display", "none"]).stdin(Stdio::null()).output().unwrap();
+    let (tanpa, dengan) = (jalan("qemu64"), jalan("qemu64,+rdrand"));
+    let _ = std::fs::remove_dir_all(&dir);
+    let teks = |o: &std::process::Output| String::from_utf8_lossy(&o.stdout).into_owned();
+    let galat = String::from_utf8_lossy(&tanpa.stderr);
+    assert!(teks(&tanpa) == "boot\n" && galat.contains("crypto::random_hex") && galat.contains("`/dev/urandom`"), "{}{}", teks(&tanpa), galat);
+    assert_eq!(teks(&dengan), "boot\n8\n");
+}
+
 /// AGI-20261201-02: tautan simbolik di folder `--berkas` ditolak sebelum menanam apa pun (dulu berkas di luar folder
 /// ikut tertanam). Galatnya saat kompilasi, jadi tanpa QEMU.
 #[test]

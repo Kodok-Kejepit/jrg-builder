@@ -1154,7 +1154,7 @@ pub fn crypto_random_hex<V>(n: V) -> string {
             panik("crypto::random_hex: minta " + str(k) + " elemen sekaligus, batasnya 16777216 — permintaan sebesar itu mematikan prosesnya sebelum sempat menjawab. Cek lagi angkanya")
         }
         let r = lapis::os(28, "", "", k)
-        if r.0 < 0 { panik("crypto::random_hex: sumber acak yang aman tidak bisa dibaca: " + _galat_os(r.0) + " — angka dari jam bisa ditebak, jadi tidak dipakai untuk kripto") }
+        if r.0 < 0 { panik("crypto::random_hex: sumber acak yang aman (`/dev/urandom`) tidak bisa dibaca: " + _galat_os(r.0) + " — angka dari jam bisa ditebak, jadi tidak dipakai untuk kripto") }
         return r.1
     }
     panik("argumen tidak cocok untuk `crypto::random_hex` — dapat (" + typeof(n) + "), bentuk yang diterima: crypto::random_hex(n)")
@@ -1333,7 +1333,7 @@ fn _digit16(k: int) -> int { if k <= 57 { return k - 48 } k - 87 }
 
 fn _acak_kunci(n: int, siapa: string) -> string {
     let r = lapis::os(28, "", "", n)
-    if r.0 < 0 { panik(siapa + ": sumber acak yang aman tidak bisa dibaca: " + _galat_os(r.0) + " — angka dari jam bisa ditebak, jadi tidak dipakai untuk kripto") }
+    if r.0 < 0 { panik(siapa + ": sumber acak yang aman (`/dev/urandom`) tidak bisa dibaca: " + _galat_os(r.0) + " — angka dari jam bisa ditebak, jadi tidak dipakai untuk kripto") }
     r.1
 }
 

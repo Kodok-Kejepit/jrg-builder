@@ -2142,6 +2142,8 @@ pub(crate) static TABEL: &[(&str, &str)] = &[
      ": element {} of a byte array must be a number 0 to 255, got `{}`"),
     ("pakai `crypto::hex_decode_bytes` untuk mengambil byte-nya",
      "use `crypto::hex_decode_bytes` to get the bytes"),
+    (": sumber acak yang aman tidak bisa dibaca — angka dari jam bisa ditebak, jadi tidak dipakai untuk kripto",
+     ": the secure random source cannot be read — numbers from the clock are guessable, so they are not used for cryptography"),
     (": sumber acak yang aman (`/dev/urandom`) tidak bisa dibaca: {} — angka dari jam bisa ditebak, jadi tidak dipakai untuk kripto",
      ": the secure randomness source (`/dev/urandom`) cannot be read: {} — numbers from the clock can be guessed, so they are not used for crypto"),
     ("aes_decrypt: ciphertext harus kelipatan 16 byte dan tidak kosong",

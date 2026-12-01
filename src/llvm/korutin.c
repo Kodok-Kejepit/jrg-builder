@@ -951,7 +951,13 @@ int32_t jrg_ptr_buka(int64_t id) {
         if (!s->pemilik) return 0;
         jrg_ko_kini->next = s->antre;
         s->antre = jrg_ko_kini;
+        /* Penunggu `tangkap` seperti kunci: kebuntuan di sini jadi `Err`-nya, bukan menghentikan proses (AGI-20261201-08). */
+        jrg_ko_mulai_tunggu();
         jrg_ko_jadwal();
+        if (jrg_ko_selesai_tunggu()) {
+            for (JrgKo **p = &s->antre; *p; p = &(*p)->next) if (*p == jrg_ko_kini) { *p = jrg_ko_kini->next; break; }
+            jrg_ko_gagal_buntu();
+        }
     }
 }
 

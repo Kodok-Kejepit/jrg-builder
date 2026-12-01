@@ -542,16 +542,31 @@ int nanosleep(const struct jrg_waktu *w, struct jrg_waktu *sisa) {
     if (sisa) { sisa->tv_sec = 0; sisa->tv_nsec = 0; }
     return 0;
 }
-int getentropy(void *b, size_t n) {
+/* Acak dari RDRAND saja: CPU tanpa RDRAND (dulu `#UD` saat boot) atau RDRAND yang terus gagal menjawab -1, jadi
+   `crypto::` memberi `Err` seperti di OS tanpa sumber acak — dulu jatuh diam-diam ke xorshift atas TSC
+   (AGI-20261201-05). Bit CPUID dibaca sekali. */
+static int rdrand_ada = -1;
+/* Tanpa `errno` (TLS): `pasang_tls` memanggilnya sebelum FS terpasang. 0, atau 38 (ENOSYS) / 5 (EIO). */
+static int acak_rdrand(void *b, size_t n) {
+    if (rdrand_ada < 0) {
+        uint32_t r[4];
+        __asm__ volatile("cpuid" : "=a"(r[0]), "=b"(r[1]), "=c"(r[2]), "=d"(r[3]) : "a"(1), "c"(0));
+        rdrand_ada = (int)(r[2] >> 30 & 1);
+    }
+    if (!rdrand_ada) return 38;
     unsigned char *c = b;
-    uint64_t x = tsc() ^ 0x9E3779B97F4A7C15ULL;
     for (size_t i = 0; i < n; i++) {
-        uint64_t r;
-        unsigned char ok;
-        __asm__ volatile("rdrand %0; setc %1" : "=r"(r), "=qm"(ok));
-        if (!ok) { x ^= x << 13; x ^= x >> 7; x ^= x << 17; r = x ^ tsc(); }
+        uint64_t r = 0;
+        unsigned char ok = 0;
+        for (int coba = 0; coba < 10 && !ok; coba++) __asm__ volatile("rdrand %0; setc %1" : "=r"(r), "=qm"(ok));
+        if (!ok) return 5;
         c[i] = (unsigned char)r;
     }
+    return 0;
+}
+int getentropy(void *b, size_t n) {
+    int e = acak_rdrand(b, n);
+    if (e) { errno = e; return -1; }
     return 0;
 }
 
@@ -750,7 +765,8 @@ static void pasang_tls(void) {
     memset(tp - blok, 0, blok + 256);
     memcpy(tp - blok, __tdata_awal, data);
     ((uint64_t *)tp)[0] = (uint64_t)(uintptr_t)tp;
-    getentropy(tp + 0x28, 8);
+    /* Canary bukan rahasia kriptografi: tanpa RDRAND cukup TSC teraduk, dan boot tidak berhenti. */
+    if (acak_rdrand(tp + 0x28, 8) != 0) { uint64_t x = tsc() * 0x9E3779B97F4A7C15ULL; x ^= x >> 29; memcpy(tp + 0x28, &x, 8); }
     __asm__ volatile("wrmsr" :: "c"(0xC0000100u), "a"((uint32_t)(uintptr_t)tp), "d"((uint32_t)((uintptr_t)tp >> 32)));
 }
 __attribute__((noreturn)) void __stack_chk_fail(void) {

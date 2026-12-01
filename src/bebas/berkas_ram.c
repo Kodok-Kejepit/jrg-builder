@@ -161,7 +161,7 @@ int close(int fd) {
 long jrg_ram_baca(int fd, void *b, size_t n) {
     if (fd < 3 || fd >= 256 || !pegangan[fd].buka) return gagal(EBADF);
     Pegangan *h = &pegangan[fd];
-    if (h->acak) { getentropy(b, n); return (long)n; }
+    if (h->acak) return getentropy(b, n) == 0 ? (long)n : gagal(EIO);
     if (h->s->dir) return gagal(EISDIR);
     size_t sisa = h->pos < h->s->n ? h->s->n - h->pos : 0;
     if (n > sisa) n = sisa;

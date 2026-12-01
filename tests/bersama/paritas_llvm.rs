@@ -6314,4 +6314,24 @@ impl T { fn g(self) { let w = [self, "a"]
     return w[0].x + w[0].m } }
 pub fn main() { wok(S { n: 1 }.f(), T { n: 1, m: 2 }.g(), [S { n: 3 }, 1][0].n) }
 "#),
+    // AGI-20261201-08 (#1315): kebuntuan menunggu sel `ptr::` di dalam `tangkap` jadi `Err`-nya, bukan mematikan proses.
+    ("kebuntuan atas sel ptr di dalam tangkap", r#"package main
+pub fn main() {
+    let p = ptr::new(1)
+    let ch = make_chan(int)
+    spawn {
+        ptr::update(p, fn(v: int) -> int {
+            let _ = <-ch
+            return v
+        })
+    }
+    time::sleep_ms(50)
+    match tangkap(|| ptr::get(p)) {
+        Result::Ok(v) => wok("ok", v),
+        Result::Err(g) => wok("tertangkap", g.baris, g.pesan),
+    }
+    ch <- 1
+    wok("selesai", ptr::get(p))
+}
+"#),
 ];
