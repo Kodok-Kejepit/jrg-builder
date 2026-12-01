@@ -400,6 +400,11 @@ impl Codegen {
                 self.emit(format!("store {} {}, ptr {}", v.ty.llvm_ty(), v.text, slot));
                 Ok((slot, v.ty))
             }
+            Expr::Ident(name, _) if self.lookup_local(name).is_some_and(|(p, _)| self.bendera_isi.contains_key(&p)) => {
+                let (ptr, ty) = self.lookup_local(name).expect("baru diperiksa");
+                if !self.tulis_utuh.contains(&(e as *const Expr as usize)) { self.periksa_isi(&ptr); }
+                Ok((ptr, ty))
+            }
             Expr::Ident(name, _) => self.lookup_local(name)
                 .or_else(|| self.var_global.get(&self.k(name)).cloned())
                 .ok_or_else(|| {

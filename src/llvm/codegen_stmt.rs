@@ -179,6 +179,7 @@ impl Codegen {
     }
 
     pub(crate) fn codegen_var(&mut self, v: &VarStmt) -> Result<(), String> {
+        let mut bendera: Option<String> = None;
         let expected = match &v.ty {
             Some(te) => Some(self.resolve_type_pub(te)?),
             // Lokal yang nanti ditumbuhkan diberi tipe `array<T>` sejak awal, supaya
@@ -203,13 +204,10 @@ impl Codegen {
                 // Tipe tanpa nilai nol yang jelas (struct, Option, enum, …) bernilai `nil` di
                 // acuan; LLVM tidak punya `nil` untuknya dan dulu mengarang nilai.
                 if let Some(te) = &v.ty {
-                    // Terbukti diisi sebelum disebut: tempatnya tidak pernah terbaca, nol apa pun boleh.
+                    // Terbukti diisi sebelum disebut: tempatnya tidak pernah terbaca, nol apa pun boleh. Selain itu
+                    // tempatnya berbendera: dibaca sebelum diisi gagal SAAT JALAN dengan kalimat acuan (BELUM-ISI).
                     if crate::parser::nilai_nol(te, v.span).is_none() && !std::mem::take(&mut self.var_isi_terbukti) {
-                        return Err(super::galat::tandai(v.span, format!(
-                            "`var {}` tanpa nilai awal bertipe yang tidak punya nilai nol — dua mesin lain \
-                             menolaknya saat DIBACA sebelum diisi, dan backend LLVM cuma menerimanya kalau \
-                             terbukti diisi sebelum disebut (`x = ..` langsung, atau di semua cabang `if`/`else`). \
-                             Beri nilai awal, atau jalankan tanpa `--emit-llvm`", v.name)));
+                        bendera = Some(crate::parser::nama_tipe(te));
                     }
                 }
                 let t = expected.clone().unwrap_or(JrgType::I64);
@@ -240,6 +238,11 @@ impl Codegen {
         let slot = self.alloca_local(&v.name, final_ty.clone());
         if final_ty != JrgType::Unit {
             self.emit(format!("store {} {}, ptr {}", final_ty.llvm_ty(), val.text, slot));
+        }
+        if let Some(tipe) = bendera {
+            let b = self.alloca_raw("isi.", "i1", Some(1));
+            self.emit(format!("store i1 0, ptr {}", b));
+            self.bendera_isi.insert(slot.clone(), (b, v.name.clone(), tipe));
         }
         if let Some(sumber) = v.init.as_ref().and_then(|e| self.sumber_bagi_nilai(e, &final_ty))
             .filter(|_| self.milik_lokal.contains_key(&slot)) {
@@ -414,7 +417,32 @@ impl Codegen {
         self.tipe_jalur(e)
     }
 
+    /// Penugasan utuh ke `var` berbendera (`a = ..`) tidak memeriksa benderanya, dan menyalakannya SESUDAH nilainya
+    /// tertulis — sisi kanan yang membaca `a` tetap diperiksa.
     pub(crate) fn codegen_assign(&mut self, a: &AssignStmt) -> Result<(), String> {
+        let mut nyalakan = Vec::new();
+        if matches!(a.op, AssignOp::Eq) && !self.bendera_isi.is_empty() {
+            for t in &a.targets {
+                if let Expr::Ident(n, _) = t {
+                    if let Some((ptr, _)) = self.lookup_local(n) {
+                        if let Some((b, _, _)) = self.bendera_isi.get(&ptr) {
+                            nyalakan.push(b.clone());
+                            self.tulis_utuh.push(t as *const Expr as usize);
+                        }
+                    }
+                }
+            }
+        }
+        let tanda = self.tulis_utuh.len() - nyalakan.len();
+        let r = self.codegen_assign_inti(a);
+        self.tulis_utuh.truncate(tanda);
+        if r.is_ok() && !self.is_terminated() {
+            for b in nyalakan { self.emit(format!("store i1 1, ptr {}", b)); }
+        }
+        r
+    }
+
+    fn codegen_assign_inti(&mut self, a: &AssignStmt) -> Result<(), String> {
         if a.targets.len() != a.values.len() {
             if a.targets.len() == 1 && a.values.len() > 1 {
                 return Err("assignment: satu target tidak bisa menerima banyak nilai".into());

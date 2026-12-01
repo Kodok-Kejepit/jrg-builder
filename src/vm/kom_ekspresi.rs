@@ -1263,14 +1263,23 @@ impl Compiler {
     }
 
     pub(crate) fn compile_assignment(&mut self, assignment: &crate::parser::AssignStmt) -> CR<()> {
+        // Jalur ke dalam `var x: T` yang belum diisi: lewat jalur umum, yang memeriksanya sesudah sisi kanan.
+        let akar_belum = assignment.targets.iter().any(|t| {
+            let mut akar = t;
+            while let Expr::Field { obj, .. } | Expr::Index { obj, .. } = akar { akar = obj; }
+            !std::ptr::eq(akar, t) && matches!(akar, Expr::Ident(n, _) if super::compiler::belum_isi(n))
+        });
+        if !akar_belum {
         if self.coba_tumbuh_di_tempat(assignment)? { return Ok(()); }
         if self.coba_ubah_di_tempat(assignment)?   { return Ok(()); }
         if self.coba_tumbuh_jalur(assignment)?     { return Ok(()); }
         if self.coba_konsumsi_jalur(assignment)?   { return Ok(()); }
         if self.coba_konsumsi_penerima(assignment)? { return Ok(()); }
+        }
         if assignment.targets.len() > 1 && assignment.values.len() == 1 && matches!(assignment.op, AssignOp::Eq) {
             return self.compile_bongkar(assignment);
         }
+        if !akar_belum {
         // `x = e` atas lokal: nilainya langsung pindah ke slotnya, tanpa lokal sementara.
         if let ([sasaran @ Expr::Ident(nama, _)], [nilai], AssignOp::Eq) =
             (assignment.targets.as_slice(), assignment.values.as_slice(), &assignment.op)
@@ -1296,6 +1305,7 @@ impl Compiler {
                 self.chunk.pulih_span(lama);
                 return hasil;
             }
+        }
         }
 
         self.begin_scope();
@@ -1385,6 +1395,18 @@ impl Compiler {
     }
 
     pub(crate) fn compile_assign_target_dalam(&mut self, target: &Expr, op: &AssignOp, rhs_slot: usize) -> CR<()> {
+        // Menulis KE DALAM `var x: T` yang belum diisi (`x.f = 1`, `x[k] = 1`) membacanya dulu: kalimat
+        // `PeriksaIsi`, seperti interpreter — dulu ``enum:belum-diisi` tidak punya field``.
+        if matches!(target, Expr::Field { .. } | Expr::Index { .. }) {
+            let mut akar = target;
+            while let Expr::Field { obj, .. } | Expr::Index { obj, .. } = akar { akar = obj; }
+            if let Expr::Ident(n, _) = akar {
+                if super::compiler::belum_isi(n) {
+                    self.compile_expr(akar)?;
+                    self.chunk.emit(OpCode::Pop);
+                }
+            }
+        }
         match target {
             Expr::Ident(name, _) => {
                 if name == "_" {

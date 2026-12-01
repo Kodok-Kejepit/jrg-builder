@@ -6287,4 +6287,21 @@ pub fn main() {
     wok(genap(10), genap(7), g2(4), f(5), pilih(3), pilih(0))
 }
 "#),
+    // #1309: `var x: T` tanpa nilai nol yang diisi di satu cabang saja (dulu ditolak LLVM saat kompilasi).
+    ("var tanpa nilai awal diisi di cabang", r#"package main
+struct D { pub x: int }
+pub fn main() {
+    var a: D
+    if len("ab") < 5 { a = D { x: 1 } }
+    wok(a.x, a)
+    a = D { x: a.x + 1 }
+    a.x = a.x * 10
+    var o: Option<int>
+    for i in 0..3 { if i == 2 { o = Some(i) } }
+    var d: dict
+    if true { d = dict::new() }
+    d["k"] = 2
+    wok(a, o, d)
+}
+"#),
 ];

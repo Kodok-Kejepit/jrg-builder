@@ -3632,6 +3632,8 @@ pub(crate) static TABEL: &[(&str, &str)] = &[
      "QEMU stopped with code {} before the kernel ran"),
     ("kernel: {} (boot: qemu-system-x86_64 -kernel {})",
      "kernel: {} (boot: qemu-system-x86_64 -kernel {})"),
+    ("tanpa nilai awal bertipe yang tidak punya nilai nol ditangkap closure — dua mesin lain menolaknya saat DIBACA sebelum diisi, dan backend LLVM belum memeriksa bacaan lewat tangkapan. Beri nilai awal, atau jalankan tanpa `--emit-llvm`",
+     "with no initial value, of a type with no zero value, is captured by a closure — the other two engines refuse it when it is READ before being assigned, and the LLVM backend does not check reads through a capture yet. Give it an initial value, or run without `--emit-llvm`"),
     ("tanpa nilai awal bertipe yang tidak punya nilai nol — dua mesin lain menolaknya saat DIBACA sebelum diisi, dan backend LLVM cuma menerimanya kalau terbukti diisi sebelum disebut (`x = ..` langsung, atau di semua cabang `if`/`else`). Beri nilai awal, atau jalankan tanpa `--emit-llvm`",
      "without an initial value, of a type with no zero value — the other two engines refuse it when it is READ before being assigned, and the LLVM backend only accepts it when it is provably assigned before being mentioned (`x = ..` directly, or in every branch of an `if`/`else`). Give it an initial value, or run without `--emit-llvm`"),
     ("let: pola tuple tidak cocok dengan tipe `{}`",

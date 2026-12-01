@@ -184,6 +184,7 @@ impl Codegen {
 
     fn codegen_ident(&mut self, name: &str, expected: Option<&JrgType>, span: Span) -> Result<Val, String> {
         if let Some((ptr, ty)) = self.lookup_local(name) {
+            self.periksa_isi(&ptr);
             return Ok(self.load_place(&ptr, &ty));
         }
         // `var` tingkat modul dicari SESUDAH lokal: sebuah lokal bernama sama
@@ -2058,4 +2059,17 @@ fn pesan_literal_tak_muat(v: u128, ty: &JrgType, lo: i128, hi: i128) -> String {
     }
     format!("literal `{}` tidak muat di `{}` ({} sampai {}) — backend LLVM menyimpan nilai selebar \
         anotasinya. Pakai tipe yang lebih lebar, atau jalankan tanpa `--emit-llvm`", v, ty.display_name(), lo, hi)
+}
+
+impl Codegen {
+    /// `var x: T` berbendera yang dibaca sebelum diisi: gagal saat jalan dengan kalimat acuan.
+    pub(crate) fn periksa_isi(&mut self, ptr: &str) {
+        let Some((b, nama, tipe)) = self.bendera_isi.get(ptr).cloned() else { return };
+        let (v, l_ok, l_gagal) = (self.fresh("isiv."), self.fresh_label("isi.ok."), self.fresh_label("isi.belum."));
+        self.emit(format!("{} = load i1, ptr {}", v, b));
+        self.terminate(format!("br i1 {}, label %{}, label %{}, !prof !1", v, l_ok, l_gagal));
+        self.start_block(l_gagal);
+        self.panik(&crate::interpreter::pesan_dibaca_sebelum_diisi(&nama, &tipe));
+        self.start_block(l_ok);
+    }
 }

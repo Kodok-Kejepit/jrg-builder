@@ -172,6 +172,10 @@ pub struct Codegen {
     pub(crate) pop_tugas_pindah: Option<(String, String)>,
     /// `var x: T` tanpa nilai nol di pernyataan ini terbukti diisi sebelum disebut (`isi_pasti`).
     pub(crate) var_isi_terbukti: bool,
+    /// `var x: T` tanpa nilai nol yang tidak terbukti diisi: tempat → (bendera i1, nama, nama tipe).
+    pub(crate) bendera_isi: HashMap<String, (String, String, String)>,
+    /// Alamat ekspresi sasaran penugasan utuh yang sedang dihitung (tidak diperiksa benderanya).
+    pub(crate) tulis_utuh: Vec<usize>,
     pub(crate) finished_blocks: Vec<(String, Vec<String>)>,
     pub(crate) terminated: bool,
     pub(crate) loop_stack: Vec<LoopCtx>,
@@ -433,6 +437,8 @@ impl Codegen {
             pop_pindah: None,
             pop_tugas_pindah: None,
             var_isi_terbukti: false,
+            bendera_isi: HashMap::new(),
+            tulis_utuh: Vec::new(),
             finished_blocks: Vec::new(),
             terminated: false,
             loop_stack: Vec::new(),
