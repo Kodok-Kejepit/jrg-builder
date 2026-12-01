@@ -966,8 +966,7 @@ const BELUM_DIDUKUNG_LLVM: &[(&str, &str, &str)] = &[
      "tidak muat di `int` backend LLVM"),
     ("literal tidak muat di anotasinya", "package main\npub fn main() { let x: u8 = 300\n wok(x) }",
      "tidak muat di `u8`"),
-    // "var struct/Option/enum tanpa nilai awal, diisi lalu dibaca" dulu di sini — sejak #1153 LLVM menerimanya
-    // kalau terbukti diisi sebelum disebut (`isi_pasti`); yang tidak terbukti berbendera sejak #1309 (PARITAS_LLVM).
+    // "var struct/Option/enum tanpa nilai awal" dulu di sini: diterima LLVM sejak #1153/#1309 (`PARITAS_LLVM`).
     // "extern C: fungsi sebagai argumen" (sampai Fase FUNGSI-JEMBATAN) dan
     // "urutan pada array" (sampai Fase UMUM) dulu di sini.
 
