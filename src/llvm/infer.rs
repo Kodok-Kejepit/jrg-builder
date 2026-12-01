@@ -862,7 +862,7 @@ impl Codegen {
                 }
                 let a = self.tipe_ekspresi(then, lokal, subst, nama_diri)?;
                 let b = self.tipe_ekspresi(else_, lokal, subst, nama_diri)?;
-                (a == b).then_some(a)
+                sepakat([Some(a), Some(b)].into_iter())
             }
             Expr::If(i) => {
                 let mut blok = vec![&i.then];
@@ -930,10 +930,20 @@ impl Codegen {
 }
 
 /// Satu tipe kalau semua kandidat terbaca dan sama; selain itu `None`.
-fn sepakat(mut tipe: impl Iterator<Item = Option<JrgType>>) -> Option<JrgType> {
-    let pertama = tipe.next()??;
-    for t in tipe { if t? != pertama { return None; } }
-    Some(pertama)
+/// Lengan `Never` (divergen, atau panggilan rekursif yang tipenya belum diketahui) tidak menyumbang tipe.
+fn sepakat(tipe: impl Iterator<Item = Option<JrgType>>) -> Option<JrgType> {
+    let mut hasil: Option<JrgType> = None;
+    for t in tipe {
+        let t = t?;
+        match &hasil {
+            _ if t == JrgType::Never => {}
+            None => hasil = Some(t),
+            Some(h) if *h == t => {}
+            Some(h) if *h == JrgType::Never => hasil = Some(t),
+            _ => return None,
+        }
+    }
+    Some(hasil.unwrap_or(JrgType::Never))
 }
 
 /// Pola yang tidak mengikat nama apa pun: literal, `_`, rentang, varian unit, alternasinya.

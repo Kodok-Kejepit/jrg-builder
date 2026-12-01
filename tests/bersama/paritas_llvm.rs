@@ -6268,4 +6268,23 @@ pub fn main() {
     wok([true] < [false], [1, 2] > [1], [] >= [], [1] > [1, 0], [2] > [1.5], ["a"] < ["b"], [1] == [1.0])
 }
 "#),
+    // #1308: closure `var` yang saling memanggil, dan lengan divergen tidak menggugurkan tipe hasil.
+    ("closure var saling memanggil", r#"package main
+fn pilih(n) {
+    if n > 0 { return "positif" } else if n == 0 { return "nol" } else { panik("negatif") }
+}
+pub fn main() {
+    var genap = nil
+    var ganjil = nil
+    genap = |n| if n == 0 { true } else { ganjil(n - 1) }
+    ganjil = |n| if n == 0 { false } else { genap(n - 1) }
+    var g2 = nil
+    var j2 = nil
+    g2 = |n| n == 0 $ true : j2(n - 1)
+    j2 = |n| n == 0 $ false : g2(n - 1)
+    var f = nil
+    f = |n| if n == 0 { 1 } else { n * f(n - 1) }
+    wok(genap(10), genap(7), g2(4), f(5), pilih(3), pilih(0))
+}
+"#),
 ];
