@@ -395,8 +395,11 @@ impl Codegen {
             self.emit(format!("{} = insertvalue %JrgSlice undef, ptr {}, 0", a, buf));
             let bb = self.fresh("apv.");
             self.emit(format!("{} = insertvalue %JrgSlice {}, i64 {}, 1", bb, a, panjang));
+            // Elemen berpenyangga (dict, slice) ikut disalin: `sisa` milik sendiri, bukan alias asalnya (AGI-20261201-25).
+            let v = Val { text: bb, ty: sty.clone() };
+            let v = if self.butuh_salin(&elem) { self.salin_dalam(&v) } else { v };
             let slot = self.alloca_local(nama, sty.clone());
-            self.emit(format!("store {} {}, ptr {}", sty.llvm_ty(), bb, slot));
+            self.emit(format!("store {} {}, ptr {}", sty.llvm_ty(), v.text, slot));
         }
         Ok(())
     }

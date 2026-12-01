@@ -6362,4 +6362,42 @@ pub fn main() {
     wok(P { ...E::V { a: 1, b: 2 } })
 }
 "#),
+    // AGI-20261201-24: `|>` diturunkan parser jadi `{ let $pipa = a; f($pipa, ..) }` — kiri dulu, bernama/sebar ikut.
+    ("pipa: argumen, urutan, bernama, sebar", r#"package main
+fn tambah(a: int, b: int) -> int { return a + b }
+fn jumlah(a: int, b: int, c: int) -> int { return a + b + c }
+var log = ""
+fn kiri() -> int {
+    log += "L"
+    return 10
+}
+pub fn main() {
+    let fs = [|x: int| x + 1]
+    let res = kiri() |> fs[{ log += "R"; 0 }]
+    wok(res, log, 10 |> tambah(5), 10 |> tambah(b: 5), 10 |> jumlah(...[2, 3]), 3 |> str)
+    let r = tangkap(|| { return 10 |> tambah(b: 5) })
+    wok(r)
+}
+"#),
+    // AGI-20261201-22/25: `:=` ganda membaca nilai lama; pola sisa menyalin elemen berpenyangga.
+    ("deklarasi ganda dan pola sisa tidak beralias", r#"package main
+pub fn main() {
+    x := 1
+    x, y := 10, x
+    wok(x, y)
+    let a = [dict { k: 1 }, dict { k: 2 }]
+    match a {
+        [_, ...sisa] => { sisa[0]["k"] = 99 }
+        _ => {}
+    }
+    var r = [1, 2]
+    r = r + [3]
+    let m = [r, [4, 5]]
+    match m {
+        [_, ...sisa] => { sisa[0][0] = 99 }
+        _ => {}
+    }
+    wok(a, m)
+}
+"#),
 ];

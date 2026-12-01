@@ -1000,6 +1000,13 @@ const BELUM_DIDUKUNG_LLVM: &[(&str, &str, &str)] = &[
 
 /// `(nama, program, kata-kunci-interpreter, kata-kunci-llvm)`
 const DITOLAK_INTERP_DAN_LLVM: &[(&str, &str, &str, &str)] = &[
+    // AGI-20261201-21: pemeriksa mutabilitas menelusuri `select ... default`, kapasitas `make_chan`, default field.
+    ("let ditugasi di select default", "package main\npub fn main() {\n    let x = 1\n    let ch = make_chan(int)\n    select {\n        case _ := <-ch: {}\n        default: { x = 2 }\n    }\n    wok(x)\n}\n",
+     "tidak bisa ditugasi ulang", "tidak bisa ditugasi ulang"),
+    ("let ditugasi di kapasitas make_chan", "package main\npub fn main() {\n    let x = 1\n    let _ = make_chan(int, { x = 2; 1 })\n    wok(x)\n}\n",
+     "tidak bisa ditugasi ulang", "tidak bisa ditugasi ulang"),
+    ("let modul ditugasi di default field", "package main\nlet Y = 1\nstruct S { pub a: int = { Y = 2; 3 } }\npub fn main() {\n    wok(S {}, Y)\n}\n",
+     "tidak bisa ditugasi ulang", "tidak bisa ditugasi ulang"),
     // Dulu di `BELUM_DIDUKUNG_LLVM`, padahal ditolak PARSER untuk semua mesin: `make(chan T, n)` bukan JRG
     // (`Chan::new(n)`), jadi bukan celah backend (#1192).
     ("make(chan T, n) gaya Go", "package main\npub fn main() {\n    var c: chan int = make(chan int, 1)\n    wok(1)\n}",

@@ -354,12 +354,17 @@ impl Codegen {
 
     pub(crate) fn codegen_short_decl(&mut self, s: &ShortDeclStmt) -> Result<(), String> {
         if s.names.len() == s.values.len() {
+            // Semua sisi kanan dulu, baru nama diikat: `x, y := 10, x` membaca `x` lama (AGI-20261201-22).
+            let mut siap = Vec::with_capacity(s.names.len());
             for (n, e) in s.names.iter().zip(s.values.iter()) {
                 let v = self.codegen_expr(e, None)?;
                 if n == "_" { continue; }
                 // `b := a` berbagi kalau dua-duanya berbendera; selain itu nama baru = pemilik baru.
                 let sumber = self.sumber_bagi_nilai(e, &v.ty).filter(|_| self.akan_berbendera(n, &v.ty));
                 let v = if sumber.is_some() { v } else { self.ambil_milik(e, v)? };
+                siap.push((n, v, sumber));
+            }
+            for (n, v, sumber) in siap {
                 let slot = self.alloca_local(n, v.ty.clone());
                 if v.ty != JrgType::Unit {
                     self.emit(format!("store {} {}, ptr {}", v.ty.llvm_ty(), v.text, slot));

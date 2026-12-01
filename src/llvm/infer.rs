@@ -430,6 +430,28 @@ impl Codegen {
                     .or_else(|| self.option_args.get(&n).cloned())
             }
 
+            // `{ let x = a; ekor }` (mis. turunan `a |> f`): ekornya, dengan nama `let` sederhana dikenal.
+            Expr::Block(b) if b.tail.is_some() => {
+                let mut l = lokal.clone();
+                for st in &b.stmts {
+                    let Stmt::Let(ls) = st else { return None };
+                    let Pattern::Ident { name, .. } = &ls.pattern else { return None };
+                    let t = self.tipe_ekspresi(&ls.init, &l, subst, nama_diri)?;
+                    l.insert(name.clone(), t);
+                }
+                self.tipe_ekspresi(b.tail.as_deref()?, &l, subst, nama_diri)
+            }
+
+            // Gula `f(...v)`/`f(a: 1)` (`::terap*`) atas fungsi bernama: tipe hasil `f` sendiri.
+            Expr::Call { func, args, span }
+                if matches!(&**func, Expr::PathExpr { segments, .. } if segments.len() == 2 && segments[0].is_empty()
+                    && matches!(segments[1].as_str(), "terap" | "terap_bernama"))
+                    && matches!(args.first(), Some(Expr::Ident(..))) =>
+            {
+                let langsung = Expr::Call { func: Box::new(args[0].clone()), args: Vec::new(), span: *span };
+                self.tipe_ekspresi(&langsung, lokal, subst, nama_diri)
+            }
+
             // `Option::Some(x)` berkualifikasi: sama dengan `Some(x)`.
             Expr::Call { func, args, .. }
                 if args.len() == 1 && matches!(&**func, Expr::PathExpr { segments, .. }

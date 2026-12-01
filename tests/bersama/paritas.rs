@@ -3285,4 +3285,38 @@ fn main() {
     wok(jumlah, <-selesai)
 }
 "#),
+    // AGI-20261201-24: `|>` satu penurunan untuk semua mesin.
+    ("pipa: argumen, urutan, bernama, sebar", r#"package main
+fn tambah(a: int, b: int) -> int { return a + b }
+fn jumlah(a: int, b: int, c: int) -> int { return a + b + c }
+var log = ""
+fn kiri() -> int {
+    log += "L"
+    return 10
+}
+pub fn main() {
+    let fs = [|x: int| x + 1]
+    let res = kiri() |> fs[{ log += "R"; 0 }]
+    wok(res, log, 10 |> tambah(5), 10 |> tambah(b: 5), 10 |> jumlah(...[2, 3]), 3 |> str)
+    let r = tangkap(|| { return 10 |> tambah(b: 5) })
+    wok(r)
+}
+"#),
+    // AGI-20261201-23: indeks yang gagal sesudah `a.pop()`/`.push()` tidak meninggalkan binding setengah diubah.
+    ("ubah di tempat: indeks gagal di tangkap", r#"package main
+var g = [1, 2, 3]
+pub fn main() {
+    var a = [1, 2, 3]
+    var b = [1, 2, 3]
+    var c = [1, 2, 3]
+    let r1 = tangkap(|| { a = a.pop()[9] })
+    let r2 = tangkap(|| { b = b.reverse()[99] })
+    let r3 = tangkap(|| { c = c.push(4)[2.0] })
+    let r4 = tangkap(|| { g = g.pop()[9] })
+    wok(a, b, c, g)
+    for _, r in [r1, r2, r3, r4] { match r { Err(e) => wok(e.baris, e.kolom), Ok(_) => wok("ok") } }
+    a = a.pop()[0]
+    wok(a)
+}
+"#),
 ];

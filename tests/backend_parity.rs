@@ -175,6 +175,13 @@ fn konformans_semantik_nilai_jalan_di_dua_backend() {
 
 /// Program yang WAJIB ditolak oleh KEDUA backend, dengan alasan yang sama.
 const DITOLAK_DUA_BACKEND: &[(&str, &str, &str, &str)] = &[
+    // AGI-20261201-21: pemeriksa mutabilitas menelusuri `select ... default`, kapasitas `make_chan`, default field.
+    ("let ditugasi di select default", "package main\npub fn main() {\n    let x = 1\n    let ch = make_chan(int)\n    select {\n        case _ := <-ch: {}\n        default: { x = 2 }\n    }\n    wok(x)\n}\n",
+     "tidak bisa ditugasi ulang", "tidak bisa ditugasi ulang"),
+    ("let ditugasi di kapasitas make_chan", "package main\npub fn main() {\n    let x = 1\n    let _ = make_chan(int, { x = 2; 1 })\n    wok(x)\n}\n",
+     "tidak bisa ditugasi ulang", "tidak bisa ditugasi ulang"),
+    ("let modul ditugasi di default field", "package main\nlet Y = 1\nstruct S { pub a: int = { Y = 2; 3 } }\npub fn main() {\n    wok(S {}, Y)\n}\n",
+     "tidak bisa ditugasi ulang", "tidak bisa ditugasi ulang"),
     ("closure fn dengan tipe kembalian tak sah", "package main\npub fn main() { let f = fn(x) -> [] { return x }\n wok(f(1)) }", "harusnya ada tipe", "harusnya ada tipe"),
     ("future::race atas tugas yang tak pernah selesai dilaporkan buntu (AGI-20261120-24)", "package main\npub fn main() {\n let ch = Chan::new(0)\n let f = Future::new(|| { return <-ch })\n let g = Future::new(|| { return <-ch })\n wok(future::race([f, g]))\n}", "kebuntuan", "kebuntuan"),
     ("json::parse menolak karakter kendali mentah di teks (AGI-20261119-42)", "package main\npub fn main() { wok(json::parse(\"\\\"a\\tb\\\"\")) }", "karakter kendali U+0009", "karakter kendali U+0009"),
