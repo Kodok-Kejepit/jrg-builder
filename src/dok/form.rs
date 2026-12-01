@@ -86,6 +86,11 @@ Content-Disposition: form-data; name=\"f\"; filename=\"../../x.txt\"\r\nContent-
         assert_eq!((bs[0].nama.as_str(), bs[0].isi.as_slice(), bs[0].tipe.as_str()), ("a", &b"satu"[..], "text/plain"));
         assert_eq!(bs[1].berkas.as_deref(), Some("../../x.txt"));
         assert_eq!(bs[1].isi, vec![0xff, 0]);
+        // AGI-20261201-07: `CRLF--XyZ` yang tidak diikuti `--`/CRLF adalah isi, bukan pembatas.
+        let awalan = urai_multipart(b"--XyZ\r\nContent-Disposition: form-data; name=\"t\"\r\n\r\nhalo\r\n--XyZ_ekstra\r\nx\r\n--XyZ \r\n\
+Content-Disposition: form-data; name=\"u\"\r\n\r\ny\r\n--XyZ--", bd).unwrap();
+        assert_eq!(awalan.len(), 2);
+        assert_eq!(awalan[0].isi, b"halo\r\n--XyZ_ekstra\r\nx");
         let galat = |b: &[u8]| urai_multipart(b, bd).err().unwrap();
         assert!(galat(b"--XyZ\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nx").contains("terpotong"));
         assert!(galat(b"--XyZ\r\nContent-Disposition: form-data; name=\"a\"; name=\"b\"\r\n\r\nx\r\n--XyZ--").contains("dua kali"));

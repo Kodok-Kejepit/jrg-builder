@@ -204,6 +204,20 @@ fn urai_kepala_bagian(k: &[u8], ke: usize) -> Result<(String, Option<String>, St
     Ok((nama, berkas, tipe))
 }
 
+/// `CRLF--boundary` di `i` yang memang pembatas (RFC 2046 §5.1.1): sesudahnya `--`, atau spasi/tab lalu CRLF.
+/// Selain itu isi bagian (`--B_ekstra` untuk pembatas `B`), dan pencarian berlanjut (AGI-20261201-07).
+fn cari_pembatas(b: &[u8], sela: &[u8], mulai: usize) -> Option<usize> {
+    let mut dari = mulai;
+    loop {
+        let i = cari(b, sela, dari)?;
+        let mut j = i + sela.len();
+        if b[j..].starts_with(b"--") { return Some(i); }
+        while j < b.len() && (b[j] == b' ' || b[j] == b'\t') { j += 1; }
+        if b[j..].starts_with(b"\r\n") { return Some(i); }
+        dari = i + 1;
+    }
+}
+
 /// Urai badan `multipart/form-data` (RFC 7578) berpembatas `boundary`; baris wajib CRLF.
 pub fn urai_multipart(b: &[u8], boundary: &str) -> Result<Vec<Bagian>, String> {
     let pembatas = format!("--{}", boundary).into_bytes();
@@ -211,7 +225,7 @@ pub fn urai_multipart(b: &[u8], boundary: &str) -> Result<Vec<Bagian>, String> {
     sela.extend_from_slice(&pembatas);
     // Pembatas pertama: di awal badan, atau sesudah CRLF pembuka (preamble diabaikan, RFC 2046).
     let mut pos = if b.starts_with(&pembatas) { 0 } else {
-        cari(b, &sela, 0).ok_or("pembatas pertamanya tidak ditemukan")? + 2
+        cari_pembatas(b, &sela, 0).ok_or("pembatas pertamanya tidak ditemukan")? + 2
     };
     let mut hasil = Vec::new();
     loop {
@@ -229,7 +243,7 @@ pub fn urai_multipart(b: &[u8], boundary: &str) -> Result<Vec<Bagian>, String> {
             (p, p + 4)
         };
         let (nama, berkas, tipe) = urai_kepala_bagian(&b[pos..akhir_kepala], ke)?;
-        let akhir_isi = cari(b, &sela, mulai_isi)
+        let akhir_isi = cari_pembatas(b, &sela, mulai_isi)
             .ok_or_else(|| format!("bagian ke-{} tidak ditutup pembatas — badannya terpotong", ke))?;
         hasil.push(Bagian { nama, berkas, tipe, isi: b[mulai_isi..akhir_isi].to_vec() });
         pos = akhir_isi + 2;

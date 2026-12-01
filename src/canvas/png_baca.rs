@@ -30,7 +30,8 @@ pub fn baca(data: &[u8]) -> Result<(usize, usize, Vec<u32>), String> {
         let panjang = u32::from_be_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]]) as usize;
         let jenis = &data[pos + 4..pos + 8];
         let awal_isi = pos + 8;
-        if awal_isi + panjang + 4 > data.len() {
+        // Tanpa penjumlahan yang bisa meluap: `usize` 32 bit di wasm membuat `16 + 0xFFFF_FFF4 + 4` jadi 4 (AGI-20261201-09).
+        if data.len() - awal_isi < 4 || panjang > data.len() - awal_isi - 4 {
             return Err(format!(
                 "potongan `{}` mengaku {} byte tapi berkasnya sudah habis",
                 String::from_utf8_lossy(jenis), panjang));
@@ -251,6 +252,13 @@ fn ambil_indeks(baris: &[u8], x: usize, kedalaman: u8) -> usize {
 #[cfg(test)]
 mod tes {
     use super::*;
+
+    /// AGI-20261201-09: panjang potongan raksasa ditolak, juga di target 32 bit (wasm) tempat penjumlahannya dulu meluap.
+    #[test]
+    fn panjang_potongan_raksasa_ditolak() {
+        let g = baca(b"\x89PNG\r\n\x1a\n\xff\xff\xff\xf4IHDR\x00\x00\x00\x00").unwrap_err();
+        assert!(g.contains("mengaku 4294967284 byte"), "{}", g);
+    }
 
     /// PNG minimal yang cuma memuat IHDR: pemeriksaan ukuran terjadi sebelum bagian lain dibaca.
     fn cuma_ihdr(lebar: u32, tinggi: u32) -> Vec<u8> {
