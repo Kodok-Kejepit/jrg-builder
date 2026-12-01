@@ -3523,6 +3523,8 @@ pub(crate) static TABEL: &[(&str, &str)] = &[
      "json::parse: the integer `{}` does not fit in 64 bits under the `--emit-llvm` backend (the other two engines store it in 128 bits)"),
     ("tipe `{}` tidak punya method `{}`",
      "type `{}` has no method `{}`"),
+    (": elemen [{}][{}] bernilai {} — eliminasi Gauss butuh bilangan terhingga",
+     ": element [{}][{}] is {} — Gaussian elimination needs finite numbers"),
     ("--berkas: `{}` adalah tautan simbolik — tidak ditanam, karena bisa menunjuk berkas di luar folder ini; salin berkasnya ke dalam folder",
      "--berkas: `{}` is a symbolic link — not embedded, because it can point at a file outside this folder; copy the file into the folder"),
     ("--berkas: `{}` bukan berkas biasa atau folder (perangkat, fifo, atau soket) — tidak ditanam",

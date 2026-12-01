@@ -234,6 +234,8 @@ pub fn mat_mul(args: &[NilaiK]) -> Result<NilaiK, String> {
     let (p, q) = (a.len(), a.first().map(|r| r.len()).unwrap_or(0));
     let (q2, r) = (b.len(), b.first().map(|r| r.len()).unwrap_or(0));
     if q != q2 { return Err(format!("dok::mat_mul: dimensi tidak cocok ({}x{} × {}x{})", p, q, q2, r)); }
+    // Hasil `p×r` bisa jauh lebih besar dari kedua masukannya (`N×1 × 1×N`): batasnya diperiksa sebelum dialokasi.
+    ukuran_mat("dok::mat_mul", p as i128, r as i128)?;
     let mut out = vec![vec![0.0; r]; p];
     for i in 0..p {
         for k in 0..q {
@@ -274,6 +276,18 @@ pub fn mat_set(args: &[NilaiK]) -> Result<NilaiK, String> {
     Ok(matrix_to_value(a))
 }
 
+/// NaN dan tak hingga merusak pemilihan pivot (pembandingnya selalu `false`), jadi ditolak dengan posisinya:
+/// dulu `mat_inverse([[inf, 0], [0, 1]])` menjawab `[[0, 0], [0, 1]]` (AGI-20261201-06).
+fn hingga(nama: &str, a: &[Vec<f64>]) -> Result<(), String> {
+    for (i, r) in a.iter().enumerate() {
+        if let Some(j) = r.iter().position(|x| !x.is_finite()) {
+            return Err(format!("{}: elemen [{}][{}] bernilai {} — eliminasi Gauss butuh bilangan terhingga", nama, i, j,
+                if r[j].is_nan() { "NaN" } else if r[j] > 0.0 { "inf" } else { "-inf" }));
+        }
+    }
+    Ok(())
+}
+
 /// Eliminasi Gauss dengan partial pivoting — dipakai bersama oleh
 /// `mat_det` dan `mat_inverse` supaya logikanya tidak dobel.
 fn gauss_eliminate(mut m: Vec<Vec<f64>>) -> (Vec<Vec<f64>>, f64, bool) {
@@ -287,7 +301,7 @@ fn gauss_eliminate(mut m: Vec<Vec<f64>>) -> (Vec<Vec<f64>>, f64, bool) {
             let v = m[r].get(col).copied().unwrap_or(0.0).abs();
             if v > best { best = v; pivot_row = r; }
         }
-        if best < 1e-12 { singular = true; continue; }
+        if !(best >= 1e-12) { singular = true; continue; }
         if pivot_row != col { m.swap(pivot_row, col); sign = -sign; }
         for r in (col + 1)..n {
             let factor = m[r][col] / m[col][col];
@@ -302,6 +316,7 @@ pub fn mat_det(args: &[NilaiK]) -> Result<NilaiK, String> {
     let a = as_matrix(arg(args, 0), "dok::mat_det")?;
     let n = a.len();
     if a.iter().any(|r| r.len() != n) { return Err("dok::mat_det: matriks harus persegi".to_string()); }
+    hingga("dok::mat_det", &a)?;
     if n == 0 { return Ok(NilaiK::Float(1.0)); }
     let (upper, sign, singular) = gauss_eliminate(a);
     if singular { return Ok(NilaiK::Float(0.0)); }
@@ -314,6 +329,7 @@ pub fn mat_inverse(args: &[NilaiK]) -> Result<NilaiK, String> {
     let a = as_matrix(arg(args, 0), "dok::mat_inverse")?;
     let n = a.len();
     if a.iter().any(|r| r.len() != n) { return Err("dok::mat_inverse: matriks harus persegi".to_string()); }
+    hingga("dok::mat_inverse", &a)?;
 
     // Augmented [A | I], lalu Gauss-Jordan penuh (bukan cuma segitiga atas)
     // supaya hasil akhirnya langsung A^-1, bukan perlu back-substitution manual.
@@ -329,7 +345,7 @@ pub fn mat_inverse(args: &[NilaiK]) -> Result<NilaiK, String> {
         for r in (col + 1)..n {
             if aug[r][col].abs() > best { best = aug[r][col].abs(); pivot_row = r; }
         }
-        if best < 1e-12 { return Err("dok::mat_inverse: matriks singular, tidak punya invers".to_string()); }
+        if !(best >= 1e-12) { return Err("dok::mat_inverse: matriks singular, tidak punya invers".to_string()); }
         aug.swap(pivot_row, col);
         let pivot = aug[col][col];
         for c in 0..(2 * n) { aug[col][c] /= pivot; }
