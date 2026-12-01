@@ -1095,9 +1095,10 @@ impl Codegen {
             }
         }
         if oty == JrgType::Str {
-            if args.is_empty() && (method == "to_int" || method == "to_float") {
+            // `parse_int`/`parse_float` alias method `to_int`/`to_float`, kalimatnya pun sama (`str::to_int`).
+            if args.is_empty() && matches!(method, "to_int" | "to_float" | "parse_int" | "parse_float") {
                 let sv = self.load_place(&optr, &JrgType::Str);
-                return if method == "to_int" { self.pintu_parse_bulat(&sv, "str::to_int", span) }
+                return if matches!(method, "to_int" | "parse_int") { self.pintu_parse_bulat(&sv, "str::to_int", span) }
                        else { self.pintu_parse_pecahan(&sv, "str::to_float", span) };
             }
             if let Some(r) = self.metode_str_berargumen(&optr, method, args, span) { return r; }

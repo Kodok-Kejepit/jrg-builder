@@ -6344,6 +6344,7 @@ pub fn main() {
     let a = [4, 5]
     wok(a.fill(0), a.fill("x"), [1, 2, 3].fill(9), len([1, 2, 3].fill(|x| x)), arr::fill(1, 2))
     wok([1, 2, 3].starts_with([1, 2]), [1, 2, 3].ends_with([3]), [1].ends_with([1, 1]), [1.5, 2.0].ends_with([2]))
+    wok("12".parse_int(), "1.5".parse_float())
 }
 "#),
     // #1332: sebar varian enum ber-field ke literal struct, variannya dipilih saat jalan.
