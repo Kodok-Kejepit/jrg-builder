@@ -3604,6 +3604,8 @@ pub(crate) static TABEL: &[(&str, &str)] = &[
      "a command text runs through a shell's `-c` — punctuation inside its data becomes commands"),
     ("serahkan program dan argumennya terpisah: ",
      "hand the program and its arguments over separately: "),
+    ("hasil `~` atas bilangan tak bertanda sebesar ini di luar 64 bit backend `--emit-llvm` (dua mesin lain menghitung di 128 bit)",
+     "the result of `~` on an unsigned number this large is outside the 64 bits of the `--emit-llvm` backend (the other two engines compute in 128 bits)"),
     ("di dalam nilai bertag belum didukung backend `--emit-llvm` — ini celah backend, bukan salah programmu",
      "inside a tagged value is not supported by the `--emit-llvm` backend yet — this is a backend gap, not your program's fault"),
     ("atas nilai bertag belum didukung backend LLVM",

@@ -6443,4 +6443,124 @@ pub fn main() {
     wok(seen, g)
 }
 "#),
+    // AGI-20261202-05: `fn` bersarang yang membayangi bawaan murni membuat loop tidak lagi memulihkan arena.
+    ("fn bersarang membayangi bawaan di loop", r#"package main
+var simpan = ""
+pub fn main() {
+    fn len(s: string) -> int {
+        simpan = s
+        return 1
+    }
+    var total = 0
+    for i in 0..5 {
+        let t = "rahasia-" + str(i) + "-ABCDEFGHIJKLMN"
+        total += len(t)
+    }
+    let timpa = "CORRUPT-" + "XXXXXXXXXXXX-YYYYYYYYYYYY"
+    wok(simpan, timpa, total)
+}
+"#),
+    // AGI-20261202-14: pengikat pola alternasi yang ditangkap closure yang lolos tinggal di heap.
+    ("pola alternasi ditangkap closure yang lolos", r#"package main
+fn buat(p: (int, int)) -> fn() -> int {
+    match p {
+        (1, a) | (a, 5) => { return || a }
+        _ => return || 0
+    }
+}
+fn timpa(n: int) -> int {
+    let x1 = n + 111111
+    let x2 = n + 222222
+    if n > 0 { return timpa(n - 1) + x1 + x2 }
+    return x1 + x2
+}
+pub fn main() {
+    let f = buat((1, 42))
+    let g = buat((7, 5))
+    let _ = timpa(10)
+    wok(f(), g())
+}
+"#),
+    ("cow var membayangi (AGI-20261202-06)", r#"package main
+pub fn main() {
+    var a = [1, 2, 3]
+    a = a + [4]
+    var simpan = [0]
+    simpan = simpan + [0]
+    {
+        var a = a
+        simpan = a
+    }
+    a[0] = 999
+    wok(a, simpan)
+}
+"#),
+    ("for atas lokal yang ditulis closure dan larik bersarang (AGI-20261202-07)", r#"package main
+pub fn main() {
+    var a = [10, 20, 30]
+    a = a + [40]
+    let ubah = || { a[1] = 999 }
+    var h1 = []
+    for i, v in a {
+        if i == 0 { ubah() }
+        h1 = h1 + [v]
+    }
+    var b = [[1, 2], [3, 4]]
+    b = b + [[5, 6]]
+    var h2 = []
+    for i, v in b {
+        if i == 0 { b[1][0] = 888 }
+        h2 = h2 + [v[0]]
+    }
+    wok(h1, h2, a, b)
+}
+"#),
+    ("defer sebar atas var modul berisi fungsi (AGI-20261202-08)", r#"package main
+fn satu(a: int) { wok("satu", a) }
+fn dua(a: int) { wok("dua", a) }
+var f = satu
+fn uji() {
+    let args = [42]
+    defer f(...args)
+    f = dua
+}
+pub fn main() { uji() }
+"#),
+    ("fn panik lokal di if statis (AGI-20261202-10)", r#"package main
+pub fn main() {
+    let n = 1
+    if typeof(n) == "int" {
+        fn panik(s: string) { wok("bukan panik:", s) }
+        panik("halo")
+    }
+    wok("sesudah if")
+}
+"#),
+    ("komplemen bit atas tak bertanda (AGI-20261202-13)", r#"package main
+pub fn main() {
+    let a = 0 as u8
+    let b = 5 as u32
+    let c = 7 as u64
+    wok(~a, ~b, ~c, typeof(~a))
+}
+"#),
+    ("literal tuple dan struct atas var modul yang ditulis sesudahnya (AGI-20261202-16)", r#"package main
+struct B { pub xs: []int, pub n: int }
+var g = [1, 2, 3]
+fn ubah() -> int {
+    g[0] = 999
+    return 1
+}
+pub fn main() {
+    let t = (g, ubah())
+    g = [1, 2, 3]
+    let b = B { xs: g, n: ubah() }
+    wok(t, b)
+}
+"#),
+    ("var modul berisi fungsi membayangi bawaan (AGI-20261202-17)", r#"package main
+fn kustom(x: string) -> int { return 777 }
+var len = kustom
+pub fn main() { wok(len("abc")) }
+"#),
 ];
