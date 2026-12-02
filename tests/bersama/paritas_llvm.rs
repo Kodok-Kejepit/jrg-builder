@@ -5909,8 +5909,8 @@ fn kedua() {
     match h { Ok(v) => wok(v), Err(e) => wok(e.pesan) }
 }
 
-struct Titik { x: int, y: float, nama: string }
-struct Kotak { a: Titik, isi: []Titik, tanda: Option<int> }
+struct Titik { pub x: int, pub y: float, pub nama: string }
+struct Kotak { pub a: Titik, pub isi: []Titik, pub tanda: Option<int> }
 enum Bentuk { Bulat(float), Persegi { s: int }, Kosong }
 fn main() {
     kedua()

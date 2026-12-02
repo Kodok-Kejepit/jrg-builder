@@ -3365,6 +3365,8 @@ pub fn main() {
     wok(hasil.sort(), arr::max(hasil), arr::min(hasil))
     wok(hasil.sort_desc())
     pesan(tangkap(|| Some(0.0 / 0.0) < Some(1.0)))
+}
+"#),
     // AGI-20261202-03: bulat lawan pecahan TEPAT di atas 2^53 (juga jalur native JIT).
     ("bulat lawan pecahan dibandingkan tepat", r#"package main
 pub fn main() {
