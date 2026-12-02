@@ -1430,6 +1430,25 @@ pub fn pesan_hof_method_argumen(method: &str, diberi: usize) -> String {
 
 /// Memanggil nilai yang bukan fungsi. Menyebut TIPE, bukan isi: pesannya tidak boleh
 /// tumbuh bersama datanya, dan tidak menyebut `(...)` yang tidak selalu ditulis.
+/// Bulat lawan pecahan TEPAT, tanpa `as f64` yang membulatkan di atas 2^53 (AGI-20261202-03): `None` cuma untuk NaN.
+pub fn banding_bulat_pecahan(i: i128, f: f64) -> Option<std::cmp::Ordering> {
+    use std::cmp::Ordering;
+    if f.is_nan() { return None; }
+    const BATAS: f64 = 170141183460469231731687303715884105728.0; // 2^127
+    if f >= BATAS { return Some(Ordering::Less); }
+    if f < -BATAS { return Some(Ordering::Greater); }
+    let t = f.trunc();
+    let ti = t as i128;
+    if i != ti { return Some(i.cmp(&ti)); }
+    // Bagian bulatnya sama: pecahan sisanya yang memutuskan.
+    Some(0.0f64.partial_cmp(&(f - t)).unwrap_or(Ordering::Equal))
+}
+
+/// `spawn |x| { .. }` dengan `x` yang belum ada: satu kalimat untuk interpreter dan LLVM (AGI-20261202-01).
+pub fn pesan_spawn_tangkap_tak_ada(nama: &str) -> String {
+    format!("`spawn |{}|`: `{}` belum ada di sini — daftar di antara `|..|` menyebut nilai yang DITANGKAP", nama, nama)
+}
+
 pub fn pesan_bukan_fungsi(tipe: &str) -> String {
     format!(
         "nilai bertipe `{}` bukan fungsi, jadi tidak bisa dipanggil — pastikan yang dipanggil \

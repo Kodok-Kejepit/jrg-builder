@@ -3319,4 +3319,20 @@ pub fn main() {
     wok(a)
 }
 "#),
+    // AGI-20261202-01: `spawn` menyalin variabel walau sudah dibagi dengan closure.
+    ("spawn menyalin variabel yang ditangkap closure", r#"package main
+pub fn main() {
+    var y = 1
+    let _ = || y
+    let mulai = make_chan(int)
+    let keluar = make_chan(int)
+    spawn {
+        let _ = <-mulai
+        keluar <- y
+    }
+    y = 99
+    mulai <- 1
+    wok("salinan:", <-keluar, y)
+}
+"#),
 ];

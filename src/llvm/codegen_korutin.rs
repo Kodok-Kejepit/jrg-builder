@@ -89,8 +89,7 @@ impl Codegen {
         for p in s.params.iter().flatten() {
             let nama = super::codegen_access::pattern_simple_name_pub(&p.pattern).unwrap_or_default();
             if self.lookup_local(&nama).is_none() {
-                return Err(super::galat::tandai(p.span, format!(
-                    "`spawn |{}|`: `{}` belum ada di sini — daftar di antara `|..|` menyebut nilai yang DITANGKAP", nama, nama)));
+                return Err(super::galat::tandai(p.span, crate::interpreter::pesan_spawn_tangkap_tak_ada(&nama)));
             }
         }
         let mut badan = s.body.clone();

@@ -365,7 +365,7 @@ impl Codegen {
                     self.emit(format!("{} = sitofp i64 {} to double", fi, w));
                     self.emit(format!("{} = bitcast i64 {} to double", ff, w));
                     self.emit(format!("{} = select i1 {}, double {}, double {}", d, bulat, fi, ff));
-                    angka.push((bulat, pecah, d));
+                    angka.push((bulat, pecah, d, w, ff));
                 }
                 let (c1, c2, campur) = (self.fresh("aqc."), self.fresh("aqc."), self.fresh("aqc."));
                 self.emit(format!("{} = and i1 {}, {}", c1, angka[0].0, angka[1].1));
@@ -374,8 +374,13 @@ impl Codegen {
                 let (l_camp, l_biasa) = (self.fresh_label("anyeq.camp."), self.fresh_label("anyeq.biasa."));
                 self.terminate(format!("br i1 {}, label %{}, label %{}", campur, l_camp, l_biasa));
                 self.start_block(l_camp);
-                let fs = self.fresh("aqs.");
-                self.emit(format!("{} = fcmp oeq double {}, {}", fs, angka[0].2, angka[1].2));
+                // Tepat, bukan lewat `sitofp` yang membulatkan di atas 2^53 (AGI-20261202-03).
+                let (iv, fv, r, fs) = (self.fresh("aqi."), self.fresh("aqf."), self.fresh("aqr."), self.fresh("aqs."));
+                self.emit(format!("{} = select i1 {}, i64 {}, i64 {}", iv, c1, angka[0].3, angka[1].3));
+                self.emit(format!("{} = select i1 {}, double {}, double {}", fv, c1, angka[1].4, angka[0].4));
+                self.ensure_extern("declare i32 @jrg_banding_if(i64, double)", "jrg_banding_if");
+                self.emit(format!("{} = call i32 @jrg_banding_if(i64 {}, double {})", r, iv, fv));
+                self.emit(format!("{} = icmp eq i32 {}, 0", fs, r));
                 let fs8 = self.from_i1(&fs);
                 self.dan_ke_slot(slot, &fs8);
                 self.terminate(format!("br label %{}", l_gab));

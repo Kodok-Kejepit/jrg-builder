@@ -6409,4 +6409,38 @@ pub fn main() {
     wok(g(|x| x - 3.0, 1.0, 5.0))
 }
 "#),
+    // AGI-20261202-02: `defer` dengan argumen bernama/sebar dan atas `fn` bersarang.
+    ("defer bernama, sebar, fn bersarang", r#"package main
+fn cetak(a: int, b: int) { wok("cetak:", a, b) }
+var log = ""
+fn uji() {
+    fn inc() { log += "inc;" }
+    inc()
+    defer inc()
+    log += "body;"
+}
+pub fn main() {
+    var x = 5
+    defer cetak(b: x, a: 1)
+    defer cetak(...[3, x])
+    let xs = [7, 8]
+    defer cetak(...xs)
+    x = 99
+    uji()
+    wok("log:", log)
+}
+"#),
+    // AGI-20261202-04: `for` atas `var` modul yang ditulis fungsi lain membaca salinan awal.
+    ("for atas var modul yang ditulis tidak langsung", r#"package main
+var g = [10, 20, 30]
+fn ubah() { g[1] = 999 }
+pub fn main() {
+    var seen = []
+    for _, v in g {
+        seen += [v]
+        ubah()
+    }
+    wok(seen, g)
+}
+"#),
 ];

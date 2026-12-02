@@ -285,6 +285,17 @@ static int jrg_any_golongan(const JrgAny *a) {
     }
 }
 
+// Bulat lawan pecahan TEPAT (-1/0/1, 2 untuk NaN), tanpa `(double)` yang membulatkan di atas 2^53 (AGI-20261202-03).
+int32_t jrg_banding_if(int64_t i, double f) {
+    if (f != f) return 2;
+    if (f >= 9223372036854775808.0) return -1;
+    if (f < -9223372036854775808.0) return 1;
+    int64_t t = (int64_t)f;
+    if (i != t) return i < t ? -1 : 1;
+    double sisa = f - (double)t;
+    return sisa > 0 ? -1 : (sisa < 0 ? 1 : 0);
+}
+
 static int jrg_any_banding(const JrgAny *a, const JrgAny *b) {
     switch (a->tag) {
         case 1: return (a->isi.b > b->isi.b) - (a->isi.b < b->isi.b);
@@ -293,8 +304,9 @@ static int jrg_any_banding(const JrgAny *a, const JrgAny *b) {
         default: break;
     }
     if (a->tag == 2 && b->tag == 2) return (a->isi.i > b->isi.i) - (a->isi.i < b->isi.i);
-    double x = a->tag == 2 ? (double)a->isi.i : a->isi.f;
-    double y = b->tag == 2 ? (double)b->isi.i : b->isi.f;
+    if (a->tag == 2) { int32_t r = jrg_banding_if(a->isi.i, b->isi.f); return r == 2 ? 0 : r; }
+    if (b->tag == 2) { int32_t r = jrg_banding_if(b->isi.i, a->isi.f); return r == 2 ? 0 : -r; }
+    double x = a->isi.f, y = b->isi.f;
     return (x > y) - (x < y);
 }
 

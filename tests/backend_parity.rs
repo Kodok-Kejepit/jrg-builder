@@ -175,6 +175,9 @@ fn konformans_semantik_nilai_jalan_di_dua_backend() {
 
 /// Program yang WAJIB ditolak oleh KEDUA backend, dengan alasan yang sama.
 const DITOLAK_DUA_BACKEND: &[(&str, &str, &str, &str)] = &[
+    // AGI-20261202-01: `spawn |x|` atas nama yang belum ada (interpreter dulu menjalankannya dengan `nil`).
+    ("spawn menangkap nama yang belum ada", "package main\npub fn main() {\n    spawn |hantu| { wok(hantu) }\n}\n",
+     "`hantu` belum ada di sini", "spawn tidak bisa menangkap local `hantu`"),
     // AGI-20261201-21: pemeriksa mutabilitas menelusuri `select ... default`, kapasitas `make_chan`, default field.
     ("let ditugasi di select default", "package main\npub fn main() {\n    let x = 1\n    let ch = make_chan(int)\n    select {\n        case _ := <-ch: {}\n        default: { x = 2 }\n    }\n    wok(x)\n}\n",
      "tidak bisa ditugasi ulang", "tidak bisa ditugasi ulang"),
@@ -10071,5 +10074,29 @@ fn bentuk_asing_jadi_satu_galat() {
         let k = jalankan_keluaran_penuh(&src, false);
         let n = k.matches("error[").count();
         assert_eq!(n, 1, "satu salah tulis harus satu galat, dapat {}:\n{}", n, k);
+    }
+}
+
+/// AGI-20261202-03 (#1347): bulat lawan pecahan dibandingkan TEPAT di atas 2^53. Di luar tabel bersama sampai jalur
+/// native JIT ikut (surat Agus 20261202-1300); jawabannya dipatok, bukan cuma disamakan antarmesin.
+const BANDING_BULAT_PECAHAN: &str = r#"package main
+pub fn main() {
+    let a = 9007199254740993
+    let b = 9007199254740992.0
+    wok(a == b, a != b, a < b, a <= b, a > b, a >= b, b < a, b >= a)
+    wok(9007199254740993 == 9007199254740992.0, 9007199254740993 > 9007199254740992.0, 1 == 1.0, 2 < 2.5, 3 >= 3.0)
+    let n = 0.0 / 0.0
+    wok(a == n, a < n, a >= n, n <= a, -5 < -4.5, -5 > -5.5, 5 <= 5.0)
+    wok([a, 1.5, b, 0, -2.5].sort())
+    wok(match a { 9007199254740992.0 => "cocok", _ => "tidak" })
+}
+"#;
+const BANDING_BULAT_PECAHAN_HARAP: &str = "false true false false true true true false\nfalse true true true true\nfalse false false false true true true\n[-2.5, 0, 1.5, 9007199254740992.0, 9007199254740993]\ntidak";
+
+#[test]
+fn bulat_lawan_pecahan_dibandingkan_tepat() {
+    for vm in [false, true] {
+        let h = jalankan(BANDING_BULAT_PECAHAN, vm);
+        assert!(h.sukses && h.keluaran == BANDING_BULAT_PECAHAN_HARAP, "vm={}:\n{}", vm, h.keluaran);
     }
 }

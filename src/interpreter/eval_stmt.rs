@@ -721,7 +721,7 @@ pub(crate) fn pola_rentang_rune(lo: &Option<Box<Pattern>>, hi: &Option<Box<Patte
 pub(crate) fn banding_batas(n: i128, p: &Pattern) -> Option<std::cmp::Ordering> {
     match p {
         Pattern::Literal { lit: LitKind::Int(a), .. } => Some(n.cmp(&(*a as i128))),
-        Pattern::Literal { lit: LitKind::Float(a), .. } => (n as f64).partial_cmp(a),
+        Pattern::Literal { lit: LitKind::Float(a), .. } => crate::interpreter::banding_bulat_pecahan(n, *a),
         _ => None,
     }
 }

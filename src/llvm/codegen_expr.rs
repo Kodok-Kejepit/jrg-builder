@@ -316,7 +316,10 @@ impl Codegen {
         let skalar = |t: &JrgType| !matches!(t, JrgType::Array(_, _) | JrgType::Slice(_)
                                            | JrgType::Tuple(_) | JrgType::Struct(_) | JrgType::Fn(..));
         // Literal pecahan tidak dipotong ke int; literal angka di `==` tidak ikut rune/bool.
-        let boleh_ikut = |dari: &JrgType, ke: &JrgType| !(dari.is_float() && ke.is_int());
+        // Literal bulat di perbandingan dengan pecahan tetap bulat: dibandingkan tepat (AGI-20261202-03).
+        let banding = matches!(op, BinaryOp::Eq | BinaryOp::Ne | BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge);
+        let boleh_ikut = |dari: &JrgType, ke: &JrgType| !(dari.is_float() && ke.is_int())
+            && !(banding && dari.is_int() && ke.is_float());
         let angka_ke_non = matches!(op, BinaryOp::Eq | BinaryOp::Ne)
             && tipe_bawaan_ekspresi(e).is_some()
             && matches!(lawan, JrgType::Bool | JrgType::Rune);
@@ -404,6 +407,36 @@ impl Codegen {
                 return Ok(Val { text: if *op == BinaryOp::Ne { "1" } else { "0" }.to_string(), ty: JrgType::Bool });
             }
         }
+        // Bulat lawan pecahan dibandingkan TEPAT, bukan lewat `sitofp` yang membulatkan di atas 2^53 (AGI-20261202-03).
+        let bulat_64 = |t: &JrgType| t.is_int() && t.int_bits().is_some_and(|b| b < 64 || (b == 64 && t.is_signed_int()));
+        let banding = matches!(op, BinaryOp::Eq | BinaryOp::Ne | BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge);
+        if banding && ((bulat_64(&lv.ty) && rv.ty.is_float()) || (lv.ty.is_float() && bulat_64(&rv.ty))) {
+            let kiri_bulat = lv.ty.is_int();
+            let (iv, fv) = if kiri_bulat { (&lv, &rv) } else { (&rv, &lv) };
+            let i = self.coerce_longgar(iv, &JrgType::I64);
+            let f = self.coerce_longgar(fv, &JrgType::F64);
+            self.ensure_extern("declare i32 @jrg_banding_if(i64, double)", "jrg_banding_if");
+            let r = self.fresh("bif.");
+            self.emit(format!("{} = call i32 @jrg_banding_if(i64 {}, double {})", r, i.text, f.text));
+            // `s` = urutan kiri lawan kanan; NaN (2) jadi ±2, jadi tidak pernah -1/0/1.
+            let s = if kiri_bulat { r } else { let n = self.fresh("bif."); self.emit(format!("{} = sub i32 0, {}", n, r)); n };
+            let h = self.fresh("bif.");
+            match op {
+                BinaryOp::Eq => self.emit(format!("{} = icmp eq i32 {}, 0", h, s)),
+                BinaryOp::Ne => self.emit(format!("{} = icmp ne i32 {}, 0", h, s)),
+                BinaryOp::Lt => self.emit(format!("{} = icmp eq i32 {}, -1", h, s)),
+                BinaryOp::Gt => self.emit(format!("{} = icmp eq i32 {}, 1", h, s)),
+                _ => {
+                    // `<=`: -1 atau 0; `>=`: 0 atau 1.
+                    let geser = self.fresh("bif.");
+                    let tambah = if matches!(op, BinaryOp::Le) { 1 } else { 0 };
+                    self.emit(format!("{} = add i32 {}, {}", geser, s, tambah));
+                    self.emit(format!("{} = icmp ult i32 {}, 2", h, geser));
+                }
+            }
+            return Ok(self.from_i1(&h));
+        }
+
         let (lv, rv) = self.naikkan_campuran(lv, rv);
         if *op == BinaryOp::Pow && lv.ty.is_int() && rv.ty.is_int() {
             if let Some(k) = rhs.and_then(eksponen_negatif_tertulis) { return Ok(self.pangkat_pecahan(&lv, k)); }
