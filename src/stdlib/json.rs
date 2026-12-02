@@ -34,6 +34,18 @@ fn terbuka(m: &crate::vm::value::Peta, k: &str) -> bool {
     }
 }
 
+/// Keputusan pemilik 2026-12-02: serialisasi menghormati visibilitas — field privat tidak bocor ke JSON dan tidak
+/// dibuang diam-diam, jadi struct yang memilikinya DITOLAK. Pustaka melihat dari luar tipe, seperti `json::get`.
+fn privat_tidak_bocor(m: &crate::vm::value::Peta) -> Result<(), String> {
+    let crate::vm::value::Label::Struct(t) = &m.label else { return Ok(()) };
+    let mut privat: Vec<String> = bagian_json(m).into_iter().map(|(k, _)| k).filter(|k| !terbuka(m, k)).collect();
+    privat.sort();
+    match privat.first() {
+        Some(k) => Err(crate::interpreter::galat_index::json_field_privat(&crate::ruang_tipe::bersih(t), k)),
+        None => Ok(()),
+    }
+}
+
 fn pasangan_terurut(
     g: &crate::vm::value::IsiPeta,
 ) -> Vec<(&String, &VmValue)> {
@@ -127,7 +139,7 @@ pub fn register(vm: &mut Vm) {
             .filter(|(k, _)| terbuka(m, k))
             .map(|(k, _)| Str(Arc::new(k.clone())))
             .collect();
-        Ok(Array(Arc::new(std::sync::Mutex::new(ks))))
+        Ok(Array(Arc::new(std::sync::Mutex::new(ks.into()))))
     });
 
     vm.def("json::values", |a| {
@@ -139,7 +151,7 @@ pub fn register(vm: &mut Vm) {
             .filter(|(k, _)| terbuka(m, k))
             .map(|(_, v)| v.clone())
             .collect();
-        Ok(Array(Arc::new(std::sync::Mutex::new(vs))))
+        Ok(Array(Arc::new(std::sync::Mutex::new(vs.into()))))
     });
 
     vm.def("json::merge", |a| {
@@ -261,6 +273,7 @@ fn tulis_json(v: &VmValue, out: &mut String) -> Result<(), String> {
         }
         VmValue::Map(m)       => {
             if let Some(e) = pegangan_pustaka(v) { return Err(e); }
+            privat_tidak_bocor(m)?;
             if let Some(j) = enum_ke_json_hasil(v)? { out.push_str(&j); return Ok(()); }
             out.push('{');
             for (i, (k, x)) in bagian_json(m).iter().enumerate() {
@@ -324,6 +337,7 @@ fn stringify_pretty(v: &VmValue, depth: usize, indent: usize) -> Result<String, 
         }
         VmValue::Map(m) => {
             if let Some(e) = pegangan_pustaka(v) { return Err(e); }
+            privat_tidak_bocor(m)?;
             // Enum ditulis dengan indentasi yang sama dengan objek lain; memakai
             // `enum_ke_json` di sini akan menaruh pembungkusnya di satu baris
             // sementara isinya multi-baris.

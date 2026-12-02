@@ -69,6 +69,10 @@ pub(super) fn dibaca(i: &Inst) -> Option<Vec<usize>> {
         Inst::IterAda { slot, .. } | Inst::Maju { slot, .. } => vec![*slot],
         Inst::Rantai { lokal, .. } | Inst::Rumus { lokal, .. } => vec![*lokal],
         Inst::Bangun { t, n, .. } => (t - n..*t).collect(),
+        // Operator dan fungsi bawaan cuma membaca operand/argumennya (tanpa closure di unit berbayangan).
+        Inst::BinerVm { t, .. } => (t.saturating_sub(2)..*t).collect(),
+        Inst::Bawaan { t, argc, sumber, .. } => (t.saturating_sub((*argc as usize & 0xffff) + 1)..*t)
+            .chain(sumber.iter().filter(|x| *x & 1 == 0).map(|x| (*x >> 1) as usize)).collect(),
         Inst::Pembantu { pb, args, .. } => super::posisi_pb(*pb).iter()
             .filter_map(|k| match args.get(*k) { Some(Arg::I64(p)) => Some(*p as usize), _ => None }).collect(),
         _ => return None,
