@@ -1023,6 +1023,11 @@ const BELUM_DIDUKUNG_LLVM: &[(&str, &str, &str)] = &[
 
 /// `(nama, program, kata-kunci-interpreter, kata-kunci-llvm)`
 const DITOLAK_INTERP_DAN_LLVM: &[(&str, &str, &str, &str)] = &[
+    // #1368: `task::cancel`/`task::id` ditolak semua mesin dengan satu kalimat — LLVM dulu "belum mengimplementasikannya".
+    ("task::cancel dengan kalimat bersama", "package main\npub fn main() {\n let t = Task::spawn(|| 1)\n task::cancel(t)\n}\n",
+     "tidak pernah benar-benar membatalkan", "tidak pernah benar-benar membatalkan"),
+    ("task::id dengan kalimat bersama", "package main\npub fn main() {\n let t = Task::spawn(|| 1)\n wok(task::id(t))\n}\n",
+     "tidak menyimpan nomor yang berarti", "tidak menyimpan nomor yang berarti"),
     // AGI-20261202-01: `spawn |x|` atas nama yang belum ada (interpreter dulu menjalankannya dengan `nil`).
     ("spawn menangkap nama yang belum ada", "package main\npub fn main() {\n    spawn |hantu| { wok(hantu) }\n}\n",
      "`hantu` belum ada di sini", "`hantu` belum ada di sini"),
