@@ -193,10 +193,15 @@ impl Codegen {
 
     /// Pintu parse bilangan bulat (`str::to_int`, `parse_int`, `.to_int()`).
     pub fn pintu_parse_bulat(&mut self, v: &Val, pintu: &str, span: Span) -> Result<Val, String> {
-        let repr = JrgType::I64;
+        self.pintu_parse_bulat_ke(v, pintu, span, None)
+    }
+
+    /// Sama; ke tempat `i128` (`let a: i128 = s.to_int()`) hasilnya 128 bit — jangkauan yang sama dengan acuan.
+    pub fn pintu_parse_bulat_ke(&mut self, v: &Val, pintu: &str, span: Span, ke: Option<&JrgType>) -> Result<Val, String> {
+        let repr = if ke == Some(&JrgType::I128) { JrgType::I128 } else { JrgType::int_bawaan() };
         if v.ty == JrgType::Never { return Ok(Val { text: "undef".into(), ty: repr }); }
         if v.ty == JrgType::Any {
-            return self.per_tag(v, &repr, span, |cg, isi| cg.pintu_parse_bulat(isi, pintu, span),
+            return self.per_tag(v, &repr, span, |cg, isi| cg.pintu_parse_bulat_ke(isi, pintu, span, ke),
                                 |tipe| k::pesan_parse_butuh_teks(pintu, tipe));
         }
         if v.ty == JrgType::Str {
@@ -446,7 +451,7 @@ impl Codegen {
         let gab = self.fresh_label("kvany.gab.");
         let golongan: [(i32, Option<JrgType>, &str); 9] = [
             (TAG_NIL, Some(JrgType::Nil), "nil"), (TAG_BOOL, Some(JrgType::Bool), "bool"),
-            (TAG_INT, Some(JrgType::I64), "int"), (TAG_FLOAT, Some(JrgType::F64), "float"),
+            (TAG_INT, Some(JrgType::int_bawaan()), "int"), (TAG_FLOAT, Some(JrgType::F64), "float"),
             (TAG_RUNE, Some(JrgType::Rune), "rune"), (TAG_STR, Some(JrgType::Str), "string"),
             (TAG_UNIT, None, "unit"), (TAG_SLICE, None, "array"), (TAG_DICT, None, "dict"),
         ];

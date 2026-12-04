@@ -45,7 +45,7 @@ impl Codegen {
                 self.ensure_extern("declare i64 @jrg_num_cpus()", "jrg_num_cpus");
                 let r = self.fresh("cpu.");
                 self.emit(format!("{} = call i64 @jrg_num_cpus()", r));
-                Ok(Val { text: r, ty: JrgType::I64 })
+                Ok(Val { text: r, ty: JrgType::lebar_mesin() })
             }
             "range" => self.builtin_range(args, span),
             // `range_inclusive(a, b)`: ujungnya ditambah satu di 128 bit, jadi `b = MAX` tetap sah (AGI-20261120-05).
@@ -71,7 +71,7 @@ impl Codegen {
                         let isi = self.lokal_sementara(slot, v.ty.clone(), span);
                         let elems = (0..n).map(|i| Expr::Index {
                             obj: Box::new(isi.clone()),
-                            idx: Box::new(Expr::Literal(crate::parser::LitKind::Int(i as u128), span)), span,
+                            idx: Box::new(Expr::Literal(crate::parser::LitKind::bulat(i as u128), span)), span,
                         }).collect();
                         self.codegen_expr(&Expr::Array { elems, span }, expected)
                     }
@@ -92,8 +92,8 @@ impl Codegen {
             "bool" => self.builtin_conv(args, JrgType::Bool, span),
             // `str::to_string(v)` memang mengubah nilai apa pun jadi teks — sama dengan `str(v)`.
             "str" | "str::to_string" => self.builtin_conv(args, JrgType::Str, span),
-            "parse_int" | "str::to_int" => self.builtin_parse(args, true, span),
-            "parse_float" | "str::to_float" => self.builtin_parse(args, false, span),
+            "parse_int" | "str::to_int" => self.builtin_parse(args, true, expected, span),
+            "parse_float" | "str::to_float" => self.builtin_parse(args, false, None, span),
             "abs" | "math::abs" => self.builtin_abs(args, span),
             "sqrt" | "math::sqrt" => self.builtin_libm1(args, "sqrt", span),
             "floor" | "math::floor" => self.builtin_libm1(args, "floor", span),
@@ -108,7 +108,7 @@ impl Codegen {
             "math::atan2" => self.builtin_libm2(args, "atan2", span),
             "math::hypot" => self.builtin_libm2(args, "hypot", span),
             "dict::is_dict" if args.len() == 1 => self.builtin_is_dict(&args[0]),
-            "Chan::new" | "chan::make" if args.len() <= 1 => self.chan_bertag(args),
+            "Chan::new" | "chan::make" if args.len() <= 1 => self.chan_bertag(args, expected),
             "Atomic::new" | "Mutex::new" | "atomic::get" | "atomic::set" | "atomic::add" | "atomic::sub" | "atomic::cas"
             | "mutex::lock" | "mutex::unlock" | "mutex::with_lock" => self.panggil_sinkron(name, args, span),
             "Future::new" => self.masa_baru(args, false, span),
@@ -132,7 +132,7 @@ impl Codegen {
                 self.ensure_extern("declare i64 @jrg_acak63()", "jrg_acak63");
                 let r = self.fresh("acak.");
                 self.emit(format!("{} = call i64 @jrg_acak63()", r));
-                Ok(Val { text: r, ty: JrgType::I64 })
+                Ok(Val { text: r, ty: JrgType::lebar_mesin() })
             }
             "math::copysign" => self.builtin_libm2(args, "copysign", span),
             "math::trunc" => self.builtin_libm1(args, "trunc", span),
@@ -173,7 +173,7 @@ impl Codegen {
             "str::is_upper" => self.builtin_str_adalah(args, 3, name, span),
             "str::is_numeric" => self.builtin_str_adalah(args, 4, name, span),
             "str::words" => self.builtin_str_pecah(args, "jrg_str_words", JrgType::Str, name, span),
-            "str::bytes" => self.builtin_str_pecah(args, "jrg_str_bytes", JrgType::I64, name, span),
+            "str::bytes" => self.builtin_str_pecah(args, "jrg_str_bytes", JrgType::int_bawaan(), name, span),
             "str::byte_len" => self.builtin_str_byte_len(args, span),
             "str::starts_with" => self.builtin_str_bool2(args, "jrg_str_starts_with", span),
             "str::ends_with" => self.builtin_str_bool2(args, "jrg_str_ends_with", span),
@@ -197,9 +197,16 @@ impl Codegen {
         let se = if to_stderr { 1 } else { 0 };
         match &v.ty {
             JrgType::I8 | JrgType::I16 | JrgType::I32 | JrgType::I64 => {
-                self.ensure_extern("declare void @jrg_print_i64(i64, i32)", "jrg_print_i64");
-                let v64 = self.coerce_longgar(v, &JrgType::I64);
-                self.emit(format!("call void @jrg_print_i64(i64 {}, i32 {})", v64.text, se));
+                // Digit ditulis di IR ke penyangga stack (`@jrg.tulis_bulat`), lalu dicetak sebagai teks: tanpa `fmt`.
+                self.pastikan_tulis_bulat();
+                self.ensure_extern("declare void @jrg_print_bita(ptr, i64, i32)", "jrg_print_bita");
+                let v64 = self.coerce_longgar(v, &JrgType::lebar_mesin());
+                let buf = self.alloca_raw("cbb.", "[20 x i8]", Some(1));
+                let (lebar, ujung) = (self.fresh("cbw."), self.fresh("cbu."));
+                self.emit(format!("{} = call i64 @jrg.lebar_bulat(i64 {})", lebar, v64.text));
+                self.emit(format!("{} = getelementptr i8, ptr {}, i64 {}", ujung, buf, lebar));
+                self.emit(format!("call void @jrg.tulis_bulat(i64 {}, ptr {})", v64.text, ujung));
+                self.emit(format!("call void @jrg_print_bita(ptr {}, i64 {}, i32 {})", buf, lebar, se));
             }
             JrgType::U8 | JrgType::U16 | JrgType::U32 | JrgType::U64 => {
                 self.ensure_extern("declare void @jrg_print_u64(i64, i32)", "jrg_print_u64");
@@ -279,7 +286,7 @@ impl Codegen {
                 self.ensure_extern("declare i64 @jrg_chan_info(ptr, i32)", "jrg_chan_info");
                 let kap = self.fresh("chk.");
                 self.emit(format!("{} = call i64 @jrg_chan_info(ptr {}, i32 1)", kap, v.text));
-                let angka = self.val_to_str(&Val { text: kap, ty: JrgType::I64 })?;
+                let angka = self.val_to_str(&Val { text: kap, ty: JrgType::lebar_mesin() })?;
                 let awal = self.intern_string("<chan cap=");
                 let s = self.str_concat(&awal, &angka)?;
                 let akhir = self.intern_string(">");
@@ -400,13 +407,13 @@ impl Codegen {
         self.terminate(format!("br label %{}", cond_lbl));
 
         self.start_block(cond_lbl.clone());
-        let iv = self.load_place(&idx_slot, &JrgType::I64);
+        let iv = self.load_place(&idx_slot, &JrgType::lebar_mesin());
         let cmp = self.fresh("dscmp.");
         self.emit(format!("{} = icmp slt i64 {}, {}", cmp, iv.text, lenv));
         self.terminate(format!("br i1 {}, label %{}, label %{}", cmp, body_lbl, end_lbl));
 
         self.start_block(body_lbl);
-        let iv2 = self.load_place(&idx_slot, &JrgType::I64);
+        let iv2 = self.load_place(&idx_slot, &JrgType::lebar_mesin());
         let ep = self.fresh("dse.");
         self.emit(format!("{} = getelementptr {}, ptr {}, i64 {}", ep, elem.llvm_ty(), dataptr, iv2.text));
         let ev = self.load_place(&ep, elem);
@@ -416,7 +423,7 @@ impl Codegen {
         let accsep = self.str_concat(&accv, &comma)?;
         let accfinal = self.str_concat(&accsep, &es)?;
         self.emit(format!("store %JrgStr {}, ptr {}", accfinal.text, acc_slot));
-        let iv3 = self.load_place(&idx_slot, &JrgType::I64);
+        let iv3 = self.load_place(&idx_slot, &JrgType::lebar_mesin());
         let nextv = self.fresh("dsn.");
         self.emit(format!("{} = add i64 {}, 1", nextv, iv3.text));
         self.emit(format!("store i64 {}, ptr {}", nextv, idx_slot));
@@ -657,23 +664,23 @@ impl Codegen {
             JrgType::Str => {
                 let (p, l) = self.split_str(v);
                 let r = self.jumlah_karakter(&p, &l);
-                Ok(Val { text: r, ty: JrgType::I64 })
+                Ok(Val { text: r, ty: JrgType::lebar_mesin() })
             }
-            JrgType::Array(_, n) => Ok(Val { text: n.to_string(), ty: JrgType::I64 }),
+            JrgType::Array(_, n) => Ok(Val { text: n.to_string(), ty: JrgType::lebar_mesin() }),
             JrgType::Slice(_) => {
                 let lp = self.spill_to_place(v);
                 let lf = self.fresh("sllen.");
                 self.emit(format!("{} = getelementptr %JrgSlice, ptr {}, i32 0, i32 1", lf, lp));
-                Ok(self.load_place(&lf, &JrgType::I64))
+                Ok(self.load_place(&lf, &JrgType::lebar_mesin()))
             }
-            JrgType::Tuple(ts) => Ok(Val { text: ts.len().to_string(), ty: JrgType::I64 }),
-            JrgType::Dict(_) | JrgType::DictCampur(_) => { let (_, n) = self.bagian_dict_mentah(v); Ok(Val { text: n, ty: JrgType::I64 }) }
+            JrgType::Tuple(ts) => Ok(Val { text: ts.len().to_string(), ty: JrgType::lebar_mesin() }),
+            JrgType::Dict(_) | JrgType::DictCampur(_) => { let (_, n) = self.bagian_dict_mentah(v); Ok(Val { text: n, ty: JrgType::lebar_mesin() }) }
             // Channel: isi yang menunggu diterima, sama dengan `chan::len`.
             JrgType::Chan(_) => {
                 self.ensure_extern("declare i64 @jrg_chan_info(ptr, i32)", "jrg_chan_info");
                 let r = self.fresh("chlen.");
                 self.emit(format!("{} = call i64 @jrg_chan_info(ptr {}, i32 0)", r, v.text));
-                Ok(Val { text: r, ty: JrgType::I64 })
+                Ok(Val { text: r, ty: JrgType::lebar_mesin() })
             }
             // Nilai bertag: panjangnya dibaca menurut tagnya; yang tak berpanjang gagal saat jalan.
             JrgType::Any => {
@@ -713,7 +720,7 @@ impl Codegen {
                 self.start_block(l_tolak);
                 self.panik_tipe_any(v, |t| crate::interpreter::pesan_len_tak_bisa(t));
                 self.start_block(l_gab);
-                Ok(self.load_place(&hasil, &JrgType::I64))
+                Ok(self.load_place(&hasil, &JrgType::lebar_mesin()))
             }
             other => Err(format!("[{}:{}] `len`: tipe `{}` tidak punya panjang", span.lo.0, span.hi.0, other.display_name())),
         }
@@ -730,8 +737,8 @@ impl Codegen {
                 "`range` butuh 1..3 argumen, diberi {}", args.len())));
         }
         let nilai = |cg: &mut Self, e: &Expr| -> Result<String, String> {
-            let v = cg.codegen_expr(e, Some(&JrgType::I64))?;
-            Ok(cg.coerce(&v, &JrgType::I64).text)
+            let v = cg.codegen_expr(e, Some(&JrgType::int_bawaan()))?;
+            Ok(cg.coerce(&v, &JrgType::int_bawaan()).text)
         };
         let (awal, akhir, langkah) = match args.len() {
             1 => ("0".to_string(), nilai(self, &args[0])?, "1".to_string()),
@@ -742,7 +749,7 @@ impl Codegen {
         // Langkah nol dan jumlah elemen: satu definisi dengan acuan (`range_hitung`,
         // `cek_batas_elemen`), dihitung di 128 bit supaya `akhir - awal` tidak meluap.
         let nol = self.fresh("rgz.");
-        self.emit(format!("{} = icmp eq i64 {}, 0", nol, langkah));
+        self.emit(format!("{} = icmp eq {} {}, 0", nol, JrgType::INT_LL, langkah));
         let mati = self.fresh_label("rg.mati.");
         let lanjut = self.fresh_label("rg.lanjut.");
         self.terminate(format!("br i1 {}, label %{}, label %{}", nol, mati, lanjut));
@@ -750,7 +757,7 @@ impl Codegen {
         let pesan_nol = crate::interpreter::range_hitung(nama, 0, 0, 0, false).unwrap_err();
         self.panik(&pesan_nol);
         self.start_block(lanjut);
-        let lebar = |cg: &mut Self, v: &str| { let r = cg.fresh("rgw."); cg.emit(format!("{} = sext i64 {} to i128", r, v)); r };
+        let lebar = |cg: &mut Self, v: &str| { let r = cg.fresh("rgw."); cg.emit(format!("{} = sext {} {} to i128", r, JrgType::INT_LL, v)); r };
         let (a, b, st) = (lebar(self, &awal), lebar(self, &akhir), lebar(self, &langkah));
         let b = if inklusif { let r = self.fresh("rgw."); self.emit(format!("{} = add i128 {}, 1", r, b)); r } else { b };
         let ins = |cg: &mut Self, f: String| { let r = cg.fresh("rg."); cg.emit(f.replace("{}", &r)); r };
@@ -777,7 +784,7 @@ impl Codegen {
         self.gagal_bila(&besar, |cg| cg.panik_sisip(&pesan, &cetak));
         let n = ins(self, format!("{{}} = trunc i128 {} to i64", n128));
 
-        let buf = self.buffer_baru(&n, &JrgType::I64);
+        let buf = self.buffer_baru(&n, &JrgType::int_bawaan());
         let i = self.alloca_raw("rgi.", "i64", Some(8));
         self.emit(format!("store i64 0, ptr {}", i));
         let (cek, badan, usai) = (self.fresh_label("rg.cek."), self.fresh_label("rg.badan."),
@@ -785,26 +792,26 @@ impl Codegen {
         self.terminate(format!("br label %{}", cek));
 
         self.start_block(cek.clone());
-        let iv = self.load_place(&i, &JrgType::I64);
+        let iv = self.load_place(&i, &JrgType::lebar_mesin());
         let c = self.fresh("rgc.");
         self.emit(format!("{} = icmp slt i64 {}, {}", c, iv.text, n));
         self.terminate(format!("br i1 {}, label %{}, label %{}", c, badan, usai));
 
         self.start_block(badan);
         let ofs = self.fresh("rgo.");
-        self.emit(format!("{} = mul i64 {}, {}", ofs, iv.text, langkah));
+        self.emit(format!("{} = mul {} {}, {}", ofs, JrgType::INT_LL, iv.text, langkah));
         let nilai_i = self.fresh("rgv.");
-        self.emit(format!("{} = add i64 {}, {}", nilai_i, awal, ofs));
+        self.emit(format!("{} = add {} {}, {}", nilai_i, JrgType::INT_LL, awal, ofs));
         let p = self.fresh("rgpp.");
-        self.emit(format!("{} = getelementptr i64, ptr {}, i64 {}", p, buf, iv.text));
-        self.emit(format!("store i64 {}, ptr {}", nilai_i, p));
+        self.emit(format!("{} = getelementptr {}, ptr {}, i64 {}", p, JrgType::INT_LL, buf, iv.text));
+        self.emit(format!("store {} {}, ptr {}", JrgType::INT_LL, nilai_i, p));
         let inc = self.fresh("rginc.");
         self.emit(format!("{} = add i64 {}, 1", inc, iv.text));
         self.emit(format!("store i64 {}, ptr {}", inc, i));
         if !self.is_terminated() { self.terminate(format!("br label %{}", cek)); }
 
         self.start_block(usai);
-        Ok(self.rakit_slice(&buf, &n, &JrgType::I64))
+        Ok(self.rakit_slice(&buf, &n, &JrgType::int_bawaan()))
     }
 
     fn builtin_typeof(&mut self, args: &[Expr]) -> Result<Val, String> {
@@ -856,7 +863,7 @@ impl Codegen {
             let tambah = |a: Expr, b: Expr| Expr::Binary { op: BinaryOp::Add, lhs: Box::new(a), rhs: Box::new(b), span };
             let catatan = [teks(CATATAN_AWAL), f("berkas"), teks(":"), s(f("baris")), teks(":"), s(f("kolom")), teks(CATATAN_AKHIR)]
                 .into_iter().fold(f("pesan"), tambah);
-            let ada = Expr::Binary { op: BinaryOp::Gt, lhs: Box::new(f("baris")), rhs: Box::new(Expr::Literal(LitKind::Int(0), span)), span };
+            let ada = Expr::Binary { op: BinaryOp::Gt, lhs: Box::new(f("baris")), rhs: Box::new(Expr::Literal(LitKind::bulat(0), span)), span };
             let pesan = Expr::Ternary { cond: Box::new(ada), then: Box::new(catatan), else_: Box::new(f("pesan")), span };
             return self.builtin_panik(&[pesan], span);
         }
@@ -993,13 +1000,13 @@ impl Codegen {
 
     /// `str::to_int`/`str::to_float` dan aliasnya — kalimatnya menyebut nama
     /// kanoniknya, sama dengan acuan.
-    fn builtin_parse(&mut self, args: &[Expr], bulat: bool, span: Span) -> Result<Val, String> {
+    fn builtin_parse(&mut self, args: &[Expr], bulat: bool, ke: Option<&JrgType>, span: Span) -> Result<Val, String> {
         let pintu = if bulat { "str::to_int" } else { "str::to_float" };
         if args.len() != 1 {
             return Err(format!("[{}:{}] `{}` butuh 1 argumen", span.lo.0, span.hi.0, pintu));
         }
         let v = self.codegen_expr(&args[0], None)?;
-        if bulat { self.pintu_parse_bulat(&v, pintu, span) }
+        if bulat { self.pintu_parse_bulat_ke(&v, pintu, span, ke) }
         else { self.pintu_parse_pecahan(&v, pintu, span) }
     }
 
@@ -1060,13 +1067,12 @@ impl Codegen {
         } else if v.ty.is_signed_int() {
             // `0 - x` diperiksa: `math::abs` atas nilai paling negatif dulu menjawab dirinya sendiri.
             // Cabangnya cuma dijalani kalau `x` negatif, jadi nilai positif tidak ikut diperiksa.
-            let nol = Val { text: "0".into(), ty: v.ty.clone() };
             let cmp0 = self.fresh("absc0.");
             self.emit(format!("{} = icmp eq {} {}, {}", cmp0, v.ty.llvm_ty(), v.text,
                 super::codegen_konversi::jangkauan(&v.ty).0));
             let aman = self.fresh("absx.");
             self.emit(format!("{} = select i1 {}, {} {}, {} 0", aman, cmp0, v.ty.llvm_ty(), v.text, v.ty.llvm_ty()));
-            let _ = self.hitung_terperiksa(&BinaryOp::Sub, &nol, &Val { text: aman, ty: v.ty.clone() });
+            let _ = self.negasi_terperiksa(&Val { text: aman, ty: v.ty.clone() }, 5);
             let neg = self.fresh("absneg.");
             self.emit(format!("{} = sub {} 0, {}", neg, v.ty.llvm_ty(), v.text));
             let cmp = self.fresh("absc.");
@@ -1189,6 +1195,9 @@ impl Codegen {
             self.emit(format!("{} = select i1 {}, %JrgAny {}, %JrgAny {}", r, cmp, ka.text, kb.text));
             return Ok(Val { text: r, ty: JrgType::Any });
         }
+        // Dua bulat berbeda tipe (`uint` lawan `int`): dibanding di tipe yang memuat keduanya, seperti operator biner;
+        // dulu `b` dipaksa ke tipe `a`, jadi `math::min(u64::MAX, -1)` membaca `-1` sebagai `u64`.
+        let a = match Self::int_bersama(&a.ty, &b.ty) { Some(t) => self.coerce(&a, &t), None => a };
         let b = self.coerce(&b, &a.ty);
         if a.ty.is_float() {
             let pred = if want_min { "olt" } else { "ogt" };
@@ -1328,34 +1337,34 @@ impl Codegen {
             self.emit(format!("{} = sub {} {}, {}", r, t, p, n));
             Ok(Val { text: r, ty: v.ty.clone() })
         } else {
-            let v64 = self.coerce_longgar(&v, &JrgType::I64);
+            let v64 = self.coerce_longgar(&v, &JrgType::lebar_mesin());
             self.ensure_extern("declare i64 @jrg_sign_i64(i64)", "jrg_sign_i64");
             let r = self.fresh("signi.");
             self.emit(format!("{} = call i64 @jrg_sign_i64(i64 {})", r, v64.text));
-            Ok(self.coerce(&Val { text: r, ty: JrgType::I64 }, &v.ty))
+            Ok(self.coerce(&Val { text: r, ty: JrgType::lebar_mesin() }, &v.ty))
         }
     }
 
     fn builtin_runtime_i64_1(&mut self, args: &[Expr], fname: &str, span: Span) -> Result<Val, String> {
         if args.len() != 1 { return Err(format!("[{}:{}] `{}` butuh 1 argumen", span.lo.0, span.hi.0, fname)); }
-        let v0 = self.codegen_expr(&args[0], Some(&JrgType::I64))?;
+        let v0 = self.codegen_expr(&args[0], Some(&JrgType::int_bawaan()))?;
         let v = self.bulat_arg(&v0, "", span)?;
         self.ensure_extern(&format!("declare i64 @{}(i64)", fname), fname);
         let r = self.fresh("rti1.");
         self.emit(format!("{} = call i64 @{}(i64 {})", r, fname, v.text));
-        Ok(Val { text: r, ty: JrgType::I64 })
+        Ok(Val { text: r, ty: JrgType::lebar_mesin() })
     }
 
     fn builtin_runtime_i64_2(&mut self, args: &[Expr], fname: &str, span: Span) -> Result<Val, String> {
         if args.len() != 2 { return Err(format!("[{}:{}] `{}` butuh 2 argumen", span.lo.0, span.hi.0, fname)); }
-        let a0 = self.codegen_expr(&args[0], Some(&JrgType::I64))?;
+        let a0 = self.codegen_expr(&args[0], Some(&JrgType::int_bawaan()))?;
         let a = self.bulat_arg(&a0, "", span)?;
-        let b0 = self.codegen_expr(&args[1], Some(&JrgType::I64))?;
+        let b0 = self.codegen_expr(&args[1], Some(&JrgType::int_bawaan()))?;
         let b = self.bulat_arg(&b0, "", span)?;
         self.ensure_extern(&format!("declare i64 @{}(i64, i64)", fname), fname);
         let r = self.fresh("rti2.");
         self.emit(format!("{} = call i64 @{}(i64 {}, i64 {})", r, fname, a.text, b.text));
-        Ok(Val { text: r, ty: JrgType::I64 })
+        Ok(Val { text: r, ty: JrgType::lebar_mesin() })
     }
 
     /// `math::wrap_*`: satu instruksi tanpa pemeriksaan, hasilnya `u64`. Operand bertipe
@@ -1427,11 +1436,11 @@ impl Codegen {
 
     /// `lapis::os(op, a, b, i) -> (int, string)`: hasil (negatif = -errno) dan teksnya.
     fn builtin_lapis_os(&mut self, args: &[Expr]) -> Result<Val, String> {
-        let op = self.codegen_expr(&args[0], Some(&JrgType::I64))?;
+        let op = self.codegen_expr(&args[0], Some(&JrgType::int_bawaan()))?;
         let a = self.codegen_expr(&args[1], Some(&JrgType::Str))?;
         let b = self.codegen_expr(&args[2], Some(&JrgType::Str))?;
-        let i = self.codegen_expr(&args[3], Some(&JrgType::I64))?;
-        if op.ty != JrgType::I64 || a.ty != JrgType::Str || b.ty != JrgType::Str || i.ty != JrgType::I64 {
+        let i = self.codegen_expr(&args[3], Some(&JrgType::int_bawaan()))?;
+        if op.ty != JrgType::int_bawaan() || a.ty != JrgType::Str || b.ty != JrgType::Str || i.ty != JrgType::int_bawaan() {
             return Err("`lapis::os` butuh (int, string, string, int)".to_string());
         }
         self.ensure_extern("declare i64 @jrg_os(i32, ptr, i64, ptr, i64, i64, ptr)", "jrg_os");
@@ -1439,12 +1448,12 @@ impl Codegen {
         let (bp, bl) = self.split_str(&b);
         let keluar = self.alloca_typed("osk.", &JrgType::Str);
         let op32 = self.fresh("osop.");
-        self.emit(format!("{} = trunc i64 {} to i32", op32, op.text));
+        self.emit(format!("{} = trunc {} {} to i32", op32, JrgType::INT_LL, op.text));
         let r = self.fresh("osr.");
         self.emit(format!("{} = call i64 @jrg_os(i32 {}, ptr {}, i64 {}, ptr {}, i64 {}, i64 {}, ptr {})",
             r, op32, ap, al, bp, bl, i.text, keluar));
         let teks = self.load_place(&keluar, &JrgType::Str);
-        let ty = JrgType::Tuple(vec![JrgType::I64, JrgType::Str]);
+        let ty = JrgType::Tuple(vec![JrgType::lebar_mesin(), JrgType::Str]);
         let t0 = self.fresh("ost.");
         self.emit(format!("{} = insertvalue {} undef, i64 {}, 0", t0, ty.llvm_ty(), r));
         let t1 = self.fresh("ost.");
@@ -1464,8 +1473,22 @@ impl Codegen {
 
     /// `json::stringify(v)` (`indent` `None`) dan `json::pretty(v, lebar?)`.
     fn builtin_json_tulis(&mut self, e: &Expr, indent: Option<Option<&Expr>>, span: Span) -> Result<Val, String> {
+        if let Some(r) = self.json_tulis_lebar(e, indent, span) { return r; }
         let v = self.codegen_expr(e, None)?;
         let v = super::codegen_any::samakan_dict(&v);
+        // Bulat selain `i64` (`[]i32`, `[]uint`, `u8`) dilebarkan dulu: kotak bertag cuma memuat `i64` — dulu `[]i32`
+        // dijawab "array tidak punya padanan JSON". `u64` di atas 2^63 gagal keras di pelebaran itu.
+        let bulat_lain = |t: &JrgType| t.is_int() && *t != JrgType::int_bawaan();
+        // Bulat tunggal di JSON cuma angka desimalnya: lewat `str`, jadi `u64`/`i128` berapa pun tertulis utuh.
+        if bulat_lain(&v.ty) { return self.val_to_str(&v); }
+        let v = match v.ty.clone() {
+            JrgType::Dict(nil) if bulat_lain(&nil) => self.ubah_tiap_nilai(&v, &nil, &JrgType::int_bawaan()).unwrap_or(v),
+            JrgType::Array(el, _) | JrgType::Slice(el) if bulat_lain(&el) => {
+                let s = self.coerce_longgar(&v, &JrgType::Slice(el.clone()));
+                self.ubah_tiap_elemen(&s, &el, &JrgType::int_bawaan()).unwrap_or(v)
+            }
+            _ => v,
+        };
         // Struct/enum/tuple milik program (juga di dalam wadah): penyandi `jrgc` lewat jembatan, yang
         // sama dengan acuan — dulu ditolak saat kompilasi.
         let cadangan = !matches!(v.ty, JrgType::Struct(_) | JrgType::Enum(_) | JrgType::Tuple(_))
@@ -1497,14 +1520,39 @@ impl Codegen {
         self.json_tulis_kotak(&kotak, indent, span)
     }
 
+    /// Larik/dict datar berisi `i128`/`u64`/`u128` lewat lapis `json_tulis__*` (angka utuh lewat `str`); lebar
+    /// indentasi cuma literal, selain itu jalur biasa.
+    fn json_tulis_lebar(&mut self, e: &Expr, indent: Option<Option<&Expr>>, span: Span) -> Option<Result<Val, String>> {
+        let lebar_int = |t: &JrgType| matches!(t, JrgType::I128 | JrgType::U128 | JrgType::U64);
+        let tipe = self.peek_expr_type(e).or_else(|| match e {
+            Expr::Array { elems, .. } => elems.first().and_then(|x| self.peek_expr_type(x))
+                .map(|t| JrgType::Slice(Box::new(t))),
+            _ => None,
+        })?;
+        let varian = match tipe {
+            JrgType::Array(el, _) | JrgType::Slice(el) if lebar_int(&el) => "json_tulis__larik",
+            JrgType::Dict(el) if lebar_int(&el) => "json_tulis__dict",
+            _ => return None,
+        };
+        let lebar = match indent {
+            None | Some(None) => 2,
+            Some(Some(Expr::Literal(LitKind::Int(n, _), _))) if *n <= 1024 => *n,
+            _ => return None,
+        };
+        let kunci = super::modul::kunci(self.unit_lapis?, varian);
+        if !self.tables.functions.contains_key(&kunci) { return None; }
+        let args = [e.clone(), Expr::Literal(LitKind::Bool(indent.is_some()), span), Expr::Literal(LitKind::bulat(lebar), span)];
+        Some(self.call_named_function(&kunci, &args, None, span))
+    }
+
     /// Penyandi JSON native (`jrg_json_tulis`) atas kotak bertag.
     fn json_tulis_kotak(&mut self, kotak: &Val, indent: Option<Option<&Expr>>, span: Span) -> Result<Val, String> {
         let rapi = if indent.is_some() { 1 } else { 0 };
         let lebar = match indent {
             None | Some(None) => "2".to_string(),
             Some(Some(x)) => {
-                let n = self.codegen_expr(x, Some(&JrgType::I64))?;
-                if n.ty != JrgType::I64 {
+                let n = self.codegen_expr(x, Some(&JrgType::int_bawaan()))?;
+                if n.ty != JrgType::int_bawaan() {
                     return Err(super::galat::tandai(span, format!(
                         "json::pretty: argumen ke-2 (lebar indentasi) harus bilangan bulat, dapat `{}`", n.ty.nama_typeof())));
                 }
@@ -1620,7 +1668,7 @@ impl Codegen {
     fn builtin_str_byte_len(&mut self, args: &[Expr], span: Span) -> Result<Val, String> {
         let v = self.arg_teks(args, "str::byte_len", span)?;
         let (_, l) = self.split_str(&v);
-        Ok(Val { text: l, ty: JrgType::I64 })
+        Ok(Val { text: l, ty: JrgType::lebar_mesin() })
     }
 
     fn builtin_str1(&mut self, args: &[Expr], fname: &str, span: Span) -> Result<Val, String> {
@@ -1659,7 +1707,7 @@ impl Codegen {
         if args.len() != 2 { return Err(format!("[{}:{}] `str::repeat` butuh 2 argumen (string, n)", span.lo.0, span.hi.0)); }
         let s0 = self.codegen_expr(&args[0], Some(&JrgType::Str))?;
         let s = self.teks_atau_rune(&s0);
-        let n0 = self.codegen_expr(&args[1], Some(&JrgType::I64))?;
+        let n0 = self.codegen_expr(&args[1], Some(&JrgType::int_bawaan()))?;
         let n = self.bulat_arg(&n0, "str::repeat", span)?;
         self.ensure_extern("declare void @jrg_str_repeat(ptr, i64, i64, ptr, ptr)", "jrg_str_repeat");
         let (p, l) = self.split_str(&s);
@@ -1676,6 +1724,18 @@ impl Codegen {
         Expr::Call { func: Box::new(jalur), args: vec![e.clone()], span }
     }
 
+    /// `@jrg_ganti_teks`: `str::replace` di IR (hitung, satu `jrg_alloc` pas, salin); pola kosong dan hasil kegedean ke
+    /// `jrg_str_replace`. Nama `jrg_` = `emit` memasang situs. `noinline`: disisipkan, `string_ops` +5% jam (salah
+    /// tebak cabang di loop pemanggil).
+    pub(crate) fn pastikan_ganti_teks(&mut self) {
+        if !self.declared_externs.insert("jrg_ganti_teks".to_string()) { return; }
+        self.ensure_extern("declare void @jrg_str_replace(ptr, i64, ptr, i64, ptr, i64, ptr, ptr)", "jrg_str_replace");
+        self.ensure_extern("declare ptr @jrg_alloc(i64, i64)", "jrg_alloc");
+        self.ensure_extern("declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)", "llvm.memcpy.p0.p0.i64");
+        self.ensure_extern("declare {i64, i1} @llvm.umul.with.overflow.i64(i64, i64)", "llvm.umul.with.overflow.i64");
+        self.tambah_definisi(GANTI_TEKS_IR.to_string());
+    }
+
     fn builtin_str_replace(&mut self, args: &[Expr], span: Span) -> Result<Val, String> {
         if args.len() != 3 { return Err(format!("[{}:{}] `str::replace` butuh 3 argumen (string, dari, ke)", span.lo.0, span.hi.0)); }
         let s0 = self.codegen_expr(&args[0], Some(&JrgType::Str))?;
@@ -1685,13 +1745,13 @@ impl Codegen {
         let ke = self.teks_tampilan(&args[2], span);
         let t0 = self.codegen_expr(&ke, Some(&JrgType::Str))?;
         let t = self.teks_atau_rune(&t0);
-        self.ensure_extern("declare void @jrg_str_replace(ptr, i64, ptr, i64, ptr, i64, ptr, ptr)", "jrg_str_replace");
+        self.pastikan_ganti_teks();
         let (sp, sl) = self.split_str(&s);
         let (fp, fl) = self.split_str(&f);
         let (tp, tl) = self.split_str(&t);
         let outp = self.alloca_raw("srep.", "ptr", None);
         let outl = self.alloca_raw("srel.", "i64", None);
-        self.emit(format!("call void @jrg_str_replace(ptr {}, i64 {}, ptr {}, i64 {}, ptr {}, i64 {}, ptr {}, ptr {})",
+        self.emit(format!("call void @jrg_ganti_teks(ptr {}, i64 {}, ptr {}, i64 {}, ptr {}, i64 {}, ptr {}, ptr {})",
             sp, sl, fp, fl, tp, tl, outp, outl));
         self.join_str(&outp, &outl)
     }
@@ -1841,3 +1901,114 @@ impl Codegen {
         None
     }
 }
+
+const GANTI_TEKS_IR: &str = "define internal void @jrg_ganti_teks(ptr %s, i64 %sl, ptr %f, i64 %fl, ptr %t, i64 %tl, ptr %op, ptr %ol) nounwind noinline {
+entry:
+  %kosong = icmp eq i64 %fl, 0
+  br i1 %kosong, label %runtime, label %mulai
+mulai:
+  %f0 = load i8, ptr %f
+  %akhir = sub i64 %sl, %fl
+  br label %h
+h:
+  %hi = phi i64 [0, %mulai], [%hi1, %h_tidak], [%hi2, %h_ya]
+  %hn = phi i64 [0, %mulai], [%hn, %h_tidak], [%hn1, %h_ya]
+  %hlewat = icmp sgt i64 %hi, %akhir
+  br i1 %hlewat, label %ukur, label %h_cek
+h_cek:
+  %hp = getelementptr i8, ptr %s, i64 %hi
+  %hb = load i8, ptr %hp
+  %hsama = icmp eq i8 %hb, %f0
+  br i1 %hsama, label %hb_k, label %h_tidak
+hb_k:
+  %hj = phi i64 [1, %h_cek], [%hj1, %hb_isi]
+  %hjhabis = icmp eq i64 %hj, %fl
+  br i1 %hjhabis, label %h_ya, label %hb_isi
+hb_isi:
+  %hx = add i64 %hi, %hj
+  %hxp = getelementptr i8, ptr %s, i64 %hx
+  %hxb = load i8, ptr %hxp
+  %hfp = getelementptr i8, ptr %f, i64 %hj
+  %hfb = load i8, ptr %hfp
+  %hjs = icmp eq i8 %hxb, %hfb
+  %hj1 = add i64 %hj, 1
+  br i1 %hjs, label %hb_k, label %h_tidak
+h_tidak:
+  %hi1 = add i64 %hi, 1
+  br label %h
+h_ya:
+  %hn1 = add i64 %hn, 1
+  %hi2 = add i64 %hi, %fl
+  br label %h
+ukur:
+  %lebih = icmp sgt i64 %tl, %fl
+  br i1 %lebih, label %ukur_besar, label %ukur_kecil
+ukur_besar:
+  %delta = sub i64 %tl, %fl
+  %um = call {i64, i1} @llvm.umul.with.overflow.i64(i64 %hn, i64 %delta)
+  %umv = extractvalue {i64, i1} %um, 0
+  %umo = extractvalue {i64, i1} %um, 1
+  %tot = add i64 %sl, %umv
+  %kegedean = icmp ugt i64 %tot, 268435456
+  %salah = or i1 %umo, %kegedean
+  br i1 %salah, label %runtime, label %alok
+ukur_kecil:
+  %susut = sub i64 %fl, %tl
+  %tk = mul i64 %hn, %susut
+  %totk = sub i64 %sl, %tk
+  br label %alok
+alok:
+  %total = phi i64 [%tot, %ukur_besar], [%totk, %ukur_kecil]
+  %o = call ptr @jrg_alloc(i64 %total, i64 1)
+  br label %c
+c:
+  %ci = phi i64 [0, %alok], [%ci1, %c_tidak], [%ci2, %c_ya]
+  %cl = phi i64 [0, %alok], [%cl, %c_tidak], [%ci2, %c_ya]
+  %co = phi i64 [0, %alok], [%co, %c_tidak], [%co2, %c_ya]
+  %clewat = icmp sgt i64 %ci, %akhir
+  br i1 %clewat, label %ekor, label %c_cek
+c_cek:
+  %cp = getelementptr i8, ptr %s, i64 %ci
+  %cb = load i8, ptr %cp
+  %csama = icmp eq i8 %cb, %f0
+  br i1 %csama, label %cb_k, label %c_tidak
+cb_k:
+  %cj = phi i64 [1, %c_cek], [%cj1, %cb_isi]
+  %cjhabis = icmp eq i64 %cj, %fl
+  br i1 %cjhabis, label %c_ya, label %cb_isi
+cb_isi:
+  %cx = add i64 %ci, %cj
+  %cxp = getelementptr i8, ptr %s, i64 %cx
+  %cxb = load i8, ptr %cxp
+  %cfp = getelementptr i8, ptr %f, i64 %cj
+  %cfb = load i8, ptr %cfp
+  %cjs = icmp eq i8 %cxb, %cfb
+  %cj1 = add i64 %cj, 1
+  br i1 %cjs, label %cb_k, label %c_tidak
+c_tidak:
+  %ci1 = add i64 %ci, 1
+  br label %c
+c_ya:
+  %seg = sub i64 %ci, %cl
+  %dst = getelementptr i8, ptr %o, i64 %co
+  %src = getelementptr i8, ptr %s, i64 %cl
+  call void @llvm.memcpy.p0.p0.i64(ptr %dst, ptr %src, i64 %seg, i1 false)
+  %co1 = add i64 %co, %seg
+  %dst2 = getelementptr i8, ptr %o, i64 %co1
+  call void @llvm.memcpy.p0.p0.i64(ptr %dst2, ptr %t, i64 %tl, i1 false)
+  %co2 = add i64 %co1, %tl
+  %ci2 = add i64 %ci, %fl
+  br label %c
+ekor:
+  %seg3 = sub i64 %sl, %cl
+  %dst3 = getelementptr i8, ptr %o, i64 %co
+  %src3 = getelementptr i8, ptr %s, i64 %cl
+  call void @llvm.memcpy.p0.p0.i64(ptr %dst3, ptr %src3, i64 %seg3, i1 false)
+  store ptr %o, ptr %op
+  store i64 %total, ptr %ol
+  ret void
+runtime:
+  call void @jrg_str_replace(ptr %s, i64 %sl, ptr %f, i64 %fl, ptr %t, i64 %tl, ptr %op, ptr %ol)
+  ret void
+}
+";

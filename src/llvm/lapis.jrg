@@ -355,7 +355,8 @@ pub fn arr_sort_by_key<T, K>(a: []T, f: fn(T) -> K) -> []T {
     return keluar
 }
 
-pub fn arr_sort_by<T>(a: []T, f: fn(T, T) -> int) -> []T {
+// Pembanding boleh menjawab bulat apa pun (`i128` dari `b - a` atas `[]i128`), seperti acuan.
+pub fn arr_sort_by<T, R>(a: []T, f: fn(T, T) -> R) -> []T {
     var keluar: []T = []
     for _, x in a {
         var lo = 0
@@ -659,6 +660,8 @@ pub fn time_now_ms() -> int { return lapis::os(14, "", "", 0).0 / 1000 }
 pub fn time_now() -> float { return (time_now_ms() as float) / 1000.0 }
 
 pub fn time_sleep_ms<T>(ms: T) {
+    let t = typeof(ms)
+    if t != "int" && t != "float" { panik("time::sleep_ms: butuh angka (milidetik), dapat `" + t + "`") }
     let d = ms as float
     if d != d { panik("time::sleep_ms: butuh angka (milidetik), dapat `float`") }
     if d > 315360000000.0 { panik("time::sleep_ms: durasi `" + _durasi(d) + "` milidetik tidak masuk akal — pakai angka yang wajar (0 untuk tanpa delay)") }
@@ -666,6 +669,9 @@ pub fn time_sleep_ms<T>(ms: T) {
 }
 
 pub fn time_sleep<T>(detik: T) {
+    // `x as float` menerima teks dan `bool`; acuannya tidak (dulu `time::sleep("0")` diam-diam jalan).
+    let t = typeof(detik)
+    if t != "int" && t != "float" { panik("butuh angka, dapat `" + t + "`") }
     let d = detik as float
     if d != d || d - d != 0.0 || d > 315360000.0 { panik("time::sleep: durasi `" + _durasi(d) + "` detik tidak masuk akal — pakai angka detik yang wajar (0 untuk tanpa delay)") }
     if d > 0.0 { lapis::os(15, "", "", (d * 1000000.0) as int) }
@@ -1442,4 +1448,34 @@ pub fn crypto_random_int<A, B>(lo: A, hi: B) -> int {
         return int(_kripto(str(a), str(b), "", 15).1)
     }
     panik("argumen tidak cocok untuk `crypto::random_int` — dapat (" + typeof(lo) + ", " + typeof(hi) + "), bentuk yang diterima: crypto::random_int(min, max)")
+}
+
+// `json::stringify`/`pretty` atas larik/dict berisi bulat di luar 64 bit bertanda (`i128`, `u64`, `u128`): kotak bertag
+// cuma memuat `i64`, jadi angkanya ditulis lewat `str` — format sama dengan penyandi acuan.
+fn json_tulis__larik<T>(a: []T, rapi: bool, lebar: int) -> string {
+    if len(a) == 0 { return "[]" }
+    let pad = str::repeat(" ", lebar)
+    var s = "["
+    for i, x in a {
+        if i > 0 { s += "," }
+        if rapi { s += "\n" + pad }
+        s += str(x)
+    }
+    if rapi { s += "\n" }
+    return s + "]"
+}
+
+fn json_tulis__dict<T>(d: map[string]T, rapi: bool, lebar: int) -> string {
+    if len(d) == 0 { return "{}" }
+    let pad = str::repeat(" ", lebar)
+    var s = "{"
+    var i = 0
+    for k, v in d {
+        if i > 0 { s += "," }
+        if rapi { s += "\n" + pad + json::stringify(k) + ": " } else { s += json::stringify(k) + ":" }
+        s += str(v)
+        i += 1
+    }
+    if rapi { s += "\n" }
+    return s + "}"
 }

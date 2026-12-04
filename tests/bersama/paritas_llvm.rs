@@ -1,6 +1,9 @@
 // Tabel bersama `tests/llvm_parity.rs` dan `tests/jit_parity.rs`; disisipkan lewat `include!`.
 
 const PARITAS_LLVM: &[(&str, &str)] = &[
+    // #1364: nama kedua bawaan (`cetak`, `cetak_`, `cetak_galat`, `teks`, `sleep`) lewat tabel alias VM — dulu LLVM
+    // menolak "fungsi tidak ditemukan"; fungsi milik program bernama sama tetap menang.
+    ("alias bawaan telanjang", "package main\nfn baca(x) { return \"milikku \" + x }\npub fn main() {\n cetak(\"a\", 1, [2])\n cetak_(\"tanpa baris \")\n cetak(\"lanjut\")\n cetak_galat(\"ke stderr\")\n let t = teks(5, \"x\", 2.5)\n cetak(t, len(t), typeof(teks(1)))\n sleep(0)\n sleep(0.001)\n cetak(baca(\"q\"))\n}"),
     // #1199: bawaan beraritas bebas (`wok`, `eprint`) sebagai nilai mengambil aritas tempat tujuannya, atau satu;
     // `typeof` nilai fungsi di dalam kotak bertag bertanya ke `@jrg_jenis_fn` (dulu selalu `function`).
     ("wok sebagai nilai dan typeof fungsi di dalam kotak", "package main\nstruct P { pub n: int }\nimpl P { fn to_string(self) -> string { return \"P#\" + fmt::sprint(self.n) } }\nenum E { A(int) }\nfn g(a) { return a }\npub fn main() {\n arr::each([1, 2], wok)\n let f = wok\n f(P { n: 1 })\n let e: native_fn = wok\n let n = len(env::args())\n let k = 3\n let xs = [n > 99 $ 0 : |a| a + k, n > 99 $ 0 : g, n > 99 $ 0 : E::A, n > 99 $ 0 : wok, e]\n for _, x in xs { wok(typeof(x)) }\n}\n"),
@@ -5361,6 +5364,145 @@ pub fn main() {
     coba(|| (if true { Some(5) } else { None }).is_some(1))
 }
 "#),
+    ("i128: rentang, pangkat, literal lebar (fase 7)", r#"
+package main
+fn f(x: i128) -> i128 { x * x }
+pub fn main() {
+    let a: i128 = 18446744073709551616
+    for i, v in a..(a + 3) { wok(i, v) }
+    let b: i128 = 3
+    let m: i128 = -2
+    wok(b ** 70, b ** 0, m ** 127, (m + 1) ** 7)
+    let g: i128 = (9223372036854775807 as i128) * 16
+    wok(g ** (1 as i128))
+    let c: i128 = 18446744073709551616 * 3 - 1
+    let d: uint = 18446744073709551615 - 5
+    let e: i32 = 2147483647 + 1 - 5
+    wok(f(18446744073709551616 / 2), c, d, e)
+}
+"#),
+    ("i128/i32: sort, ??, to_int, json, literal campur (fase 7c)", r#"
+package main
+fn f<T>(d: map[string]T) -> string {
+    var s = ""
+    for k, v in d { s += k + "=" + str(v) + " " }
+    return s
+}
+pub fn main() {
+    let xs: []i128 = [18446744073709551616, -3, 7, -170141183460469231731687303715884105728]
+    let ys: []i32 = [3, -1, 2]
+    let zs: []u8 = [200, 1, 9]
+    wok(arr::sort(xs), arr::sort(ys), arr::sort(zs), arr::sort_desc(xs), xs.sort(), arr::max(ys))
+    let o: Option<i128> = Some(18446744073709551616)
+    let u: Option<uint> = Some(18446744073709551615)
+    let p: Option<i32> = None
+    wok(o ?? 0, u ?? 0, p ?? -5, o.unwrap() + 1)
+    let s = "18446744073709551616"
+    let a: i128 = s.to_int()
+    let b: i128 = str::to_int("-170141183460469231731687303715884105728")
+    wok(a, b)
+    let w: uint = 18446744073709551615
+    var d: map[string]i128 = dict::new()
+    d["a"] = 18446744073709551616
+    wok(json::stringify(xs), json::stringify([w]), json::stringify([w, 3]), json::stringify(d))
+    wok(json::pretty(xs))
+    wok(json::pretty(d, 3))
+    wok(f(d), [w, 3], [b, 1, -2])
+}
+"#),
+    ("i128: geser, sort_by, reduce (fase 7c)", r#"
+package main
+pub fn main() {
+    let a: i128 = 1
+    wok(a << 100, (a << 127) >> 120, -a >> 1, (a + 2) << 127)
+    let b: i128 = -18446744073709551616
+    let n = 3
+    let k: u8 = 2
+    let c: i32 = -8
+    let u: uint = 18446744073709551615
+    wok(b >> n, b << k, c >> a, c << n, n << a, u >> n, n << k)
+    let xs: []i128 = [18446744073709551616, -1, 5]
+    wok(arr::sort_by(xs, |p, q| q - p), xs.sort_by(|p, q| p - q), xs.map(|x| x / 2), xs.filter(|x| x > 0))
+    wok(arr::reduce(xs, |p, q| p + q, 0), xs.fold(0, |p, q| p + q))
+    let ys: []uint = [18446744073709551615, 1]
+    wok(arr::reduce(ys, |p, q| p + q, 0))
+    let ch: chan i128 = Chan::new(2)
+    spawn { ch <- b * 2 }
+    let v: i128 = <-ch
+    wok(v)
+}
+"#),
+    ("contains dan index_of beda tanda (fase 6b)", r#"
+package main
+pub fn main() {
+    let xs: []uint = [18446744073709551615, 5]
+    let n = -1
+    let m = 5
+    wok(arr::contains(xs, n), arr::contains(xs, m), arr::index_of(xs, n), arr::index_of(xs, m), xs.contains(n))
+    let ys = [-1, 5]
+    let b: uint = 18446744073709551615
+    wok(arr::contains(ys, b), arr::index_of(ys, b))
+}
+"#),
+    ("json atas bulat selain int (fase 6b)", r#"
+package main
+pub fn main() {
+    let a: uint = 18446744073709551615
+    let b: i128 = -170141183460469231731687303715884105728
+    let x: i32 = -4
+    wok(json::stringify(a), json::stringify(b), json::pretty(x))
+    let xs: []i32 = [1, 2]
+    let ys: []uint = [3, 9223372036854775807]
+    var e: map[string]i32 = dict::new()
+    e["a"] = 3
+    let d: map[string]uint = dict::new()
+    wok(json::stringify(xs), json::stringify(ys), json::stringify(e), json::pretty(e), json::stringify(d))
+}
+"#),
+    ("larik uint dibanding larik int (fase 6b)", r#"
+package main
+pub fn main() {
+    let a: uint = 18446744073709551615
+    let b: uint = 5
+    let n = -1
+    let m = 5
+    let xs: []uint = [b, a]
+    let ys = [5, n]
+    wok(xs == ys, xs > ys, [b] == [5], xs != [b, a], [b] == [n], [b] == [m], [b] < [m])
+}
+"#),
+    ("uint dipangkat dan literal lebar di cast (fase 6b)", r#"
+package main
+pub fn main() {
+    let a: uint = 2
+    let b: uint = 3
+    let n = 40
+    wok(a ** 63, b ** n, a ** 0, (0 as uint) ** 5, (1 as uint) ** 9)
+    var x: uint = 7
+    x = x ** 2
+    wok(x, 18446744073709551615 as uint, 9223372036854775808 as u64, (18446744073709551615 as uint) ** 1)
+    wok(170141183460469231731687303715884105727 as i128)
+}
+"#),
+    ("uint dibanding literal negatif (fase 6a)", r#"
+package main
+pub fn main() {
+    let a: uint = 5
+    let b: uint = 18446744073709551615
+    wok(a > -1, a == -1, -1 < a, b > -9223372036854775808, b != -1)
+    let n = -1
+    wok(math::min(b, n), math::max(n, b), math::min(a, 7), b == n, b > n)
+}
+"#),
+    ("future::timeout bertenggat raksasa tidak membungkus (AGI-20261203-11)", r#"
+package main
+pub fn main() {
+    let f = Future::new(|| 7)
+    wok(future::timeout(f, 9223372036854776))
+    let g = Future::new(|| { time::sleep_ms(20); return 8 })
+    wok(future::timeout(g, 9223372036854775807))
+}
+"#),
     ("for atas batas bertipe beda, slice yang ditulis badannya, indeks var modul bertag (AGI-20261120-13)", r#"
 package main
 var g = 0
@@ -6593,6 +6735,133 @@ pub fn main() {
     wok(hasil.sort(), arr::max(hasil), arr::min(hasil))
     wok(hasil.sort_desc())
     pesan(tangkap(|| Some(0.0 / 0.0) < Some(1.0)))
+}
+"#),
+    // Langkah 5 int bawaan: `int ** int` dihitung di IR (`@jrg.ipow`, kuadrat-dan-kali); nilai di tepi 64 bit.
+    ("pangkat bulat di IR: tepi 64 bit, basis 0/1/-1, eksponen besar", r#"package main
+pub fn main() {
+    let bs = [0, 1, -1, 2, -2, 3, -7, 10]
+    for _, b in bs {
+        var baris = []
+        for e in 0..12 { baris = baris + [b ** e] }
+        wok(b, baris)
+    }
+    let besar = 1000000000000
+    wok((-2) ** 63, 2 ** 62, 3 ** 39, (-3) ** 39, 1 ** besar, (-1) ** besar, (-1) ** (besar + 1), 0 ** besar, 0 ** 0)
+    wok(3037000499 ** 2, (-3037000499) ** 2, 7 ** 22, (-7) ** 22, 10 ** 18)
+}
+"#),
+    // Langkah 5c int bawaan: karakter non-ASCII lewat kursor UTF-8 di IR — maju, mundur, ulang, selang-seling, di loop.
+    ("karakter non-ASCII lewat kursor IR", r#"package main
+fn kode(s: str, i: int) -> int { return str::char_at(s, i) as int }
+pub fn main() {
+    let a = "héllo wörld ☃ 𝔘 çà"
+    let b = "𝔘𝔘é☃x"
+    var t = []
+    for i in 0..len(a) { t = t + [kode(a, i)] }
+    wok(t)
+    var u = []
+    var i = len(a) - 1
+    while i >= 0 { u = u + [a[i] as int]; i = i - 2 }
+    wok(u)
+    var v = []
+    for j in 0..len(b) { v = v + [a[j] as int, b[j] as int, a[len(a) - 1 - j] as int] }
+    wok(v)
+    wok(a[-1], b[-2], a[3], a[0], b[0], b[4])
+    var h = 0
+    for k in 0..50 {
+        let s = "ä" + str(k) + "☃" + str(k * 7) + "𝔘"
+        var x = 0
+        for m in 0..len(s) { x = x * 31 % 1000003 + (s[m] as int) }
+        let w = "ö" + str(k)
+        h = (h + x + (w[1] as int) + (s[len(s) - 1] as int)) % 1000000007
+    }
+    wok(h)
+    let c = "aé"
+    wok(c[1], c[0], c[1], str::char_at(c, -1))
+}
+"#),
+    // Langkah 5d int bawaan: jumlah karakter dihitung di IR delapan bita sekali; panjang 0..160 bita, 1–4 bita per karakter.
+    ("jumlah karakter di IR, semua posisi tepi blok", r#"package main
+pub fn main() {
+    let unsur = ["a", "é", "☃", "𝔘", "Z", "ö", "ÿ", "中"]
+    var total = 0
+    for awal in 0..8 {
+        var s = ""
+        for k in 0..41 {
+            let n = len(s)
+            total = total * 7 % 1000000007 + n
+            if k % 5 == 0 { wok(awal, k, n, len(s + "")) }
+            s = s + unsur[(awal + k * 3) % 8]
+        }
+    }
+    wok(total)
+    let kosong = ""
+    wok(len(kosong), len("x"), len("12345678"), len("123456789"), len("éééééééé"), len("aaaaaaa𝔘"))
+}
+"#),
+    // Langkah 5e int bawaan: str::replace di IR (hitung, satu alokasi, salin); pola kosong lewat runtime.
+    ("str::replace di IR, pola dan pengganti beragam", r#"package main
+pub fn main() {
+    let teks = ["", "a", "aaa", "abcabc", "aaaa", "xyz", "héllo wörld", "漢字漢字", "ab", "ba", "aXbXc", "𝔘a𝔘"]
+    let pola = ["a", "aa", "abc", "X", "ö", "漢", "z", "𝔘", "tidak", "abcd"]
+    let ganti = ["", "-", "<>", "panjang sekali", "é", "漢字"]
+    var h = 0
+    for _, s in teks {
+        for _, p in pola {
+            for _, g in ganti {
+                let r = str::replace(s, p, g)
+                let m = s.replace(p, g)
+                h = (h * 31 + len(r) + len(m)) % 1000000007
+                if r != m { wok("BEDA", s, p, g) }
+                if len(s) < 6 && len(g) < 3 { wok("[" + s + "|" + p + "|" + g + "] " + r) }
+            }
+        }
+    }
+    wok(h)
+    wok(str::replace("aé漢", "", "-"))
+    var b = "ab"
+    for i in 0..12 { b = str::replace(b, "a", "aa") }
+    wok(len(b), b.replace("aaaa", "x"))
+}
+"#),
+    // Langkah 5f int bawaan: rantai sambungan teks di IR (lebar bulat tanpa bagi, arena diperpanjang di tempat).
+    ("sambungan teks di IR, bulat tepi dan rantai berulang", r#"package main
+pub fn main() {
+    let angka = [0, 1, -1, 9, 10, -10, 99, 100, -100, 999, 1000, 123456789, -987654321, 999999999999999999, 1000000000000000000, -1000000000000000000, 9223372036854775807, -9223372036854775807 - 1]
+    for _, a in angka {
+        let t = "[" + str(a) + "|" + str(a / 7) + "]"
+        wok(t, len(t))
+    }
+    var p = 1
+    for i in 0..19 {
+        wok("p" + str(p) + ":" + str(p - 1) + ":" + str(0 - p))
+        if i < 18 { p = p * 10 }
+    }
+    var s = ""
+    for i in 0..40 { s = s + "é" + str(i - 20) + "," }
+    wok(s, len(s))
+    let kosong = ""
+    wok(kosong + "" + str(5) + kosong + "漢字" + "")
+    wok(str(42) + "a" + str(-7))
+    let n = 77
+    wok(str(n % 10) + str(n) + "x" + n)
+    var u = "awal"
+    for i in 0..5 { u = u + "-" + str(i * 1111) + "+" + u }
+    wok(len(u), u.substr(0, 40))
+}
+"#),
+    // Langkah 5g int bawaan: mencetak bulat lewat digit IR dan jrg_print_bita, tanpa fmt.
+    ("cetak bulat di IR, tepi 64 bit", r#"package main
+pub fn main() {
+    let a = [0, 1, -1, 9, 10, -10, 99, 100, -100, 12345, -98765, 999999999999999999, 1000000000000000000, 9223372036854775807, -9223372036854775807 - 1]
+    for _, x in a { wok(x) }
+    for _, x in a { wok_(x) wok_(" ") }
+    wok("")
+    var p = 1
+    for i in 0..19 { wok(p, p - 1, 0 - p) if i < 18 { p = p * 10 } }
+    let t = (1, -2)
+    wok(t, [3, -4], 5 as i32, -6 as i8)
 }
 "#),
 ];

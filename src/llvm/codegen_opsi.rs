@@ -448,13 +448,11 @@ impl Codegen {
                             bv.ty.display_name())));
                     }
                     let (bp, bl) = self.split_str(&bv);
-                    self.ensure_extern(
-                        "declare void @jrg_str_replace(ptr, i64, ptr, i64, ptr, i64, ptr, ptr)",
-                        "jrg_str_replace");
+                    self.pastikan_ganti_teks();
                     let op = self.alloca_raw("msrp.", "ptr", Some(8));
                     let ol = self.alloca_raw("msrl.", "i64", Some(8));
                     self.emit(format!(
-                        "call void @jrg_str_replace(ptr {}, i64 {}, ptr {}, i64 {}, ptr {}, i64 {}, ptr {}, ptr {})",
+                        "call void @jrg_ganti_teks(ptr {}, i64 {}, ptr {}, i64 {}, ptr {}, i64 {}, ptr {}, ptr {})",
                         sp, sl, ap, al, bp, bl, op, ol));
                     self.join_str(&op, &ol)
                 }
@@ -476,7 +474,7 @@ impl Codegen {
                 let (p, l) = self.split_str(&sv);
                 let r = self.fresh("mslen.");
                 self.emit(format!("{} = call i64 @jrg_str_char_count(ptr {}, i64 {})", r, p, l));
-                return Some(Ok(Val { text: r, ty: JrgType::I64 }));
+                return Some(Ok(Val { text: r, ty: JrgType::lebar_mesin() }));
             }
             _ => return None,
         };

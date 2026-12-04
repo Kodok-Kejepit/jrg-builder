@@ -1,6 +1,11 @@
 // Tabel bersama `tests/llvm_parity.rs` dan `tests/jit_parity.rs`; disisipkan lewat `include!`.
 
 const GAGAL_SAAT_JALAN: &[(&str, &str, &str, &str)] = &[
+    // #1365: `time::sleep`/`sleep`/`time::sleep_ms` atas teks dan `bool` — dulu LLVM menjalankannya diam-diam (`as float`).
+    ("time::sleep atas teks", "fn main() {\n wok(\"a\")\n time::sleep(\"0\")\n wok(\"b\")\n}", "a", "butuh angka, dapat `string`"),
+    ("sleep atas bool", "fn main() {\n wok(\"a\")\n sleep(true)\n wok(\"b\")\n}", "a", "butuh angka, dapat `bool`"),
+    ("time::sleep_ms atas teks", "fn main() {\n wok(\"a\")\n time::sleep_ms(\"0\")\n wok(\"b\")\n}", "a",
+     "time::sleep_ms: butuh angka (milidetik), dapat `string`"),
     // #1198: kebuntuan selagi badan `tangkap` menunggu kunci, hasil Future, atau channel (pemicunya goroutine lain)
     // jadi `Err` badan itu; goroutine yang tetap buntu dilaporkan di akhir — dulu LLVM menghentikan program di tempat.
     ("kebuntuan di dalam tangkap atas kunci dan Future",
@@ -285,6 +290,34 @@ const GAGAL_SAAT_JALAN: &[(&str, &str, &str, &str)] = &[
      "sebelum", "range: argumen ke-2 butuh bilangan bulat, dapat pecahan `2.5`"),
     ("future::timeout dengan batas pecahan", "package main\npub fn main() { let f = Future::new(|| 1)\n wok(\"sebelum\")\n wok(future::timeout(f, 2.5)) }",
      "sebelum", "future::timeout: argumen 2 harus int >= 0 (milidetik), dapat `float`"),
+    // AGI-20261120-14 lanjutan (fase 6b): kalimat luar batas LLVM dulu menyebut `i64::MAX`, bukan angka yang ditulis.
+    ("indeks u64 di luar 64 bit bertanda", "package main\npub fn main() {\n let a = [10, 20, 30]\n let b: u64 = 18446744073709551615\n wok(\"sebelum\")\n wok(a[b])\n}",
+     "sebelum", "index [18446744073709551615] di luar batas"),
+    ("indeks i128 di bawah 64 bit bertanda", "package main\npub fn main() {\n let s = \"abc\"\n let b: i128 = -18446744073709551617\n wok(\"sebelum\")\n wok(s[b])\n}",
+     "sebelum", "index [-18446744073709551617] di luar batas"),
+    // Fase 7b: luapan `i128` menyebut operan utuh dan memakai kalimat acuan — dulu operannya dipotong 64 bit (`-1 + 1`).
+    ("luapan i128 tambah", "package main\npub fn main() {\n let a: i128 = 170141183460469231731687303715884105727\n wok(\"sebelum\")\n wok(a + 1)\n}",
+     "sebelum", "hasil `170141183460469231731687303715884105727 + 1` kelewat besar buat integer"),
+    ("luapan i128 bagi MIN", "package main\npub fn main() {\n let a: i128 = -170141183460469231731687303715884105728\n wok(\"sebelum\")\n wok(a / -1)\n}",
+     "sebelum", "hasil `-170141183460469231731687303715884105728 / -1` kelewat besar buat integer"),
+    ("negasi i128 MIN", "package main\npub fn main() {\n let a: i128 = -170141183460469231731687303715884105728\n wok(\"sebelum\")\n wok(-a)\n}",
+     "sebelum", "tidak ada lawan positifnya di integer 128 bit"),
+    ("pangkat i128 meluap", "package main\npub fn main() {\n let a: i128 = 2\n wok(\"sebelum\")\n wok(a ** 127)\n}",
+     "sebelum", "hasil `2 ** 127` kelewat besar buat integer"),
+    ("geser i128 kebanyakan", "package main\npub fn main() {\n let a: i128 = 18446744073709551616\n let n: i128 = 18446744073709551616\n wok(\"sebelum\")\n wok(a << n)\n}",
+     "sebelum", "`18446744073709551616 << 18446744073709551616` — integer JRG cuma 128 bit"),
+    ("geser dengan jumlah i128 negatif", "package main\npub fn main() {\n let a = 5\n let n: i128 = -18446744073709551616\n wok(\"sebelum\")\n wok(a << n)\n}",
+     "sebelum", "`5 << -18446744073709551616` — jumlah geseran tidak boleh negatif"),
+    // AGI-20261203-12: LLVM dulu tanpa batas elemen, dan kapasitas `u64`/`i128` dipotong ke 64 bit bawahnya (jadi `1`).
+    ("Chan::new di atas batas elemen", "package main\npub fn main() { let n = 20000000\n wok(\"sebelum\")\n let c = Chan::new(n)\n wok(c.cap()) }",
+     "sebelum", "Chan::new: minta 20000000 elemen sekaligus, batasnya 16777216"),
+    ("Chan::new berkapasitas u64 raksasa", "package main\npub fn main() { let b: u64 = 18446744073709551615\n wok(\"sebelum\")\n let c = Chan::new(b)\n wok(c.cap()) }",
+     "sebelum", "Chan::new: minta 18446744073709551615 elemen sekaligus, batasnya 16777216"),
+    ("Chan::new berkapasitas i128 di atas 64 bit", "package main\npub fn main() { let b: i128 = 18446744073709551617\n wok(\"sebelum\")\n let c = Chan::new(b)\n wok(c.cap()) }",
+     "sebelum", "Chan::new: minta 18446744073709551617 elemen sekaligus, batasnya 16777216"),
+    // AGI-20261203-11: LLVM dulu menjawab `None` (`-5`) atau menunggu (yang raksasa membungkus jadi positif).
+    ("future::timeout dengan batas negatif", "package main\npub fn main() { let f = Future::new(|| 1)\n wok(\"sebelum\")\n wok(future::timeout(f, -9223372036854776)) }",
+     "sebelum", "future::timeout: argumen 2 harus int >= 0 (milidetik), dapat `int`"),
     ("fs::chmod dengan mode pecahan", "package main\npub fn main() { wok(\"sebelum\")\n fs::chmod(\"/tmp/jrg-tidak-ada-chmod\", 4.5) }",
      "sebelum", "argumen tidak cocok untuk `fs::chmod` — dapat (string, float), bentuk yang diterima: fs::chmod(path: string, mode: int)"),
     ("builtin jembatan dengan argumen berjenis salah", "package main\npub fn main() { wok(\"sebelum\")\n wok(crypto::random_int(1.5, 3)) }",

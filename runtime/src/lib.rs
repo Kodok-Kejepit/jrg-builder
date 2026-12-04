@@ -288,6 +288,12 @@ unsafe fn arena_perpanjang(ptr: *const u8, len: usize, tambahan: usize) -> bool 
     true
 }
 
+/// `arena_perpanjang` untuk IR (sambungan teks `codegen_sambung`): 1 kalau `ptr..ptr+len` diperpanjang di tempat.
+#[no_mangle]
+pub unsafe extern "C" fn jrg_arena_perpanjang(ptr: *const u8, len: i64, tambahan: i64) -> bool {
+    len > 0 && tambahan >= 0 && arena_perpanjang(ptr, len as usize, tambahan as usize)
+}
+
 struct BumpAllocator;
 
 impl BumpAllocator {
@@ -837,6 +843,14 @@ pub extern "C" fn jrg_print_bool(v: i32, to_stderr: i32) {
 pub extern "C" fn jrg_print_str(ptr: *const u8, len: i64, to_stderr: i32) {
     let s = unsafe { borrow_str(ptr, len) };
     write_out(s, to_stderr);
+}
+
+/// Cetak bita yang PASTI UTF-8 sah (digit dari IR) tanpa validasi ulang.
+#[no_mangle]
+pub unsafe extern "C" fn jrg_print_bita(ptr: *const u8, len: i64, to_stderr: i32) {
+    if ptr.is_null() || len <= 0 { return; }
+    let b = core::slice::from_raw_parts(ptr, len as usize);
+    if to_stderr != 0 { write_all(FD_STDERR, b) } else { with_stdout(|buffer| buffer.write_bytes(b)) }
 }
 
 #[no_mangle]
@@ -1520,6 +1534,32 @@ pub extern "C" fn jrg_panic_index_oob_jenis(
     mati()
 }
 
+/// Indeks `u64`/`i128` di luar 64 bit bertanda: kalimat `jrg_panic_index_oob_jenis` dengan angka yang ditulis, bukan
+/// hasil penjenuhannya (`lo`/`hi` = 64 bit bawah dan atas nilai `i128`-nya).
+#[no_mangle]
+pub extern "C" fn jrg_panic_index_oob_lebar(
+    lo: i64, hi: i64, len: i64,
+    jenis_ptr: *const u8, jenis_len: i64,
+    satuan_ptr: *const u8, satuan_len: i64,
+) -> ! {
+    let idx = ((hi as i128) << 64) | (lo as u64 as i128);
+    let jenis = unsafe { borrow_str(jenis_ptr, jenis_len) };
+    let satuan = unsafe { borrow_str(satuan_ptr, satuan_len) };
+    flush_stdout();
+    if len == 0 {
+        eprint_line(format_args!(
+            "index [{}] di luar batas — {} ini kosong (0 {}), jadi belum ada index yang valid",
+            idx, jenis, satuan
+        ));
+    } else {
+        eprint_line(format_args!(
+            "index [{}] di luar batas — {} ini isinya {} {} (index valid: 0..{}, atau -1..-{} kalau mau hitung dari belakang)",
+            idx, jenis, len, satuan, len - 1, len
+        ));
+    }
+    mati()
+}
+
 #[no_mangle]
 pub extern "C" fn jrg_panic_slice_oob(lo: i64, hi: i64, len: i64) -> ! {
     flush_stdout();
@@ -1586,10 +1626,22 @@ pub extern "C" fn jrg_panic_div_by_zero(kiri: i64, sisa: i32) -> ! {
 /// yang ketiga milik backend ini: hasilnya ada di 128 bit acuan, tidak di lebar di sini.
 #[no_mangle]
 pub extern "C" fn jrg_panic_geser(x: i64, y: i64, bendera: i32, bit: i32) -> ! {
+    let xs = if bit < 0 { x as u64 as i128 } else { x as i128 };
+    let y: i128 = if bendera & 2 != 0 { y as u64 as i128 } else { y as i128 };
+    geser_pesan(xs, y, bendera, bit)
+}
+
+/// Sama, dengan kiri dan jumlah 128 bit (dua kata masing-masing): dulu dipotong ke 64 bit di kalimatnya.
+#[no_mangle]
+pub extern "C" fn jrg_panic_geser128(xlo: u64, xhi: u64, ylo: u64, yhi: u64, bendera: i32, bit: i32) -> ! {
+    let gabung = |lo: u64, hi: u64| (((hi as u128) << 64) | lo as u128) as i128;
+    geser_pesan(gabung(xlo, xhi), gabung(ylo, yhi), bendera, bit)
+}
+
+fn geser_pesan(xs: i128, y: i128, bendera: i32, bit: i32) -> ! {
     flush_stdout();
     // Bit 0: ke kiri; bit 1: jumlah geserannya tak bertanda (dicetak sebagai `u64`).
     let ke_kiri = bendera & 1;
-    let y: i128 = if bendera & 2 != 0 { y as u64 as i128 } else { y as i128 };
     let (op, balik) = if ke_kiri != 0 { ("<<", ">>") } else { (">>", "<<") };
     // `bit` negatif berarti tipe tak bertanda; hasilnya dihitung seperti acuan, di 128 bit.
     let (lebar, ekor) = if bit < 0 {
@@ -1597,7 +1649,6 @@ pub extern "C" fn jrg_panic_geser(x: i64, y: i64, bendera: i32, bit: i32) -> ! {
     } else {
         (bit, " bit bertanda backend LLVM (dua mesin lain menghitung di 128 bit) — jalankan tanpa `--emit-llvm`, atau pakai float")
     };
-    let xs = if bit < 0 { x as u64 as i128 } else { x as i128 };
     if y < 0 {
         eprint_line(format_args!(
             "`{} {} {}` — jumlah geseran tidak boleh negatif; kalau maksudnya menggeser ke arah sebaliknya, pakai `{}` dengan jumlah positif",
@@ -1634,7 +1685,17 @@ fn luber(awal: &str, a: i64, b: i64, op: i32, bit: i32, bertanda: i32) -> ! {
         0 => ("+", x.checked_add(y)),
         1 => ("-", x.checked_sub(y)),
         3 => ("/", x.checked_div(y)),
+        // Negasi dan `math::abs` diturunkan sebagai `0 - y`, tapi disebut seperti yang ditulis (kalimat acuan).
+        4 | 5 => ("", 0i128.checked_sub(y)),
+        6 => ("**", u32::try_from(y).ok().and_then(|e| x.checked_pow(e))),
         _ => ("*", x.checked_mul(y)),
+    };
+    let tulisan = match op {
+        4 => format!("-({})", y),
+        5 => format!("math::abs({})", y),
+        // `-3 ** 2` dibaca `-(3 ** 2)`: alas negatif dikurung.
+        6 if x < 0 => format!("({}) ** {}", x, y),
+        _ => format!("{} {} {}", x, simbol, y),
     };
     // Ekor kalimat ditulis utuh per jenis: tabel terjemahan biner cuma memuat potongan yang ada sebagai literal.
     let (ekor_bagi, ekor_bungkus, ekor_besar) = if bertanda != 0 {
@@ -1650,12 +1711,41 @@ fn luber(awal: &str, a: i64, b: i64, op: i32, bit: i32, bertanda: i32) -> ! {
     };
     flush_stdout();
     match hasil {
-        Some(h) if bit <= 64 && op == 3 => eprint_line(format_args!(
-            "{}hasil `{} {} {}` = {} tidak muat di bilangan bulat {}{}", awal, x, simbol, y, h, bit, ekor_bagi)),
+        Some(h) if bit <= 64 && op >= 3 => eprint_line(format_args!(
+            "{}hasil `{}` = {} tidak muat di bilangan bulat {}{}", awal, tulisan, h, bit, ekor_bagi)),
         Some(h) if bit <= 64 => eprint_line(format_args!(
-            "{}hasil `{} {} {}` = {} tidak muat di bilangan bulat {}{}", awal, x, simbol, y, h, bit, ekor_bungkus)),
+            "{}hasil `{}` = {} tidak muat di bilangan bulat {}{}", awal, tulisan, h, bit, ekor_bungkus)),
         _ => eprint_line(format_args!(
-            "{}hasil `{} {} {}` kelewat besar buat bilangan bulat {}{}", awal, x, simbol, y, bit, ekor_besar)),
+            "{}hasil `{}` kelewat besar buat bilangan bulat {}{}", awal, tulisan, bit, ekor_besar)),
+    }
+    mati()
+}
+
+/// Luapan `i128`/`u128`: operan dikirim utuh (dua kata per operan). `i128` bertanda meluap di titik yang sama dengan acuan,
+/// jadi kalimatnya kalimat acuan (`pesan_luber`); `u128` tetap kalimat backend.
+#[no_mangle]
+pub extern "C" fn jrg_panic_luber128(alo: u64, ahi: u64, blo: u64, bhi: u64, op: i32, bertanda: i32) -> ! {
+    let gabung = |lo: u64, hi: u64| ((hi as u128) << 64) | lo as u128;
+    let (ua, ub) = (gabung(alo, ahi), gabung(blo, bhi));
+    let simbol = match op { 0 => "+", 1 => "-", 3 => "/", 4 | 5 => "", _ => "*" };
+    let (x, y) = if bertanda != 0 { ((ua as i128).to_string(), (ub as i128).to_string()) } else { (ua.to_string(), ub.to_string()) };
+    let tulisan = match op { 4 => format!("-({})", y), 5 => format!("math::abs({})", y), _ => format!("{} {} {}", x, simbol, y) };
+    flush_stdout();
+    if bertanda != 0 && op <= 3 {
+        eprint_line(format_args!(
+            "hasil `{}` kelewat besar buat integer — integer JRG maksimal 128 bit (kira-kira 1.7e38). Kalau memang butuh \
+             angka sebesar itu, pakai float (mis. `{}.0 {} {}.0`), tapi ingat float tidak eksak untuk bilangan bulat besar",
+            tulisan, x, simbol, y));
+    } else if bertanda != 0 && op == 4 {
+        eprint_line(format_args!("hasil `-({})` kelewat besar buat integer — tidak ada lawan positifnya di integer 128 \
+             bit, karena batas bawahnya memang satu lebih jauh dari batas atasnya", y));
+    } else if bertanda != 0 && op == 5 {
+        eprint_line(format_args!("math::abs({}): tidak ada lawan positifnya di integer 128 bit — batas bawahnya memang \
+             satu lebih jauh dari batas atasnya", y));
+    } else if bertanda != 0 {
+        eprint_line(format_args!("hasil `{}` kelewat besar buat bilangan bulat 128 bit bertanda backend LLVM", tulisan));
+    } else {
+        eprint_line(format_args!("hasil `{}` kelewat besar buat bilangan bulat 128 bit tak bertanda backend LLVM", tulisan));
     }
     mati()
 }
@@ -1912,8 +2002,84 @@ pub extern "C" fn jrg_ipow_i64(base: i64, exp: i64) -> i64 {
         Err(_) => {
             flush_stdout();
             eprint_line(format_args!(
-                "hasil `{} ** {}` = {} tidak muat di `int` 64 bit backend LLVM (acuannya 128 bit) \
-                 — jalankan tanpa `--emit-llvm`, atau pakai float", base, exp, acc));
+                "hasil `{} ** {}` = {} tidak muat di bilangan bulat 64 bit bertanda backend LLVM (dua mesin \
+                 lain menghitung di 128 bit) — jalankan tanpa `--emit-llvm`, atau pakai float", base, exp, acc));
+            mati()
+        }
+    }
+}
+
+/// `i128 ** int` (Fase 7): dihitung di 128 bit, luapan dengan kalimat acuan; hasil ditulis ke `keluar` (dua kata).
+#[no_mangle]
+pub extern "C" fn jrg_ipow_i128(blo: u64, bhi: u64, exp: i64, keluar: *mut u64) {
+    let base = (((bhi as u128) << 64) | blo as u128) as i128;
+    if exp < 0 {
+        flush_stdout();
+        eprint_line(format_args!(
+            "`{} ** {}`: pangkat negatif menjawab pecahan, sedangkan di backend LLVM `int ** int` \
+             bertipe `int` kecuali eksponennya ditulis negatif langsung (`2 ** -1`) — tulis \
+             `(x as float) ** n` (dua mesin lain menjawab pecahan di sini)", base, exp));
+        mati()
+    }
+    let hasil: i128 = match base {
+        0 | 1 => if exp == 0 { 1 } else { base },
+        -1 => if exp % 2 == 0 { 1 } else { -1 },
+        _ => {
+            let mut acc: i128 = 1;
+            for _ in 0..exp {
+                match acc.checked_mul(base) {
+                    Some(v) => acc = v,
+                    None => {
+                        flush_stdout();
+                        eprint_line(format_args!(
+                            "hasil `{} ** {}` kelewat besar buat integer — integer JRG maksimal 128 bit \
+                             (kira-kira 1.7e38). Kalau memang butuh angka sebesar itu, pakai float \
+                             (mis. `{}.0 ** {}.0`), tapi ingat float tidak eksak untuk bilangan bulat besar",
+                            base, exp, base, exp));
+                        mati()
+                    }
+                }
+            }
+            acc
+        }
+    };
+    unsafe { *keluar = hasil as u128 as u64; *keluar.add(1) = ((hasil as u128) >> 64) as u64; }
+}
+
+/// `u64 ** int` yang luapannya dicurigai `@jrg.upow`: kalimat yang sama dengan `jrg_ipow_i64`, lebar tak bertanda.
+#[no_mangle]
+pub extern "C" fn jrg_upow_u64(base: u64, exp: i64) -> u64 {
+    if exp < 0 {
+        flush_stdout();
+        eprint_line(format_args!(
+            "`{} ** {}`: pangkat negatif menjawab pecahan, sedangkan di backend LLVM `int ** int` \
+             bertipe `int` kecuali eksponennya ditulis negatif langsung (`2 ** -1`) — tulis \
+             `(x as float) ** n` (dua mesin lain menjawab pecahan di sini)", base, exp));
+        mati()
+    }
+    if base <= 1 { return if exp == 0 { 1 } else { base }; }
+    let mut acc: u128 = 1;
+    for _ in 0..exp {
+        match acc.checked_mul(base as u128).filter(|v| *v <= i128::MAX as u128) {
+            Some(v) => acc = v,
+            None => {
+                flush_stdout();
+                eprint_line(format_args!(
+                    "hasil `{} ** {}` kelewat besar buat integer — integer JRG maksimal 128 bit \
+                     (kira-kira 1.7e38). Kalau memang butuh angka sebesar itu, pakai float \
+                     (mis. `{}.0 ** {}.0`), tapi ingat float tidak eksak untuk bilangan bulat besar",
+                    base, exp, base, exp));
+                mati()
+            }
+        }
+    }
+    match u64::try_from(acc) {
+        Ok(v) => v,
+        Err(_) => {
+            flush_stdout();
+            eprint_line(format_args!(
+                "hasil `{} ** {}` = {} tidak muat di bilangan bulat 64 bit tak bertanda backend LLVM (dua mesin \
+                 lain menghitung di 128 bit) — jalankan tanpa `--emit-llvm`, atau pakai float", base, exp, acc));
             mati()
         }
     }
@@ -1950,8 +2116,8 @@ pub extern "C" fn jrg_fact_i64(n: i64) -> i64 {
         Err(_) => {
             flush_stdout();
             eprint_line(format_args!(
-                "math::factorial({}) = {} tidak muat di `int` 64 bit backend LLVM (acuannya 128 \
-                 bit) — jalankan tanpa `--emit-llvm`, atau pakai float", n, acc));
+                "hasil `math::factorial({})` = {} tidak muat di bilangan bulat 64 bit bertanda backend LLVM \
+                 (dua mesin lain menghitung di 128 bit) — jalankan tanpa `--emit-llvm`, atau pakai float", n, acc));
             mati()
         }
     }
@@ -1964,25 +2130,25 @@ fn fpb_u64(a: i64, b: i64) -> u64 {
 }
 
 /// Hasil `math::gcd`/`lcm` yang benar tapi di luar 64 bit: dua mesin lain menjawabnya (128 bit).
-fn hasil_64_atau_mati(nama: &str, h: u128) -> i64 {
+fn hasil_64_atau_mati(nama: &str, a: i64, b: i64, h: u128) -> i64 {
     if h <= i64::MAX as u128 { return h as i64; }
     flush_stdout();
     eprint_line(format_args!(
-        "{}: hasilnya {} tidak muat di bilangan bulat 64 bit bertanda backend LLVM (dua mesin lain \
-         menghitung di 128 bit) — jalankan tanpa `--emit-llvm`, atau pakai float", nama, h));
+        "hasil `{}({}, {})` = {} tidak muat di bilangan bulat 64 bit bertanda backend LLVM (dua mesin lain \
+         menghitung di 128 bit) — jalankan tanpa `--emit-llvm`, atau pakai float", nama, a, b, h));
     mati()
 }
 
 #[no_mangle]
 pub extern "C" fn jrg_gcd_i64(a: i64, b: i64) -> i64 {
-    hasil_64_atau_mati("math::gcd", fpb_u64(a, b) as u128)
+    hasil_64_atau_mati("math::gcd", a, b, fpb_u64(a, b) as u128)
 }
 
 #[no_mangle]
 pub extern "C" fn jrg_lcm_i64(a: i64, b: i64) -> i64 {
     if a == 0 || b == 0 { return 0; }
     let g = fpb_u64(a, b) as u128;
-    hasil_64_atau_mati("math::lcm", a.unsigned_abs() as u128 / g * b.unsigned_abs() as u128)
+    hasil_64_atau_mati("math::lcm", a, b, a.unsigned_abs() as u128 / g * b.unsigned_abs() as u128)
 }
 
 #[no_mangle]

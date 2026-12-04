@@ -50,14 +50,31 @@ impl Codegen {
     pub(crate) fn tipe_hasil_arm_dgn(
         &self, arms: &[MatchArm], skrutini: Option<&JrgType>,
     ) -> Option<JrgType> {
+        let mut pertama: Option<JrgType> = None;
         for arm in arms {
             if let Some(t) = self.tipe_arm(arm, skrutini) {
                 if t != JrgType::Unit && t != JrgType::Never {
-                    return Some(t);
+                    // Lengan literal bulat (`None => 0`, bentuk `??`) tidak memutuskan sendiri: lengan bulat lain
+                    // ikut, di tipe yang memuat keduanya — dulu `o ?? 0` atas `Option<i128>` dipaksa ke `int`.
+                    if t.is_int() && Self::ekor_literal_bulat(arm) {
+                        pertama.get_or_insert(t);
+                        continue;
+                    }
+                    return Some(match &pertama {
+                        Some(p) if t.is_int() => Codegen::int_bersama(p, &t).unwrap_or(t),
+                        Some(p) => p.clone(),
+                        None => t,
+                    });
                 }
             }
         }
-        None
+        pertama
+    }
+
+    fn ekor_literal_bulat(arm: &MatchArm) -> bool {
+        let ekor = match &arm.body { MatchBody::Expr(e) => Some(&**e), MatchBody::Block(b) => b.tail.as_deref() };
+        matches!(ekor, Some(Expr::Literal(LitKind::Int(..), _)))
+            || matches!(ekor, Some(Expr::Unary { op: UnaryOp::Neg, expr, .. }) if matches!(&**expr, Expr::Literal(LitKind::Int(..), _)))
     }
 
     /// Tipe hasil satu lengan yang terbaca sekilas.
@@ -231,7 +248,9 @@ impl Codegen {
                 };
                 if !need_result && rekam && !self.is_terminated() && !matches!(bv.ty, JrgType::Unit | JrgType::Never) {
                     self.lengan_terlihat = Some(match &self.lengan_terlihat {
-                        Some(lama) => super::codegen_any::satukan_jenis(lama, &bv.ty),
+                        // Bulat beda lebar/tanda (`None => 0` lawan `Some(v)` ber-`i128`): tipe yang memuat keduanya.
+                        Some(lama) => Codegen::int_bersama(lama, &bv.ty)
+                            .unwrap_or_else(|| super::codegen_any::satukan_jenis(lama, &bv.ty)),
                         None => bv.ty.clone(),
                     });
                 }
@@ -285,7 +304,7 @@ impl Codegen {
         if *sty != JrgType::I64 || arms.len() < 2 { return None; }
         fn kumpul(p: &Pattern, keluar: &mut Vec<i64>) -> Option<()> {
             let bulat = |p: &Pattern| match p {
-                Pattern::Literal { lit: LitKind::Int(n), .. } if *n <= i64::MAX as u128 => Some(*n as i64),
+                Pattern::Literal { lit: LitKind::Int(n, _), .. } if *n <= i64::MAX as u128 => Some(*n as i64),
                 _ => None,
             };
             match p {
@@ -841,7 +860,7 @@ impl Codegen {
         self.emit(format!("store i1 false, ptr {}", hasil));
         let l_end = self.fresh_label("pany.end.");
         let golongan: Vec<(i32, JrgType, bool)> = match contoh {
-            LitKind::Int(_) | LitKind::Float(_) => vec![(TAG_INT, JrgType::I64, !semua_bulat), (TAG_FLOAT, JrgType::F64, false)],
+            LitKind::Int(_, _) | LitKind::Float(_) => vec![(TAG_INT, JrgType::int_bawaan(), !semua_bulat), (TAG_FLOAT, JrgType::F64, false)],
             LitKind::Bool(_) => vec![(TAG_BOOL, JrgType::Bool, false)],
             LitKind::Str(_) | LitKind::RawStr(_) => vec![(TAG_STR, JrgType::Str, false)],
             LitKind::Rune(_) => vec![(TAG_RUNE, JrgType::Rune, false)],
@@ -875,7 +894,7 @@ impl Codegen {
         if *ty == JrgType::Any {
             let batas: Vec<LitKind> = [lo, hi].iter().filter_map(|b| b.as_ref().and_then(|p| extract_lit(p).ok())).collect();
             let Some(contoh) = batas.first().cloned() else { return Ok("true".to_string()); };
-            let bulat = batas.iter().all(|l| matches!(l, LitKind::Int(_)));
+            let bulat = batas.iter().all(|l| matches!(l, LitKind::Int(_, _)));
             return self.kondisi_pola_any(&contoh, bulat, place, &|cg, p, t| cg.range_pattern_cond(lo, hi, inclusive, p, t));
         }
         // Bilangan bulat lawan batas PECAHAN: dibandingkan sebagai pecahan, seperti dua mesin lain.
@@ -893,7 +912,7 @@ impl Codegen {
         // Batas bulat dibandingkan dengan jangkauan tipe nilainya SAAT KOMPILASI: yang di luar jangkauan memutuskan
         // sendiri, bukan dipotong ke lebar tipe (`-10..=-1` atas `u8` dulu jadi `246..=255`) — AGI-20261120-01.
         let jangkau = ty.is_int().then(|| super::codegen_konversi::jangkauan(ty));
-        let bulat = |lit: &LitKind| match lit { LitKind::Int(n) => Some(*n as i128), _ => None };
+        let bulat = |lit: &LitKind| match lit { LitKind::Int(n, _) => Some(*n as i128), _ => None };
         let lo = match (lo, jangkau) {
             (Some(l), Some((tmin, tmax))) => match bulat(&extract_lit(l)?) {
                 Some(x) if x > tmax => return Ok("false".to_string()),
@@ -1157,7 +1176,7 @@ fn extract_lit(p: &Pattern) -> Result<LitKind, String> {
 fn lit_operand(lit: &LitKind, ty: &JrgType) -> Result<String, String> {
     match lit {
         // Literal negatif disimpan sebagai pola bit `u128`: dibaca bertanda, tidak pernah `u128 as f64`.
-        LitKind::Int(n) => {
+        LitKind::Int(n, _) => {
             if ty.is_float() { Ok(fmt_hexfloat(*n as i128 as f64)) } else { Ok((*n as i128).to_string()) }
         }
         LitKind::Float(f) => Ok(fmt_hexfloat(*f)),

@@ -9,17 +9,31 @@ use super::types::*;
 
 impl Codegen {
     /// Channel baru ber-elemen `ety`, kapasitas dari `cap` (tanpa `cap`: 0, serah-terima langsung).
-    fn chan_baru(&mut self, ety: JrgType, cap: Option<&Expr>) -> Result<Val, String> {
+    fn chan_baru(&mut self, ety: JrgType, cap: Option<&Expr>, batas: bool) -> Result<Val, String> {
         let cap_v = match cap {
             Some(e) => {
-                let v = self.codegen_expr(e, Some(&JrgType::I64))?;
+                let v = self.codegen_expr(e, Some(&JrgType::int_bawaan()))?;
                 // Kapasitas bukan bilangan bulat gagal SAAT JALAN dengan kalimat acuan (`kapasitas_chan`), bukan saat kompilasi.
                 if !v.ty.is_int() && v.ty != JrgType::Any {
                     self.panik_statis(&crate::interpreter::pesan_kapasitas_chan(None, &v.ty.nama_typeof()));
-                    Val { text: "0".into(), ty: JrgType::I64 }
-                } else { self.coerce_longgar(&v, &JrgType::I64) }
+                    Val { text: "0".into(), ty: JrgType::lebar_mesin() }
+                } else if v.ty.is_int() {
+                    // `Chan::new` berbatas elemen acuan (AGI-20261203-12: dulu tanpa batas, dan `u64`/`i128` dipotong
+                    // ke 64 bit bawah); `make_chan` tidak, kapasitas raksasanya menjenuh.
+                    if batas {
+                        let maks = crate::interpreter::MAKS_ELEMEN;
+                        let besar = self.fresh("chb.");
+                        let cmp = if v.ty.is_signed_int() { "sgt" } else { "ugt" };
+                        self.emit(format!("{} = icmp {} {} {}, {}", besar, cmp, v.ty.llvm_ty(), v.text, maks));
+                        let pesan = crate::interpreter::cek_batas_elemen("Chan::new", maks + 1).unwrap_err()
+                            .replacen(&(maks + 1).to_string(), super::codegen_konversi::PENANDA, 1);
+                        let cetak = super::codegen_konversi::Cetak::Bulat(v.clone());
+                        self.gagal_bila(&besar, |cg| cg.panik_sisip(&pesan, &cetak));
+                    }
+                    self.jenuh_i64(&v)
+                } else { self.coerce_longgar(&v, &JrgType::lebar_mesin()) }
             }
-            None => Val { text: "0".into(), ty: JrgType::I64 },
+            None => Val { text: "0".into(), ty: JrgType::lebar_mesin() },
         };
         self.ensure_extern("declare ptr @jrg_chan_new(i64, i64)", "jrg_chan_new");
         let r = self.fresh("chan.");
@@ -30,12 +44,14 @@ impl Codegen {
     /// `make_chan(T, cap?)`.
     pub fn codegen_make_chan(&mut self, ty: &TypeExpr, cap: &Option<Box<Expr>>, _span: Span) -> Result<Val, String> {
         let ety = self.resolve_type_pub(ty)?;
-        self.chan_baru(ety, cap.as_deref())
+        self.chan_baru(ety, cap.as_deref(), false)
     }
 
-    /// `Chan::new(cap?)` / `chan::make(cap?)`: channel tanpa tipe elemen, isinya nilai bertag.
-    pub(crate) fn chan_bertag(&mut self, args: &[Expr]) -> Result<Val, String> {
-        self.chan_baru(JrgType::Any, args.first())
+    /// `Chan::new(cap?)` / `chan::make(cap?)`: channel tanpa tipe elemen, isinya nilai bertag — kecuali tempatnya
+    /// menyebut tipe elemennya (`let c: chan i128 = Chan::new(2)`; dulu ditolak "`chan<nilai bertag>` sebagai `chan<i128>`").
+    pub(crate) fn chan_bertag(&mut self, args: &[Expr], expected: Option<&JrgType>) -> Result<Val, String> {
+        let ety = match expected { Some(JrgType::Chan(e)) if **e != JrgType::Never => (**e).clone(), _ => JrgType::Any };
+        self.chan_baru(ety, args.first(), true)
     }
 
     fn chan_dari(&mut self, chan: &Expr, apa: &str, span: Span) -> Result<(Val, JrgType), String> {
@@ -215,8 +231,8 @@ impl Codegen {
         let nama = self.nama_galat();
         if self.types.structs.contains_key(&nama) { return JrgType::Struct(nama); }
         self.types.register_struct(super::types::StructLayout { name: nama.clone(), fields: vec![
-            ("baris".to_string(), JrgType::I64), ("berkas".to_string(), JrgType::Str),
-            ("kolom".to_string(), JrgType::I64), ("pesan".to_string(), JrgType::Str)] });
+            ("baris".to_string(), JrgType::int_bawaan()), ("berkas".to_string(), JrgType::Str),
+            ("kolom".to_string(), JrgType::int_bawaan()), ("pesan".to_string(), JrgType::Str)] });
         JrgType::Struct(nama)
     }
 
@@ -268,8 +284,19 @@ impl Codegen {
                             return Ok(Val { text: "undef".into(), ty: JrgType::Enum(self.instantiate_option(&t)) });
                         }
                         let ms = self.bulat_arg(&ms, "future::timeout", span)?;
-                        let u = self.fresh("msu.");
-                        self.emit(format!("{} = mul i64 {}, 1000", u, ms.text));
+                        // Negatif gagal seperti acuan; dulu `-5` menjawab `None` dan yang raksasa membungkus jadi positif.
+                        let neg = self.fresh("msn.");
+                        self.emit(format!("{} = icmp slt i64 {}, 0", neg, ms.text));
+                        let pesan = crate::interpreter::tugas::pesan_timeout_ms(nama, "int");
+                        self.gagal_bila(&neg, |cg| cg.panik(&pesan));
+                        // Dijenuhkan, tidak membungkus (AGI-20261203-11): tenggat raksasa dulu jadi negatif, `None` seketika.
+                        self.ensure_extern("declare {i64, i1} @llvm.smul.with.overflow.i64(i64, i64)",
+                            "llvm.smul.with.overflow.i64");
+                        let (k, v, o, u) = (self.fresh("msk."), self.fresh("msv."), self.fresh("mso."), self.fresh("msu."));
+                        self.emit(format!("{} = call {{i64, i1}} @llvm.smul.with.overflow.i64(i64 {}, i64 1000)", k, ms.text));
+                        self.emit(format!("{} = extractvalue {{i64, i1}} {}, 0", v, k));
+                        self.emit(format!("{} = extractvalue {{i64, i1}} {}, 1", o, k));
+                        self.emit(format!("{} = select i1 {}, i64 9223372036854775807, i64 {}", u, o, v));
                         u
                     } else { "0".to_string() };
                     self.ensure_extern("declare i32 @jrg_masa_coba(ptr, ptr, i64, ptr, i64)", "jrg_masa_coba");
@@ -293,7 +320,7 @@ impl Codegen {
     fn masa_banyak(&mut self, e: &Expr, balap: bool, nama: &str, np: &str, nl: &str, span: Span) -> Result<Val, String> {
         let a = self.codegen_expr(e, None)?;
         let (t, n) = match &a.ty {
-            JrgType::Array(el, n) => match &**el { JrgType::Masa(t, _) => ((**t).clone(), Some(*n)), _ if *n == 0 => (JrgType::I64, Some(0)), _ => (JrgType::Never, None) },
+            JrgType::Array(el, n) => match &**el { JrgType::Masa(t, _) => ((**t).clone(), Some(*n)), _ if *n == 0 => (JrgType::lebar_mesin(), Some(0)), _ => (JrgType::Never, None) },
             JrgType::Slice(el) => match &**el { JrgType::Masa(t, _) => ((**t).clone(), None), _ => (JrgType::Never, None) },
             _ => (JrgType::Never, None),
         };
@@ -301,7 +328,7 @@ impl Codegen {
             return Err(super::galat::tandai(span, format!("{}: butuh array berisi `Future`/`Task`, dapat `{}`", nama, a.ty.display_name())));
         }
         if n == Some(0) && !balap {
-            return Ok(Val { text: "zeroinitializer".into(), ty: JrgType::Array(Box::new(JrgType::I64), 0) });
+            return Ok(Val { text: "zeroinitializer".into(), ty: JrgType::Array(Box::new(JrgType::lebar_mesin()), 0) });
         }
         let elem = JrgType::Masa(Box::new(t.clone()), false);
         let (ptr, len) = self.bagian_koleksi_pub(&a, &elem);
@@ -377,8 +404,8 @@ impl Codegen {
                     self.emit(format!("call void @jrg_chan_close(ptr {})", cv.text));
                     Ok(Val::unit())
                 }
-                "len" => { let r = self.chan_info(&cv, 0); Ok(Val { text: r, ty: JrgType::I64 }) }
-                "cap" => { let r = self.chan_info(&cv, 1); Ok(Val { text: r, ty: JrgType::I64 }) }
+                "len" => { let r = self.chan_info(&cv, 0); Ok(Val { text: r, ty: JrgType::lebar_mesin() }) }
+                "cap" => { let r = self.chan_info(&cv, 1); Ok(Val { text: r, ty: JrgType::lebar_mesin() }) }
                 "is_closed" => { let r = self.chan_info(&cv, 2); Ok(bool_dari(self, r, "i64")) }
                 "has_value" => { let r = self.chan_info(&cv, 3); Ok(bool_dari(self, r, "i64")) }
                 "try_send" => {

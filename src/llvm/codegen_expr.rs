@@ -17,7 +17,7 @@ pub fn fmt_hexfloat(v: f64) -> String {
 /// Tipe yang dipakai sebuah literal kalau TIDAK ada konteks yang memberinya.
 fn tipe_literal_tanpa_konteks(lit: &LitKind) -> Option<JrgType> {
     match lit {
-        LitKind::Int(_) => Some(JrgType::I64),
+        LitKind::Int(_, l) => Some(JrgType::dari_label(*l)),
         LitKind::Float(_) => Some(JrgType::F64),
         _ => None,
     }
@@ -34,7 +34,7 @@ pub(crate) fn tipe_bawaan_ekspresi(e: &Expr) -> Option<JrgType> {
 
 fn is_malleable_literal(e: &Expr) -> bool {
     match e {
-        Expr::Literal(LitKind::Int(_), _) | Expr::Literal(LitKind::Float(_), _) => true,
+        Expr::Literal(LitKind::Int(_, _), _) | Expr::Literal(LitKind::Float(_), _) => true,
         Expr::Unary { op: UnaryOp::Neg, expr, .. } => is_malleable_literal(expr),
         // `[]` termasuk di sini karena sifatnya PERSIS sama dengan literal angka:
         // tipenya belum ditentukan sampai konteks memberinya.
@@ -43,12 +43,28 @@ fn is_malleable_literal(e: &Expr) -> bool {
     }
 }
 
+/// Operator aritmetika/bit atas literal bulat saja, dengan setidaknya satu literal di luar `i64`.
+fn pohon_literal_lebar(e: &Expr) -> bool {
+    fn pohon(e: &Expr, lebar: &mut bool) -> bool {
+        match e {
+            Expr::Literal(LitKind::Int(n, _), _) => { if *n > i64::MAX as u128 { *lebar = true; } true }
+            Expr::Unary { op: UnaryOp::Neg, expr, .. } => pohon(expr, lebar),
+            Expr::Binary { op, lhs, rhs, .. } => matches!(op, BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul
+                | BinaryOp::Div | BinaryOp::Rem | BinaryOp::BitAnd | BinaryOp::BitOr | BinaryOp::BitXor)
+                && pohon(lhs, lebar) && pohon(rhs, lebar),
+            _ => false,
+        }
+    }
+    let mut lebar = false;
+    pohon(e, &mut lebar) && lebar
+}
+
 /// Eksponen bulat negatif yang DITULIS (`2 ** -1`): hasilnya pecahan, seperti di dua mesin
 /// lain, dan tipenya bisa diputuskan saat kompilasi karena tandanya terlihat di sumber.
 pub(crate) fn eksponen_negatif_tertulis(e: &Expr) -> Option<f64> {
     match e {
         Expr::Unary { op: UnaryOp::Neg, expr, .. } => match expr.as_ref() {
-            Expr::Literal(LitKind::Int(n), _) if *n > 0 => Some(-(*n as f64)),
+            Expr::Literal(LitKind::Int(n, _), _) if *n > 0 => Some(-(*n as f64)),
             _ => None,
         },
         _ => None,
@@ -58,11 +74,11 @@ pub(crate) fn eksponen_negatif_tertulis(e: &Expr) -> Option<f64> {
 /// Ubah literal pola menjadi ekspresi (`-5` di pola disimpan parser sebagai `Int((-5) as u128)`).
 fn expr_dari_lit_pola(lit: &LitKind, span: Span) -> Expr {
     match lit {
-        LitKind::Int(n) if (*n as i128) < 0 => {
+        LitKind::Int(n, _) if (*n as i128) < 0 => {
             let pos = (*n as i128).wrapping_neg() as u128;
             Expr::Unary {
                 op: UnaryOp::Neg,
-                expr: Box::new(Expr::Literal(LitKind::Int(pos), span)),
+                expr: Box::new(Expr::Literal(LitKind::bulat(pos), span)),
                 span,
             }
         }
@@ -89,6 +105,13 @@ impl Codegen {
             Expr::Literal(lit, span) => self.codegen_literal(lit, expected, *span),
             Expr::Ident(name, span) => self.codegen_ident(name, expected, *span),
             Expr::Unary { op, expr, span } => self.codegen_unary(op, expr, expected, *span),
+            Expr::Binary { op, lhs, rhs, span } if expected.is_some_and(|t| t.is_int() && *t != JrgType::int_bawaan()) && pohon_literal_lebar(expr) => {
+                // Pohon literal bulat yang memuat literal di luar 64 bit (`f(18446744073709551616 / 2)` ke `i128`):
+                // dihitung di tipe petunjuknya — dulu literalnya ditolak sebagai `int` walau tempatnya lebih lebar.
+                let lv = self.codegen_expr(lhs, expected)?;
+                let rv = self.codegen_expr(rhs, expected)?;
+                self.gabung_biner_nilai(op, lv, Some(lhs), rv, Some(rhs), true, *span)
+            }
             Expr::Binary { op, lhs, rhs, span } => self.codegen_binary(op, lhs, rhs, *span),
             Expr::Ternary { cond, then, else_, span } => self.codegen_ternary(cond, then, else_, expected, *span),
             Expr::Pipe { lhs, rhs, span } => self.codegen_pipe(lhs, rhs, expected, *span),
@@ -149,7 +172,7 @@ impl Codegen {
 
     fn codegen_literal(&mut self, lit: &LitKind, expected: Option<&JrgType>, _span: Span) -> Result<Val, String> {
         match lit {
-            LitKind::Int(v) => {
+            LitKind::Int(v, _) => {
                 // Literal bulat tetap bulat di tempat bertipe pecahan, seperti di dua mesin lain;
                 // tempat yang menyimpannya menolak (`pesan_ganti_jenis`), aritmetika mempromosikannya.
                 let ty = match expected {
@@ -235,10 +258,12 @@ impl Codegen {
     fn codegen_unary(&mut self, op: &UnaryOp, e: &Expr, expected: Option<&JrgType>, span: Span) -> Result<Val, String> {
         match op {
             UnaryOp::Neg => {
-                let hint = expected.cloned();
+                // Petunjuk tak bertanda tidak dipakai: `a > -1` atas `uint` dulu menurunkan `-1` sebagai `u64` lalu
+                // gagal "tidak muat"; acuan menjawab `false`/`true`. Sebagai `int`, pembandingan campurnya tepat.
+                let hint = expected.filter(|t| !(t.is_int() && !t.is_signed_int())).cloned();
                 // `-9223372036854775808`: literalnya sendiri satu di atas batas, negasinya muat.
-                if let Expr::Literal(LitKind::Int(n), _) = e {
-                    let ty = match &hint { Some(t) if t.is_int() => t.clone(), _ => JrgType::I64 };
+                if let Expr::Literal(LitKind::Int(n, l), _) = e {
+                    let ty = match &hint { Some(t) if t.is_int() => t.clone(), _ => JrgType::dari_label(*l) };
                     let (lo, hi) = super::codegen_konversi::jangkauan(&ty);
                     if lo < 0 && *n == hi as u128 + 1 && !hint.as_ref().is_some_and(|t| t.is_float()) {
                         return Ok(Val { text: lo.to_string(), ty });
@@ -259,8 +284,7 @@ impl Codegen {
                     ));
                     Ok(Val { text: r, ty: v.ty })
                 } else if v.ty.is_int() {
-                    let nol = Val { text: "0".into(), ty: v.ty.clone() };
-                    Ok(self.hitung_terperiksa(&BinaryOp::Sub, &nol, &v))
+                    Ok(self.negasi_terperiksa(&v, 4))
                 } else {
                     Err(format!("operator unary `-` tidak berlaku untuk tipe `{}`", v.ty))
                 }
@@ -341,7 +365,11 @@ impl Codegen {
         let angka_ke_non = matches!(op, BinaryOp::Eq | BinaryOp::Ne)
             && tipe_bawaan_ekspresi(e).is_some()
             && matches!(lawan, JrgType::Bool | JrgType::Rune);
-        if is_malleable_literal(e) && punya_hint && !angka_ke_non
+        // Literal negatif tidak ikut lawan tak bertanda (`a > -1` atas `uint`): koersi longgar membaca `-1` sebagai
+        // 18446744073709551615; sebagai `int` ia dibanding di lebar bersama dan jawabannya tepat.
+        let negatif_ke_tak_bertanda = matches!(e, Expr::Unary { op: UnaryOp::Neg, .. })
+            && lawan.is_int() && !lawan.is_signed_int();
+        if is_malleable_literal(e) && punya_hint && !angka_ke_non && !negatif_ke_tak_bertanda
             && skalar(&v.ty) && skalar(lawan) && boleh_ikut(&v.ty, lawan)
         {
             self.coerce_longgar(&v, lawan)
@@ -358,7 +386,7 @@ impl Codegen {
             match (e, t) {
                 (Expr::Array { elems, .. }, JrgType::Array(el, _) | JrgType::Slice(el)) => elems.iter().any(|x| beda(x, el)),
                 (Expr::Literal(lit, _), t) => {
-                    let j = match lit { LitKind::Int(_) => 0, LitKind::Float(_) => 1, LitKind::Str(_) | LitKind::RawStr(_) => 2,
+                    let j = match lit { LitKind::Int(_, _) => 0, LitKind::Float(_) => 1, LitKind::Str(_) | LitKind::RawStr(_) => 2,
                                         LitKind::Bool(_) => 3, _ => return false };
                     let k = if t.is_int() { 0 } else { match t { JrgType::F64 => 1, JrgType::Str => 2, JrgType::Bool => 3, _ => return false } };
                     j != k
@@ -367,6 +395,15 @@ impl Codegen {
             }
         }
         matches!(e, Expr::Array { .. }) && beda(e, petunjuk)
+    }
+
+    /// `[a] == [n]` dengan `a: uint`, `n: int`: petunjuk `[]uint` dari kiri dulu memaksa `n` ke `u64` (`-1` gagal "tidak
+    /// muat"); tanpa petunjuk kedua larik dibandingkan per elemen lewat jalur kotak, seperti acuan.
+    fn elemen_bertanda_ke_tak_bertanda(&self, op: &BinaryOp, e: &Expr, petunjuk: &JrgType) -> bool {
+        let banding = matches!(op, BinaryOp::Eq | BinaryOp::Ne | BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge);
+        let (Expr::Array { elems, .. }, JrgType::Array(el, _) | JrgType::Slice(el)) = (e, petunjuk) else { return false };
+        banding && el.is_int() && !el.is_signed_int() && elems.iter().any(|x| !matches!(x, Expr::Literal(..))
+            && self.peek_expr_type(x).is_some_and(|t| t.is_int() && t.is_signed_int()))
     }
 
     fn codegen_binary(&mut self, op: &BinaryOp, lhs: &Expr, rhs: &Expr, span: Span) -> Result<Val, String> {
@@ -394,7 +431,7 @@ impl Codegen {
             let lv = if (Self::punya_penunjuk(&lv.ty) || self.isi_dalam_perlu_salin(&lv.ty))
                 && self.akar_var_modul(lhs) && self.bisa_menulis_modul(rhs) { self.salin_dalam(&lv) } else { lv };
             let h = Self::petunjuk_biner(&lv.ty);
-            let h = h.filter(|t| !Self::literal_larik_lain(op, rhs, t));
+            let h = h.filter(|t| !Self::literal_larik_lain(op, rhs, t) && !self.elemen_bertanda_ke_tak_bertanda(op, rhs, t));
             let rv = self.codegen_expr(rhs, h.as_ref())?;
             let rv = if rhs_malleable {
                 self.koersi_dengan_lawan(op, rhs, rv, &lv.ty, h.is_some())
@@ -431,7 +468,7 @@ impl Codegen {
         if banding && ((bulat_64(&lv.ty) && rv.ty.is_float()) || (lv.ty.is_float() && bulat_64(&rv.ty))) {
             let kiri_bulat = lv.ty.is_int();
             let (iv, fv) = if kiri_bulat { (&lv, &rv) } else { (&rv, &lv) };
-            let i = self.coerce_longgar(iv, &JrgType::I64);
+            let i = self.coerce_longgar(iv, &JrgType::lebar_mesin());
             let f = self.coerce_longgar(fv, &JrgType::F64);
             self.ensure_extern("declare i32 @jrg_banding_if(i64, double)", "jrg_banding_if");
             let r = self.fresh("bif.");
@@ -473,7 +510,7 @@ impl Codegen {
         let rhs = expr_dari_lit_pola(lit, span);
         let rhs_malleable = is_malleable_literal(&rhs);
         let (h, boleh_koersi) = match lit {
-            LitKind::Int(n) if lv.ty.is_int() => {
+            LitKind::Int(n, _) if lv.ty.is_int() => {
                 let val = *n as i128;
                 let (lo, hi) = super::codegen_konversi::jangkauan(&lv.ty);
                 if val >= lo && val <= hi {
@@ -728,8 +765,21 @@ impl Codegen {
             JrgType::Array(e, _) | JrgType::Slice(e) => Some(JrgType::Slice(Box::new(super::codegen_any::luruh(e)))),
             _ => None,
         };
+        let elemen = |t: &JrgType| match t { JrgType::Slice(e) => Some((**e).clone()), _ => None };
         let (lv, rv) = match (sebagai_slice(&lv.ty), sebagai_slice(&rv.ty)) {
             (Some(a), Some(b)) if a == b && lv.ty != rv.ty => (self.coerce_longgar(&lv, &a), self.coerce_longgar(&rv, &b)),
+            // Elemen bulat beda lebar/tanda (`[]uint` lawan `[]int`): dilebarkan per elemen ke tipe yang memuat keduanya,
+            // seperti operator banding atas dua bulat; jalur kotak di bawah menolak `u64` di atas 2^63.
+            (Some(a), Some(b)) if matches!(op, BinaryOp::Eq | BinaryOp::Ne | BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge)
+                && elemen(&a).zip(elemen(&b)).and_then(|(x, y)| Self::int_bersama(&x, &y)).is_some() => {
+                let (ea, eb) = (elemen(&a).unwrap(), elemen(&b).unwrap());
+                let t = Self::int_bersama(&ea, &eb).unwrap();
+                let (la, rb) = (self.coerce_longgar(&lv, &a), self.coerce_longgar(&rv, &b));
+                match (self.ubah_tiap_elemen(&la, &ea, &t), self.ubah_tiap_elemen(&rb, &eb, &t)) {
+                    (Some(x), Some(y)) => (x, y),
+                    _ => (self.coerce(&lv, &JrgType::Any), self.coerce(&rv, &JrgType::Any)),
+                }
+            }
             // Elemen berjenis lain (`[2] > [1.5]`, `[1] != ["a"]`): dibandingkan lewat jalur kotak per elemen, seperti
             // acuan — dulu ditolak saat kompilasi ("`float` sebagai `int`").
             (Some(a), Some(b)) if a != b && matches!(op, BinaryOp::Eq | BinaryOp::Ne | BinaryOp::Lt | BinaryOp::Le
@@ -761,13 +811,17 @@ impl Codegen {
         // Aritmetika atas dua bilangan bulat beda lebar atau tanda: dikerjakan di tipe
         // terkecil yang memuat keduanya, dengan pemeriksaan luapan milik tipe itu.
         let (lv, rv) = match Self::int_bersama(&lv.ty, &rv.ty) {
-            Some(t) if !banding && !matches!(op, BinaryOp::Shl | BinaryOp::Shr) =>
+            Some(t) if !banding && !matches!(op, BinaryOp::Shl | BinaryOp::Shr)
+                && !(*op == BinaryOp::Pow && lv.ty == JrgType::U64) =>
                 (self.coerce_longgar(&lv, &t), self.coerce_longgar(&rv, &t)),
             _ => (lv, rv),
         };
 
         if let Some(v) = Self::banding_beda_golongan(op, &lv.ty, &rv.ty) { return Ok(v); }
-        if lv.ty != rv.ty {
+        // `<<`/`>>`: jumlah bulat bertipe apa pun — `geser_terperiksa` memeriksanya di tipenya sendiri (dulu `a >> n` atas
+        // `a: i128`, `n: int` ditolak saat kompilasi).
+        let geser_bulat = matches!(op, BinaryOp::Shl | BinaryOp::Shr) && lv.ty.is_int() && rv.ty.is_int();
+        if lv.ty != rv.ty && !geser_bulat && !(*op == BinaryOp::Pow && lv.ty == JrgType::U64 && rv.ty.is_int()) {
             // Kalimat BERSAMA, dan tipenya ditulis dengan nama BAHASA (`int`, bukan
             // `i64`).
             let (mut ki, mut ka) = (lv.ty.nama_typeof(), rv.ty.nama_typeof());
@@ -918,12 +972,14 @@ impl Codegen {
         let ok = self.fresh_label("muat.");
         self.terminate_unlikely_true(&both, &bad, &ok);
         self.start_block(bad);
+        if bit > 64 { self.panik_luber128(lv, rv, 3); } else {
         let (a, b) = (self.ke_i64_tampil(lv), self.ke_i64_tampil(rv));
         self.ensure_extern(
             "declare void @jrg_panic_luber(i64, i64, i32, i32, i32) cold nounwind noreturn",
             "jrg_panic_luber",
         );
         self.emit(format!("call void @jrg_panic_luber(i64 {}, i64 {}, i32 3, i32 {}, i32 1)", a, b, bit));
+        }
         self.terminate("unreachable".to_string());
         self.start_block(ok);
         rv.text.clone()
@@ -938,11 +994,22 @@ impl Codegen {
 
     /// `awal`: nama builtin di depan kalimat luapannya (`atomic::add: `), seperti di acuan.
     pub(crate) fn hitung_terperiksa_awal(&mut self, op: &BinaryOp, lv: &Val, rv: &Val, awal: &str) -> Val {
+        self.hitung_terperiksa_inti(op, lv, rv, awal, None)
+    }
+
+    /// `0 - x` yang ditulis pemakai sebagai `-x` (kode 4) atau `math::abs(x)` (kode 5): kalimatnya menyebut tulisan itu.
+    pub(crate) fn negasi_terperiksa(&mut self, v: &Val, kode: i32) -> Val {
+        let nol = Val { text: "0".into(), ty: v.ty.clone() };
+        self.hitung_terperiksa_inti(&BinaryOp::Sub, &nol, v, "", Some(kode))
+    }
+
+    fn hitung_terperiksa_inti(&mut self, op: &BinaryOp, lv: &Val, rv: &Val, awal: &str, tampil: Option<i32>) -> Val {
         let t = lv.ty.llvm_ty();
         let bertanda = lv.ty.is_signed_int();
         let (nama, kode) = match op {
             BinaryOp::Add => ("add", 0), BinaryOp::Sub => ("sub", 1), _ => ("mul", 2),
         };
+        let kode = tampil.unwrap_or(kode);
         let intr = format!("llvm.{}{}.with.overflow.{}", if bertanda { "s" } else { "u" }, nama, t);
         self.ensure_extern(&format!("declare {{ {}, i1 }} @{}({}, {})", t, intr, t, t), &intr);
         let p = self.fresh("cek.");
@@ -955,6 +1022,15 @@ impl Codegen {
         let ok = self.fresh_label("muat.");
         self.terminate_unlikely_true(&o, &bad, &ok);
         self.start_block(bad);
+        if lv.ty.int_bits().unwrap_or(64) > 64 && awal.is_empty() {
+            self.panik_luber128(lv, rv, kode);
+            self.terminate("unreachable".to_string());
+            self.start_block(ok);
+            let f = self.fresh("i.");
+            self.emit(format!("{} = {} {} {} {}, {}", f, nama, if bertanda { "nsw" } else { "nuw" }, t, lv.text, rv.text));
+            let _ = r;
+            return Val { text: f, ty: lv.ty.clone() };
+        }
         let (a, b) = (self.ke_i64_tampil(lv), self.ke_i64_tampil(rv));
         let ekor = format!("i64 {}, i64 {}, i32 {}, i32 {}, i32 {}",
             a, b, kode, lv.ty.int_bits().unwrap_or(64), if bertanda { 1 } else { 0 });
@@ -975,23 +1051,29 @@ impl Codegen {
         }
         self.terminate("unreachable".to_string());
         self.start_block(ok);
-        Val { text: r, ty: lv.ty.clone() }
+        // Hasilnya dihitung ulang dengan `nsw`/`nuw` di blok yang sudah lolos pemeriksaan (sama persis, karena luapan di
+        // sini mustahil): hasil `with.overflow` tidak membawa fakta itu. Fase 6d: `call_recursion` −8,5% jam,
+        // `match_dispatch` +2,8% (LLVM jadi mengubah rantai `if` ke `select`), total sembilan kernel −1,5%.
+        let f = self.fresh("i.");
+        self.emit(format!("{} = {} {} {} {}, {}", f, nama, if bertanda { "nsw" } else { "nuw" }, t, lv.text, rv.text));
+        let _ = r;
+        Val { text: f, ty: lv.ty.clone() }
     }
 
     /// Jumlah/indeks bulat sebagai `i64`, DIJENUHKAN: `u64`/`i128` di luar 64 bit jadi `i64::MAX`/`MIN`, jadi pemeriksaan
     /// batas sesudahnya menolak atau menjepitnya seperti acuan, bukan membaca bit bawahnya (AGI-20261119-49, -20-02).
     pub(crate) fn jenuh_i64(&mut self, nv: &Val) -> Val {
-        if !matches!(nv.ty, JrgType::U64 | JrgType::I128 | JrgType::U128) { return self.coerce_longgar(nv, &JrgType::I64); }
+        if !matches!(nv.ty, JrgType::U64 | JrgType::I128 | JrgType::U128) { return self.coerce_longgar(nv, &JrgType::lebar_mesin()); }
         let t = nv.ty.llvm_ty();
         let unsigned = !nv.ty.is_signed_int();
         let (a, b, s1, s2) = (self.fresh("jnh."), self.fresh("jnh."), self.fresh("jnh."), self.fresh("jnh."));
         self.emit(format!("{} = icmp {} {} {}, 9223372036854775807", a, if unsigned { "ugt" } else { "sgt" }, t, nv.text));
-        let p = self.coerce_longgar(nv, &JrgType::I64);
+        let p = self.coerce_longgar(nv, &JrgType::lebar_mesin());
         self.emit(format!("{} = select i1 {}, i64 9223372036854775807, i64 {}", s1, a, p.text));
-        if unsigned { return Val { text: s1, ty: JrgType::I64 }; }
+        if unsigned { return Val { text: s1, ty: JrgType::lebar_mesin() }; }
         self.emit(format!("{} = icmp slt {} {}, -9223372036854775808", b, t, nv.text));
         self.emit(format!("{} = select i1 {}, i64 -9223372036854775808, i64 {}", s2, b, s1));
-        Val { text: s2, ty: JrgType::I64 }
+        Val { text: s2, ty: JrgType::lebar_mesin() }
     }
 
     /// `v` sebagai `i64` untuk operator yang dihitung 64 bit; `u64`/`i128`/`u128` yang tidak muat ditolak saat jalan.
@@ -1009,10 +1091,32 @@ impl Codegen {
             let vv = v.clone();
             self.gagal_bila(&c, |cg| cg.panik_sisip(&pesan, &super::codegen_konversi::Cetak::Bulat(vv)));
         }
-        self.coerce_longgar(v, &JrgType::I64)
+        self.coerce_longgar(v, &JrgType::lebar_mesin())
     }
 
     /// Perlebar bilangan bulat ke `i64` untuk dicetak di kalimat galat.
+    /// Luapan 128 bit: operan dikirim utuh ke `@jrg_panic_luber128` (dulu dipotong ke 64 bit, `MAX + 1` tertulis `-1 + 1`).
+    fn panik_luber128(&mut self, lv: &Val, rv: &Val, kode: i32) {
+        self.ensure_extern("declare void @jrg_panic_luber128(i64, i64, i64, i64, i32, i32) cold nounwind noreturn",
+            "jrg_panic_luber128");
+        let mut kata = Vec::new();
+        for v in [lv, rv] {
+            let w = if v.ty.int_bits().unwrap_or(64) > 64 { v.text.clone() } else {
+                let r = self.fresh("lbr.");
+                let cara = if v.ty.is_signed_int() { "sext" } else { "zext" };
+                self.emit(format!("{} = {} {} {} to i128", r, cara, v.ty.llvm_ty(), v.text));
+                r
+            };
+            let (lo, sh, hi) = (self.fresh("lo."), self.fresh("sh."), self.fresh("hi."));
+            self.emit(format!("{} = trunc i128 {} to i64", lo, w));
+            self.emit(format!("{} = lshr i128 {}, 64", sh, w));
+            self.emit(format!("{} = trunc i128 {} to i64", hi, sh));
+            kata.push(format!("i64 {}, i64 {}", lo, hi));
+        }
+        let bertanda = if lv.ty.is_signed_int() { 1 } else { 0 };
+        self.emit(format!("call void @jrg_panic_luber128({}, {}, i32 {}, i32 {})", kata[0], kata[1], kode, bertanda));
+    }
+
     fn ke_i64_tampil(&mut self, v: &Val) -> String {
         let t = v.ty.llvm_ty();
         if t == "i64" { return v.text.clone(); }
@@ -1056,7 +1160,8 @@ impl Codegen {
         self.emit(format!("{} = select i1 {}, {} {}, {} {}", jepit, lebar, t, bit - 1, t, y.text));
         let instr = if ke_kiri { "shl" } else if signed { "ashr" } else { "lshr" };
         self.emit(format!("{} = {} {} {}, {}", mentah, instr, t, lv.text, jepit));
-        if ke_kiri {
+        // `i128` selebar acuan, dan acuan menggeser pola bitnya apa adanya (`3 << 127` = MIN): cuma jumlahnya diperiksa.
+        if ke_kiri && lv.ty != JrgType::I128 {
             // Ke kiri sah cuma kalau tidak ada bit yang dibuang: digeser balik harus sama lagi.
             let (ada, luber, b2) = (self.fresh("gs.ada."), self.fresh("gs.lbh."), self.fresh("gs.brk."));
             self.emit(format!("{} = icmp ne {} {}, 0", ada, t, lv.text));
@@ -1072,15 +1177,36 @@ impl Codegen {
         let ok = self.fresh_label("geser.ok.");
         self.terminate_unlikely_true(&buruk, &bad, &ok);
         self.start_block(bad);
-        self.ensure_extern(
-            "declare void @jrg_panic_geser(i64, i64, i32, i32) cold nounwind noreturn",
-            "jrg_panic_geser",
-        );
-        let (x64, y64) = (self.ke_i64_tampil(lv), self.ke_i64_tampil(rv));
         // Bit 1 `ke_kiri`: jumlahnya tak bertanda, jadi dicetak sebagai `u64`.
-        let bendera = (if ke_kiri { 1 } else { 0 }) | (if rsigned { 0 } else { 2 });
-        self.emit(format!("call void @jrg_panic_geser(i64 {}, i64 {}, i32 {}, i32 {})",
-            x64, y64, bendera, if signed { bit as i32 } else { -(bit as i32) }));
+        let bendera = (if ke_kiri { 1 } else { 0 }) | (if rsigned || rbit > 64 { 0 } else { 2 });
+        let lebar_bit = if signed { bit as i32 } else { -(bit as i32) };
+        if bit > 64 || rbit > 64 {
+            // Kiri atau jumlah 128 bit: keduanya dikirim utuh (dulu dipotong, `2^64` tertulis `0`).
+            self.ensure_extern("declare void @jrg_panic_geser128(i64, i64, i64, i64, i32, i32) cold nounwind noreturn",
+                "jrg_panic_geser128");
+            let mut kata = Vec::new();
+            for v in [lv, rv] {
+                let w = if v.ty.int_bits().unwrap_or(64) > 64 { v.text.clone() } else {
+                    let r = self.fresh("lbr.");
+                    self.emit(format!("{} = {} {} {} to i128", r, if v.ty.is_signed_int() { "sext" } else { "zext" }, v.ty.llvm_ty(), v.text));
+                    r
+                };
+                let (lo, sh, hi) = (self.fresh("lo."), self.fresh("sh."), self.fresh("hi."));
+                self.emit(format!("{} = trunc i128 {} to i64", lo, w));
+                self.emit(format!("{} = lshr i128 {}, 64", sh, w));
+                self.emit(format!("{} = trunc i128 {} to i64", hi, sh));
+                kata.push(format!("i64 {}, i64 {}", lo, hi));
+            }
+            self.emit(format!("call void @jrg_panic_geser128({}, {}, i32 {}, i32 {})", kata[0], kata[1], bendera & 1, lebar_bit));
+        } else {
+            let y64 = self.ke_i64_tampil(rv);
+            self.ensure_extern(
+                "declare void @jrg_panic_geser(i64, i64, i32, i32) cold nounwind noreturn",
+                "jrg_panic_geser",
+            );
+            let x64 = self.ke_i64_tampil(lv);
+            self.emit(format!("call void @jrg_panic_geser(i64 {}, i64 {}, i32 {}, i32 {})", x64, y64, bendera, lebar_bit));
+        }
         self.terminate("unreachable".to_string());
         self.start_block(ok);
         // `ashr` yang dijepit sudah benar (semua bit jadi bit tanda); dua lainnya jadi nol.
@@ -1117,6 +1243,51 @@ impl Codegen {
         Val { text: r, ty: JrgType::F64 }
     }
 
+    /// `@jrg.ipow`: kuadrat-dan-kali di IR. Luapan di sini berarti hasil sebenarnya tidak muat 64 bit (tiap hasil antara
+    /// tidak lebih besar dari hasil akhir), jadi jalur gagal — juga eksponen negatif — menyerahkan ke `jrg_ipow_i64`,
+    /// yang menghitung ulang lalu berhenti dengan kalimatnya sendiri; situsnya dipasang di jalur itu saja.
+    fn pastikan_ipow(&mut self) {
+        if !self.declared_externs.insert("jrg.ipow".to_string()) { return; }
+        self.ensure_extern("declare i64 @jrg_ipow_i64(i64, i64)", "jrg_ipow_i64");
+        self.ensure_extern("declare {i64, i1} @llvm.smul.with.overflow.i64(i64, i64)", "llvm.smul.with.overflow.i64");
+        self.tambah_definisi("define internal i64 @jrg.ipow(i64 %b, i64 %e, i32 %s) nounwind {\n\
+entry:\n  %neg = icmp slt i64 %e, 0\n  br i1 %neg, label %gagal, label %kepala\n\
+kepala:\n  %acc = phi i64 [1, %entry], [%acc1, %kuadrat]\n  %x = phi i64 [%b, %entry], [%x2, %kuadrat]\n\
+  %k = phi i64 [%e, %entry], [%k1, %kuadrat]\n  %ganjil = trunc i64 %k to i1\n  br i1 %ganjil, label %kali, label %geser\n\
+kali:\n  %m = call {i64, i1} @llvm.smul.with.overflow.i64(i64 %acc, i64 %x)\n  %mv = extractvalue {i64, i1} %m, 0\n\
+  %mo = extractvalue {i64, i1} %m, 1\n  br i1 %mo, label %gagal, label %geser, !prof !0\n\
+geser:\n  %acc1 = phi i64 [%acc, %kepala], [%mv, %kali]\n  %k1 = lshr i64 %k, 1\n  %habis = icmp eq i64 %k1, 0\n\
+  br i1 %habis, label %selesai, label %kuadrat\n\
+kuadrat:\n  %q = call {i64, i1} @llvm.smul.with.overflow.i64(i64 %x, i64 %x)\n  %x2 = extractvalue {i64, i1} %q, 0\n\
+  %qo = extractvalue {i64, i1} %q, 1\n  br i1 %qo, label %gagal, label %kepala, !prof !0\n\
+selesai:\n  ret i64 %acc1\n\
+gagal:\n  %pasang = icmp sge i32 %s, 0\n  br i1 %pasang, label %situs, label %runtime\n\
+situs:\n  store i32 %s, ptr @jrg_situs\n  br label %runtime\n\
+runtime:\n  %r = call i64 @jrg_ipow_i64(i64 %b, i64 %e) cold\n  ret i64 %r\n}\n".to_string());
+    }
+
+    /// `@jrg.ipow` untuk alas `u64`: dikali tak bertanda, jadi hasil 2^63..2^64-1 (`(2 as uint) ** 63`) sah; dulu lewat
+    /// `ipow` bertanda dan ditolak "tidak muat di 64 bit bertanda".
+    fn pastikan_upow(&mut self) {
+        if !self.declared_externs.insert("jrg.upow".to_string()) { return; }
+        self.ensure_extern("declare i64 @jrg_upow_u64(i64, i64)", "jrg_upow_u64");
+        self.ensure_extern("declare {i64, i1} @llvm.umul.with.overflow.i64(i64, i64)", "llvm.umul.with.overflow.i64");
+        self.tambah_definisi("define internal i64 @jrg.upow(i64 %b, i64 %e, i32 %s) nounwind {\n\
+entry:\n  %neg = icmp slt i64 %e, 0\n  br i1 %neg, label %gagal, label %kepala\n\
+kepala:\n  %acc = phi i64 [1, %entry], [%acc1, %kuadrat]\n  %x = phi i64 [%b, %entry], [%x2, %kuadrat]\n\
+  %k = phi i64 [%e, %entry], [%k1, %kuadrat]\n  %ganjil = trunc i64 %k to i1\n  br i1 %ganjil, label %kali, label %geser\n\
+kali:\n  %m = call {i64, i1} @llvm.umul.with.overflow.i64(i64 %acc, i64 %x)\n  %mv = extractvalue {i64, i1} %m, 0\n\
+  %mo = extractvalue {i64, i1} %m, 1\n  br i1 %mo, label %gagal, label %geser, !prof !0\n\
+geser:\n  %acc1 = phi i64 [%acc, %kepala], [%mv, %kali]\n  %k1 = lshr i64 %k, 1\n  %habis = icmp eq i64 %k1, 0\n\
+  br i1 %habis, label %selesai, label %kuadrat\n\
+kuadrat:\n  %q = call {i64, i1} @llvm.umul.with.overflow.i64(i64 %x, i64 %x)\n  %x2 = extractvalue {i64, i1} %q, 0\n\
+  %qo = extractvalue {i64, i1} %q, 1\n  br i1 %qo, label %gagal, label %kepala, !prof !0\n\
+selesai:\n  ret i64 %acc1\n\
+gagal:\n  %pasang = icmp sge i32 %s, 0\n  br i1 %pasang, label %situs, label %runtime\n\
+situs:\n  store i32 %s, ptr @jrg_situs\n  br label %runtime\n\
+runtime:\n  %r = call i64 @jrg_upow_u64(i64 %b, i64 %e) cold\n  ret i64 %r\n}\n".to_string());
+    }
+
     pub fn pow_binop(&mut self, lv: &Val, rv: &Val, span: Span) -> Result<Val, String> {
         if lv.ty == JrgType::Any || rv.ty == JrgType::Any {
             return self.arith_any(&BinaryOp::Pow, lv, rv, span);
@@ -1139,24 +1310,49 @@ impl Codegen {
             let out = Val { text: r, ty: JrgType::F64 };
             return Ok(if lv.ty.is_float() { self.coerce_longgar(&out, &lv.ty) } else { out });
         }
+        if lv.ty == JrgType::U64 && rv.ty.is_int() {
+            self.pastikan_upow();
+            let r64 = self.ke_i64_terperiksa(rv, "**");
+            let r = self.fresh("upow.");
+            let situs = self.situs_untuk_runtime();
+            self.emit(format!("{} = call i64 @jrg.upow(i64 {}, i64 {}, i32 {})", r, lv.text, r64.text, situs));
+            return Ok(Val { text: r, ty: JrgType::U64 });
+        }
+        if lv.ty == JrgType::I128 && rv.ty.is_int() {
+            // `i128 ** n` di 128 bit (dulu alasnya dipotong ke 64 bit, `3 ** 70` ditolak).
+            self.ensure_extern("declare void @jrg_ipow_i128(i64, i64, i64, ptr)", "jrg_ipow_i128");
+            let r64 = self.ke_i64_terperiksa(rv, "**");
+            let (lo, sh, hi) = (self.fresh("lo."), self.fresh("sh."), self.fresh("hi."));
+            self.emit(format!("{} = trunc i128 {} to i64", lo, lv.text));
+            self.emit(format!("{} = lshr i128 {}, 64", sh, lv.text));
+            self.emit(format!("{} = trunc i128 {} to i64", hi, sh));
+            let keluar = self.alloca_raw("ipw128.", "i128", Some(16));
+            self.emit(format!("call void @jrg_ipow_i128(i64 {}, i64 {}, i64 {}, ptr {})", lo, hi, r64.text, keluar));
+            return Ok(self.load_place(&keluar, &JrgType::I128));
+        }
         if lv.ty.is_int() {
-            self.ensure_extern("declare i64 @jrg_ipow_i64(i64, i64)", "jrg_ipow_i64");
+            self.pastikan_ipow();
             // Operand di luar 64 bit dan hasil yang tidak muat di tipe kirinya ditolak, bukan dipotong (AGI-20261119-49).
             let l64 = self.ke_i64_terperiksa(lv, "**");
             let r64 = self.ke_i64_terperiksa(rv, "**");
             let r = self.fresh("ipow.");
-            self.emit(format!("{} = call i64 @jrg_ipow_i64(i64 {}, i64 {})", r, l64.text, r64.text));
-            let out = Val { text: r, ty: JrgType::I64 };
+            let situs = self.situs_untuk_runtime();
+            self.emit(format!("{} = call i64 @jrg.ipow(i64 {}, i64 {}, i32 {})", r, l64.text, r64.text, situs));
+            let out = Val { text: r, ty: JrgType::lebar_mesin() };
             if !matches!(lv.ty, JrgType::I64 | JrgType::I128 | JrgType::U128) {
                 let (lo, hi) = super::codegen_konversi::jangkauan(&lv.ty);
                 let (a, b, c) = (self.fresh("ipw."), self.fresh("ipw."), self.fresh("ipw."));
                 self.emit(format!("{} = icmp slt i64 {}, {}", a, out.text, lo.max(i64::MIN as i128)));
                 self.emit(format!("{} = icmp sgt i64 {}, {}", b, out.text, hi.min(i64::MAX as i128)));
                 self.emit(format!("{} = or i1 {}, {}", c, a, b));
-                let pesan = format!("hasil `**` = {} tidak muat di `{}` backend LLVM (dua mesin lain menghitung di 128 bit) \
-                    — jalankan tanpa `--emit-llvm`, atau pakai `int`", super::codegen_konversi::PENANDA, lv.ty.display_name());
-                let o = out.clone();
-                self.gagal_bila(&c, |cg| cg.panik_sisip(&pesan, &super::codegen_konversi::Cetak::Bulat(o)));
+                // Kalimat luapan bersama `+ - * /`, dengan kedua operannya (dulu cuma hasilnya).
+                let (bit, bertanda) = (lv.ty.int_bits().unwrap_or(64), lv.ty.is_signed_int() as i32);
+                let (l, r) = (l64.text.clone(), r64.text.clone());
+                self.gagal_bila(&c, |cg| {
+                    cg.ensure_extern("declare void @jrg_panic_luber(i64, i64, i32, i32, i32) cold nounwind noreturn", "jrg_panic_luber");
+                    cg.emit(format!("call void @jrg_panic_luber(i64 {}, i64 {}, i32 6, i32 {}, i32 {})", l, r, bit, bertanda));
+                    cg.terminate("unreachable".to_string());
+                });
             }
             return Ok(self.coerce_longgar(&out, &lv.ty));
         }
@@ -1617,7 +1813,7 @@ impl Codegen {
                                   self.fresh_label("st.usai."));
         self.terminate(format!("br label %{}", cek));
         self.start_block(cek.clone());
-        let iv = self.load_place(&i, &JrgType::I64);
+        let iv = self.load_place(&i, &JrgType::lebar_mesin());
         let c = self.fresh("stc.");
         self.emit(format!("{} = icmp slt i64 {}, {}", c, iv.text, n));
         self.terminate(format!("br i1 {}, label %{}, label %{}", c, badan, usai));
@@ -1627,7 +1823,7 @@ impl Codegen {
         let ev = self.load_place(&ep, elem);
         let baru = self.salin_dalam(&ev);
         self.emit(format!("store {} {}, ptr {}", elem.llvm_ty(), baru.text, ep));
-        let iv2 = self.load_place(&i, &JrgType::I64);
+        let iv2 = self.load_place(&i, &JrgType::lebar_mesin());
         let inc = self.fresh("stn.");
         self.emit(format!("{} = add i64 {}, 1", inc, iv2.text));
         self.emit(format!("store i64 {}, ptr {}", inc, i));
@@ -1897,7 +2093,14 @@ impl Codegen {
         // Sasaran angka dan rune lewat aturan acuan; `bool`/`string` tetap
         // truthiness dan tampilan biasa.
         if let Some(s) = super::codegen_konversi::Sasaran::dari_tipe(ty) {
-            let v = self.codegen_expr(e, None)?;
+            // Literal bulat ke sasaran yang lebih lebar dari `i64` (`18446744073709551615 as uint`) diturunkan langsung
+            // di tipe itu; tanpa petunjuk ia diperiksa sebagai `int` 64 bit dan ditolak, padahal acuan menerimanya.
+            let lebar = match e {
+                Expr::Literal(LitKind::Int(..), _) => self.resolve_type_pub(ty).ok()
+                    .filter(|t| matches!(t, JrgType::U64 | JrgType::U128 | JrgType::I128)),
+                _ => None,
+            };
+            let v = self.codegen_expr(e, lebar.as_ref())?;
             return self.cast_eksplisit(&v, &s, span);
         }
         let target = self.resolve_type_pub(ty)?;
@@ -1950,14 +2153,79 @@ impl Codegen {
         Err(format!("cast dari `{}` ke `{}` tidak didukung", v.ty.display_name(), target.display_name()))
     }
 
+    /// `@jrg.lebar_bulat(v)`: jumlah karakter `str(v)` (tanda ikut) lewat perbandingan pangkat sepuluh, tanpa bagi;
+    /// `@jrg.tulis_bulat(v, ujung)`: tulis `str(v)` mundur dari `ujung`, dua digit sekali dari tabel "00".."99".
+    pub(crate) fn pastikan_tulis_bulat(&mut self) {
+        if !self.declared_externs.insert("jrg.tulis_bulat".to_string()) { return; }
+        self.tambah_definisi(format!("@jrg.tulis_bulat.dg = private unnamed_addr constant [200 x i8] c\"{}\", align 2\n\
+define internal i64 @jrg.lebar_bulat(i64 %v) nounwind readnone {{\n\
+entry:\n  %neg = icmp slt i64 %v, 0\n  %nv = sub i64 0, %v\n  %u = select i1 %neg, i64 %nv, i64 %v\n  br label %k\n\
+k:\n  %n = phi i64 [1, %entry], [%n1, %lanjut]\n  %p = phi i64 [10, %entry], [%p1, %lanjut]\n\
+  %lebih = icmp uge i64 %u, %p\n  %muat = icmp ult i64 %n, 19\n  %terus = and i1 %lebih, %muat\n\
+  br i1 %terus, label %lanjut, label %selesai\n\
+lanjut:\n  %n1 = add i64 %n, 1\n  %p1 = mul i64 %p, 10\n  br label %k\n\
+selesai:\n  %t = zext i1 %neg to i64\n  %r = add i64 %n, %t\n  ret i64 %r\n}}\n\
+define internal void @jrg.tulis_bulat(i64 %v, ptr %ujung) nounwind {{\n\
+entry:\n  %neg = icmp slt i64 %v, 0\n  %nv = sub i64 0, %v\n  %u = select i1 %neg, i64 %nv, i64 %v\n\
+  %besar0 = icmp uge i64 %u, 100\n  br i1 %besar0, label %dua, label %sisa\n\
+dua:\n  %x = phi i64 [%u, %entry], [%q, %dua]\n  %i = phi ptr [%ujung, %entry], [%i1, %dua]\n\
+  %q = udiv i64 %x, 100\n  %m = mul i64 %q, 100\n  %r = sub i64 %x, %m\n  %r2 = shl i64 %r, 1\n\
+  %ts = getelementptr inbounds i8, ptr @jrg.tulis_bulat.dg, i64 %r2\n  %pasang = load i16, ptr %ts, align 1\n\
+  %i1 = getelementptr i8, ptr %i, i64 -2\n  store i16 %pasang, ptr %i1, align 1\n\
+  %lagi = icmp uge i64 %q, 100\n  br i1 %lagi, label %dua, label %sisa\n\
+sisa:\n  %y = phi i64 [%u, %entry], [%q, %dua]\n  %j = phi ptr [%ujung, %entry], [%i1, %dua]\n\
+  %dua_digit = icmp uge i64 %y, 10\n  br i1 %dua_digit, label %akhir2, label %akhir1\n\
+akhir2:\n  %y2 = shl i64 %y, 1\n  %ts2 = getelementptr inbounds i8, ptr @jrg.tulis_bulat.dg, i64 %y2\n\
+  %ps2 = load i16, ptr %ts2, align 1\n  %j2 = getelementptr i8, ptr %j, i64 -2\n  store i16 %ps2, ptr %j2, align 1\n\
+  br label %tanda\n\
+akhir1:\n  %y8 = trunc i64 %y to i8\n  %c = add i8 %y8, 48\n  %j1 = getelementptr i8, ptr %j, i64 -1\n\
+  store i8 %c, ptr %j1\n  br label %tanda\n\
+tanda:\n  %k = phi ptr [%j2, %akhir2], [%j1, %akhir1]\n  br i1 %neg, label %minus, label %usai\n\
+minus:\n  %k2 = getelementptr i8, ptr %k, i64 -1\n  store i8 45, ptr %k2\n  br label %usai\n\
+usai:\n  ret void\n}}\n", TABEL_DIGIT));
+    }
+
+    /// `@jrg_i64_teks`: bulat bertanda ke teks desimal di IR — digit ditulis dari belakang ke penyangga 20 byte di stack,
+    /// lalu satu `jrg_alloc` seukuran hasil (padanan `jrg_i64_to_str` tanpa mesin `fmt`). Nama `jrg_` membuat `emit`
+    /// tetap memasang situs sebelum panggilannya, seperti dulu.
+    fn pastikan_i64_teks(&mut self) {
+        if !self.declared_externs.insert("jrg_i64_teks".to_string()) { return; }
+        self.ensure_extern("declare ptr @jrg_alloc(i64, i64)", "jrg_alloc");
+        self.ensure_extern("declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)", "llvm.memcpy.p0.p0.i64");
+        // Dua digit per putaran dari tabel "00".."99", seperti `fmt` Rust.
+        self.tambah_definisi(format!("@jrg_i64_teks.dg = private unnamed_addr constant [200 x i8] c\"{}\", align 2\n\
+define internal void @jrg_i64_teks(i64 %v, ptr %op, ptr %ol) nounwind {{\n\
+entry:\n  %buf = alloca [20 x i8], align 1\n  %neg = icmp slt i64 %v, 0\n  %nv = sub i64 0, %v\n\
+  %u = select i1 %neg, i64 %nv, i64 %v\n  %besar0 = icmp uge i64 %u, 100\n  br i1 %besar0, label %dua, label %sisa\n\
+dua:\n  %x = phi i64 [%u, %entry], [%q, %dua]\n  %i = phi i64 [20, %entry], [%i1, %dua]\n\
+  %q = udiv i64 %x, 100\n  %m = mul i64 %q, 100\n  %r = sub i64 %x, %m\n  %r2 = shl i64 %r, 1\n\
+  %ts = getelementptr inbounds i8, ptr @jrg_i64_teks.dg, i64 %r2\n  %pasang = load i16, ptr %ts, align 1\n\
+  %i1 = sub i64 %i, 2\n  %p = getelementptr inbounds [20 x i8], ptr %buf, i64 0, i64 %i1\n  store i16 %pasang, ptr %p, align 1\n\
+  %lagi = icmp uge i64 %q, 100\n  br i1 %lagi, label %dua, label %sisa\n\
+sisa:\n  %y = phi i64 [%u, %entry], [%q, %dua]\n  %j = phi i64 [20, %entry], [%i1, %dua]\n  %dua_digit = icmp uge i64 %y, 10\n\
+  br i1 %dua_digit, label %akhir2, label %akhir1\n\
+akhir2:\n  %y2 = shl i64 %y, 1\n  %ts2 = getelementptr inbounds i8, ptr @jrg_i64_teks.dg, i64 %y2\n  %ps2 = load i16, ptr %ts2, align 1\n\
+  %j2 = sub i64 %j, 2\n  %p2 = getelementptr inbounds [20 x i8], ptr %buf, i64 0, i64 %j2\n  store i16 %ps2, ptr %p2, align 1\n\
+  br label %tanda\n\
+akhir1:\n  %y8 = trunc i64 %y to i8\n  %c = add i8 %y8, 48\n  %j1 = sub i64 %j, 1\n\
+  %p1 = getelementptr inbounds [20 x i8], ptr %buf, i64 0, i64 %j1\n  store i8 %c, ptr %p1\n  br label %tanda\n\
+tanda:\n  %k = phi i64 [%j2, %akhir2], [%j1, %akhir1]\n  br i1 %neg, label %minus, label %salin\n\
+minus:\n  %k2 = sub i64 %k, 1\n  %pt = getelementptr inbounds [20 x i8], ptr %buf, i64 0, i64 %k2\n  store i8 45, ptr %pt\n\
+  br label %salin\n\
+salin:\n  %awal = phi i64 [%k, %tanda], [%k2, %minus]\n  %n = sub i64 20, %awal\n\
+  %src = getelementptr inbounds [20 x i8], ptr %buf, i64 0, i64 %awal\n  %dst = call ptr @jrg_alloc(i64 %n, i64 1)\n\
+  call void @llvm.memcpy.p0.p0.i64(ptr %dst, ptr %src, i64 %n, i1 false)\n\
+  store ptr %dst, ptr %op\n  store i64 %n, ptr %ol\n  ret void\n}}\n", TABEL_DIGIT));
+    }
+
     fn num_to_str(&mut self, v: &Val) -> Result<Val, String> {
         let outp = self.alloca_raw("nsp.", "ptr", None);
         let outl = self.alloca_raw("nsl.", "i64", None);
         match &v.ty {
             JrgType::I8 | JrgType::I16 | JrgType::I32 | JrgType::I64 => {
-                self.ensure_extern("declare void @jrg_i64_to_str(i64, ptr, ptr)", "jrg_i64_to_str");
-                let v64 = self.coerce_longgar(v, &JrgType::I64);
-                self.emit(format!("call void @jrg_i64_to_str(i64 {}, ptr {}, ptr {})", v64.text, outp, outl));
+                self.pastikan_i64_teks();
+                let v64 = self.coerce_longgar(v, &JrgType::lebar_mesin());
+                self.emit(format!("call void @jrg_i64_teks(i64 {}, ptr {}, ptr {})", v64.text, outp, outl));
             }
             JrgType::U8 | JrgType::U16 | JrgType::U32 | JrgType::U64 => {
                 self.ensure_extern("declare void @jrg_u64_to_str(i64, ptr, ptr)", "jrg_u64_to_str");
@@ -2015,8 +2283,8 @@ impl Codegen {
                     w, (v.ty == JrgType::U128) as i32, n, outp, outl));
             }
             t if t.is_int() => {
-                let i = if v.ty == JrgType::I64 { v.clone() }
-                        else { self.do_cast(v, &JrgType::I64, span)? };
+                let i = if v.ty == JrgType::lebar_mesin() { v.clone() }
+                        else { self.do_cast(v, &JrgType::lebar_mesin(), span)? };
                 self.ensure_extern(
                     "declare void @jrg_i64_to_str_desimal(i64, i64, ptr, ptr)",
                     "jrg_i64_to_str_desimal");
@@ -2044,7 +2312,7 @@ impl Codegen {
                                    self.fresh_label("dsa.lain."), self.fresh_label("dsa.end."));
         self.terminate(format!("switch i32 {}, label %{} [ i32 {}, label %{} i32 {}, label %{} ]",
             tag, ll, TAG_INT, lb, TAG_FLOAT, lf));
-        for (lbl, ty) in [(lb, JrgType::I64), (lf, JrgType::F64)] {
+        for (lbl, ty) in [(lb, JrgType::int_bawaan()), (lf, JrgType::F64)] {
             self.start_block(lbl);
             let x = self.buka_any(v, &ty, span)?;
             let t = self.str_desimal(&x, n, span)?;
@@ -2104,9 +2372,9 @@ impl Codegen {
 
 /// Literal bilangan bulat yang tidak muat di tipe tempatnya diturunkan backend ini.
 fn pesan_literal_tak_muat(v: u128, ty: &JrgType, lo: i128, hi: i128) -> String {
-    if matches!(ty, JrgType::I64) {
-        return format!("literal `{}` tidak muat di `int` backend LLVM v1, yang 64 bit ({} sampai {}) — \
-            dua mesin lain menyimpan `int` 128 bit. Jalankan tanpa `--emit-llvm`", v, lo, hi);
+    if *ty == JrgType::int_bawaan() {
+        return format!("literal `{}` tidak muat di bilangan bulat 64 bit bertanda backend LLVM ({} sampai {}; dua \
+            mesin lain menyimpan `int` 128 bit) — jalankan tanpa `--emit-llvm`, atau pakai float", v, lo, hi);
     }
     format!("literal `{}` tidak muat di `{}` ({} sampai {}) — backend LLVM menyimpan nilai selebar \
         anotasinya. Pakai tipe yang lebih lebar, atau jalankan tanpa `--emit-llvm`", v, ty.display_name(), lo, hi)
@@ -2124,3 +2392,6 @@ impl Codegen {
         self.start_block(l_ok);
     }
 }
+
+/// Tabel "00".."99" untuk penulis bulat di IR (`@jrg_i64_teks`, `@jrg.tulis_bulat`).
+const TABEL_DIGIT: &str = "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899";
