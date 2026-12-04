@@ -1071,6 +1071,7 @@ impl Codegen {
                 // Penduga tipe kembalian: `?` menyumbang separuh `E`, `return Ok(..)` separuh `T`.
                 _ if self.mode_duga => {
                     Self::catat_separuh(&mut self.separuh_duga.1, e_ty.clone());
+                    self.kembali_separuh = true;
                     self.terminate("unreachable".to_string());
                 }
                 JrgType::Unit if self.badan_spawn => self.emit_return(&Val::unit(), &ret_ty),

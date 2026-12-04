@@ -1,6 +1,15 @@
 // Tabel bersama `tests/llvm_parity.rs` dan `tests/jit_parity.rs`; disisipkan lewat `include!`.
 
 const PARITAS_LLVM: &[(&str, &str)] = &[
+    // #1374: `==`/`!=` antara struct berlainan tipe (juga induk lawan turunan, dan struct milik modul) menjawab
+    // `false`/`true` seperti acuan — dulu ditolak saat kompilasi (temuan Yoga, `std/mesin/fisika`).
+    ("== antara struct berlainan tipe", "package main\nimport \"std/mesin/fisika\"\nimport \"std/mesin/vek\"\nstruct A { pub x: int }\nstruct B: A { }\nstruct G<T> { pub v: T }\npub fn main() {\n let k = fisika::kotak(1.0, 2.0, 3.0, 4.0)\n let l = fisika::Lingkaran { pusat: vek::baru(0.0, 0.0), r: 1.0 }\n wok(k == l, k != l, k == k)\n wok(A { x: 1 } == B { x: 1 }, B { x: 1 } != A { x: 1 })\n wok(G { v: 1 } == G { v: 1 })\n}"),
+    // #1373: `Result` yang cuma DIPAKAI di badan fungsi tanpa anotasi (bukan dikembalikan) tidak lagi membuat fungsinya
+    // ditebak mengembalikan `Result` — dulu "`()` sebagai `Result$i64$any`" (temuan Yoga). Separuh yang dikembalikan tetap.
+    ("Result dipakai di badan fungsi tanpa anotasi", "package main\nfn a() { wok(Result::unwrap(Result::Ok(1)), Result::Ok(2).unwrap(), Result::is_ok(Ok(3))) }\nfn b() { let r = Err(\"x\")\n wok(r.is_err()) }\nfn c(n) { if n > 0 { return Ok(n) }\n return Err(\"nol\") }\npub fn main() { a()\n b()\n wok(c(1), c(0)) }"),
+    // #1372: `jvm::`/`kotlin::`/`dotnet::`/`wasm::` lewat jembatan — dulu ditolak "belum mengimplementasikannya".
+    // Jawabannya sama ada atau tidak ada JVM/.NET di mesinnya (yang tak tersedia jadi `Err` yang sama).
+    ("jvm, dotnet, wasm lewat jembatan", "package main\npub fn main() {\n let ada = jvm::tersedia()\n wok(typeof(ada), typeof(dotnet::tersedia()))\n match jvm::baru(\"java.lang.StringBuilder\", \"()V\") {\n  Ok(sb) => {\n   let _ = jvm::panggil(sb, \"append\", \"(Ljava/lang/String;)Ljava/lang/StringBuilder;\", [\"halo \"])\n   let _ = jvm::panggil(sb, \"append\", \"(I)Ljava/lang/StringBuilder;\", [42])\n   wok(jvm::ke_teks(sb), jvm::panggil_statis(\"java.lang.Math\", \"max\", \"(II)I\", [3, 9]))\n   wok(jvm::baru(\"tidak.Ada\", \"()V\").is_err())\n  }\n  Err(_) => wok(\"tanpa jvm\", ada)\n }\n wok(wasm::muat(\"/tidak/ada/u.wasm\").is_err())\n}"),
     // #1366: `var` modul berisi larik yang ditugasi teks (`A = A + [1] + "x"`, `A += "y"`, dari fungsi lain) jadi
     // bertag seperti lokal, dan elemen yang didorong dari bawaan telanjang (`[len(A)]`) bertipe — dulu dua-duanya ditolak.
     ("var modul larik berganti wujud dan elemen dari bawaan telanjang", "package main\nvar A = [1]\nvar B = [1]\nvar C = [3, 1]\nfn ubah() { B = \"teks\" }\nfn baca() { return [len(C)] }\npub fn main() {\n A = A + [1] + \"x\"\n wok(A, typeof(A))\n A = [1]\n A += \"y\"\n wok(A)\n wok(len(B))\n ubah()\n wok(B, len(B))\n C = C.push(baca())\n C = C.push([len(C)])\n wok(C)\n}"),

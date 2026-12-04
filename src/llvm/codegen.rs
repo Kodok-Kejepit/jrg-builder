@@ -380,6 +380,8 @@ pub struct Codegen {
     pub(crate) pakai_nama_fn: bool,
     pub(crate) mode_duga: bool,
     pub(crate) hasil_duga: Option<JrgType>,
+    /// Penduga: ada `return`/ekor yang nilainya `Ok(..)`/`Err(..)` belum bertipe, atau `?` — baru separuhnya berarti.
+    pub(crate) kembali_separuh: bool,
     /// Separuh `Result` yang sudah terlihat penduga: (`T` dari `Ok(..)`, `E` dari `Err(..)`).
     pub(crate) separuh_duga: (Option<JrgType>, Option<JrgType>),
     /// Galat PERTAMA yang menghentikan penduga per simbol fungsi: sebab sebenarnya ketika
@@ -529,6 +531,7 @@ impl Codegen {
             pakai_nama_fn: false,
             mode_duga: false,
             hasil_duga: None,
+            kembali_separuh: false,
             separuh_duga: (None, None),
             galat_duga: HashMap::new(),
             galat_duga_kini: None,

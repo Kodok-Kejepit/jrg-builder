@@ -514,6 +514,7 @@ impl Codegen {
     /// Dulu nilainya dibuang (`ret void`), jadi `typeof(f(x))` menjawab `unit`.
     pub(crate) fn periksa_nilai_terbuang(&mut self, t: Option<&JrgType>) {
         let Some(t) = t else { return };
+        if self.mode_duga && *t == JrgType::Never { self.kembali_separuh = true; }
         if !self.ret_ditebak || matches!(t, JrgType::Unit | JrgType::Never) { return; }
         if self.mode_duga {
             self.hasil_duga = Some(match &self.hasil_duga {
@@ -703,6 +704,7 @@ impl Codegen {
         salinan.mode_duga = true;
         salinan.hasil_duga = None;
         salinan.separuh_duga = (None, None);
+        salinan.kembali_separuh = false;
         salinan.sedang_duga.insert(kunci.clone());
         let sebelum = salinan.errors.len();
         let jalan = salinan.codegen_function(&decl.name, decl, subst, mangled, self_ty.cloned(), arity);
@@ -714,7 +716,9 @@ impl Codegen {
         let mut hasil = salinan.hasil_duga.take().filter(|t| !Self::memuat_never(t));
         // `return Err(..)` (atau `?`) di satu cabang dan `return Ok(..)` di cabang lain: dua separuh itu
         // bersama-sama menyebut `Result<T, E>`. Separuh yang tidak terlihat bertag, seperti `Ok(..)` biasa.
-        if hasil.is_none() {
+        // Cuma kalau separuh itu memang DIKEMBALIKAN: `Result::Ok(1).unwrap()` di badan dulu membuat fungsinya
+        // ditebak mengembalikan `Result` (Yoga, 2026-12-04).
+        if hasil.is_none() && salinan.kembali_separuh {
             let (t, e) = salinan.separuh_duga.clone();
             if t.is_some() || e.is_some() {
                 let (t, e) = (t.unwrap_or(JrgType::Any), e.unwrap_or(JrgType::Any));
