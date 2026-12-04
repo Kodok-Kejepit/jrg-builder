@@ -172,6 +172,27 @@ void *jrg_dict_baru(int64_t n, int64_t langkah, int64_t jajar) {
     return mentah + sizeof(JrgPetaKepala);
 }
 
+// Evakuasi pembawa (arena-rancangan langkah 3): penyangga dict dan kuncinya pindah kalau lahir sesudah titik arena
+// (`jrg_evak_perlu_pindah`); indeks hash yang tertinggal di sana dibuang, dibangun lagi saat dipakai. Nilainya ditelusuri IR.
+_Bool jrg_evak_perlu_pindah(const void *p);
+const void *jrg_evak_salin(const void *p, int64_t n);
+void jrg_evak_dict(JrgDict *d, int64_t langkah) {
+    if (d->ptr == 0) return;
+    JrgPetaKepala *h = jrg_peta_kepala(d->ptr);
+    if (jrg_evak_perlu_pindah(h)) {
+        char *nb = jrg_dict_baru(d->len, langkah, 16);
+        if (d->len > 0) memcpy(nb, d->ptr, (size_t)(d->len * langkah));
+        jrg_peta_kepala(nb)->terurut = h->terurut;
+        d->ptr = nb;
+    } else if (h->indeks != 0 && jrg_evak_perlu_pindah(h->indeks)) {
+        h->indeks = 0; h->n_indeks = 0; h->terindeks = 0;
+    }
+    for (int64_t i = 0; i < d->len; i++) {
+        JrgStr *kunci = (JrgStr *)((char *)d->ptr + i * langkah);
+        kunci->ptr = (const char *)jrg_evak_salin(kunci->ptr, kunci->len);
+    }
+}
+
 static void jrg_peta_catat(JrgPetaKepala *h, const void *p, int64_t i, int64_t langkah) {
     const JrgStr *k = jrg_peta_kunci(p, i, langkah);
     uint64_t s = jrg_peta_hash(k->ptr, k->len) & (uint64_t)(h->n_indeks - 1);

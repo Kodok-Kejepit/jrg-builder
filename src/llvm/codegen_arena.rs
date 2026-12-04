@@ -416,6 +416,9 @@ impl Codegen {
             JrgType::Array(e, _) | JrgType::Slice(e) => self.evakuabel_d(e, d + 1),
             JrgType::Tuple(ts) => ts.iter().all(|x| self.evakuabel_d(x, d + 1)),
             JrgType::Struct(n) => self.types.structs.get(n).is_some_and(|l| l.fields.iter().all(|f| self.evakuabel_d(&f.1, d + 1))),
+            JrgType::Dict(v) => self.evakuabel_d(v, d + 1),
+            JrgType::Enum(n) => self.types.enums.get(n).is_some_and(|l| l.variants.iter()
+                .all(|x| x.payload.field_types().iter().all(|t| self.evakuabel_d(t, d + 1)))),
             _ => false,
         }
     }
@@ -579,6 +582,49 @@ impl Codegen {
                     self.evak_tempat(&fp, t);
                 }
             }
+            JrgType::Dict(v) => {
+                self.ensure_extern("declare void @jrg_evak_dict(ptr, i64)", "jrg_evak_dict");
+                let uk = self.ukuran_pasangan(v);
+                self.emit(format!("call void @jrg_evak_dict(ptr {}, i64 {})", tempat, uk));
+                if self.perlu_jelajah(v) {
+                    let (pp, lp) = (self.fresh("evdp."), self.fresh("evdl."));
+                    self.emit(format!("{} = getelementptr {{ ptr, i64 }}, ptr {}, i32 0, i32 0", pp, tempat));
+                    self.emit(format!("{} = getelementptr {{ ptr, i64 }}, ptr {}, i32 0, i32 1", lp, tempat));
+                    let (p, n) = (self.fresh("evdpv."), self.fresh("evdnv."));
+                    self.emit(format!("{} = load ptr, ptr {}", p, pp));
+                    self.emit(format!("{} = load i64, ptr {}", n, lp));
+                    let v = (**v).clone();
+                    self.evak_nilai_dict(&p, &n, &v);
+                }
+            }
+            JrgType::Enum(nama) => {
+                let Some(layout) = self.types.enums.get(nama).cloned() else { return };
+                let perlu: Vec<_> = layout.variants.iter()
+                    .filter(|x| x.payload.field_types().iter().any(|t| self.perlu_jelajah(t))).cloned().collect();
+                if perlu.is_empty() { return; }
+                let tp = self.fresh("evet.");
+                self.emit(format!("{} = getelementptr {}, ptr {}, i32 0, i32 0", tp, ty.llvm_ty(), tempat));
+                let tag = self.fresh("evetv.");
+                self.emit(format!("{} = load i32, ptr {}", tag, tp));
+                let usai = self.fresh_label("eve.usai.");
+                let label: Vec<String> = perlu.iter().map(|_| self.fresh_label("eve.var.")).collect();
+                let kasus: Vec<String> = perlu.iter().zip(&label).map(|(x, l)| format!("i32 {}, label %{}", x.tag, l)).collect();
+                self.terminate(format!("switch i32 {}, label %{} [ {} ]", tag, usai, kasus.join(" ")));
+                for (x, l) in perlu.iter().zip(&label) {
+                    self.start_block(l.clone());
+                    let ps = x.payload.as_llvm_struct();
+                    let blob = self.fresh("eveb.");
+                    self.emit(format!("{} = getelementptr {}, ptr {}, i32 0, i32 1", blob, ty.llvm_ty(), tempat));
+                    for (i, t) in x.payload.field_types().iter().enumerate() {
+                        if !self.perlu_jelajah(t) { continue; }
+                        let fp = self.fresh("evef.");
+                        self.emit(format!("{} = getelementptr {}, ptr {}, i32 0, i32 {}", fp, ps, blob, i));
+                        self.evak_tempat(&fp, t);
+                    }
+                    if !self.is_terminated() { self.terminate(format!("br label %{}", usai)); }
+                }
+                self.start_block(usai);
+            }
             JrgType::Struct(nama) => {
                 let Some(layout) = self.types.structs.get(nama).cloned() else { return };
                 for (i, f) in layout.fields.iter().enumerate() {
@@ -616,8 +662,35 @@ impl Codegen {
             JrgType::Array(e, n) => *n > 0 && self.perlu_jelajah(e),
             JrgType::Tuple(ts) => ts.iter().any(|x| self.perlu_jelajah(x)),
             JrgType::Struct(n) => self.types.structs.get(n).is_some_and(|l| l.fields.iter().any(|f| self.perlu_jelajah(&f.1))),
+            JrgType::Dict(_) => true,
+            JrgType::Enum(n) => self.types.enums.get(n).is_some_and(|l| l.variants.iter()
+                .any(|x| x.payload.field_types().iter().any(|t| self.perlu_jelajah(t)))),
             _ => false,
         }
+    }
+
+    /// Nilai tiap pasangan dict (`{ kunci, nilai }`) dijelajahi; kuncinya sudah dipindah `jrg_evak_dict`.
+    fn evak_nilai_dict(&mut self, ptr: &str, n: &str, v: &JrgType) {
+        let pty = self.tipe_pasangan(v);
+        let i = self.alloca_raw("evdi.", "i64", Some(8));
+        self.emit(format!("store i64 0, ptr {}", i));
+        let (cek, badan, usai) = (self.fresh_label("evd.cek."), self.fresh_label("evd.badan."), self.fresh_label("evd.usai."));
+        self.terminate(format!("br label %{}", cek));
+        self.start_block(cek.clone());
+        let iv = self.fresh("evdiv.");
+        self.emit(format!("{} = load i64, ptr {}", iv, i));
+        let c = self.fresh("evdc.");
+        self.emit(format!("{} = icmp slt i64 {}, {}", c, iv, n));
+        self.terminate(format!("br i1 {}, label %{}, label %{}", c, badan, usai));
+        self.start_block(badan);
+        let ep = self.fresh("evde.");
+        self.emit(format!("{} = getelementptr {}, ptr {}, i64 {}, i32 1", ep, pty, ptr, iv));
+        self.evak_tempat(&ep, v);
+        let inc = self.fresh("evdn.");
+        self.emit(format!("{} = add i64 {}, 1", inc, iv));
+        self.emit(format!("store i64 {}, ptr {}", inc, i));
+        self.terminate(format!("br label %{}", cek));
+        self.start_block(usai);
     }
 
     /// `evak_tempat` atas `n` elemen bertipe `e` mulai di `ptr`.

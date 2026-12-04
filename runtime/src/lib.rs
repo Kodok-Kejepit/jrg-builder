@@ -225,6 +225,10 @@ pub unsafe extern "C" fn jrg_evak_salin(p: *const u8, n: i64) -> *const u8 {
     baru
 }
 
+/// Predikat `jrg_evak_salin` untuk penyangga yang disalin di C (`jrg_evak_dict` di `primitif.c`).
+#[no_mangle]
+pub unsafe extern "C" fn jrg_evak_perlu_pindah(p: *const u8) -> bool { !p.is_null() && perlu_pindah(p as usize) }
+
 /// `jrg_evak_salin` untuk slice pembawa yang punya slot kapasitas `{pemilik, kap}`: salinannya diberi ruang lebih
 /// (2× panjang, paling sedikit 8) dan slotnya diisi — tanpa itu tiap penambahan sesudah evakuasi menyalin ulang isinya.
 #[no_mangle]
