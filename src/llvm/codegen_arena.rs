@@ -20,6 +20,13 @@ const METODE_MURNI: &[&str] = &["len", "is_empty", "upper", "lower", "trim", "tr
     "substr", "abs", "floor", "ceil", "round", "sqrt", "min", "max", "pow", "to_int", "to_float", "to_string",
     "first", "last", "get", "get_or", "join", "has", "keys", "values", "count", "sum", "format", "pad_left",
     "pad_right", "center", "is_some", "is_none", "is_ok", "is_err", "unwrap_or"];
+/// Method dan fungsi `arr::`/`dict::` atas WADAH NILAI (larik, dict, tuple, `Option`/`Result`) yang cuma mengembalikan nilai
+/// baru: tidak menyimpan apa pun di luar hasilnya. Callback tidak lolos lewat sini (closure tidak pernah bersih).
+const OPERASI_WADAH: &[&str] = &["push", "pop", "concat", "reverse", "sort", "sort_desc", "insert", "remove", "set", "swap",
+    "take", "skip", "drop", "chunks", "windows", "dedup", "unique", "flatten", "zip", "enumerate", "rotate", "rotate_left",
+    "rotate_right", "fill", "repeat", "product", "mean", "median", "min", "max", "sum", "contains", "index_of", "first", "last",
+    "get", "get_or", "has", "keys", "values", "len", "is_empty", "union", "intersect", "difference", "merge", "new",
+    "from_pairs", "unwrap", "unwrap_or", "is_some", "is_none", "is_ok", "is_err", "join"];
 /// Method milik program yang dipanggil operator atau tampilan (`interpreter::operator`, hook `to_string`).
 const HOOK: &[&str] = &["to_string", "add", "sub", "mul", "div", "rem", "pow", "bit_and", "bit_or", "bit_xor", "shl",
     "shr", "neg", "not", "bit_not", "eq", "cmp"];
@@ -274,6 +281,18 @@ impl Codegen {
                     }
                     return dasar && calon.iter().all(|(n, f)| self.fungsi_bersih(n, f));
                 }
+                // Enum milik program: method-nya diperiksa seperti fungsi; `Option`/`Result` dan wadah lain memakai bawaan.
+                if let Some(JrgType::Enum(nama)) = &tipe {
+                    if let Some(f) = self.tables.impls.get(nama).and_then(|m| m.get(method)).cloned() {
+                        return self.expr_bersih(obj) && args.iter().all(|x| self.expr_bersih(x))
+                            && self.fungsi_bersih(&format!("{}::{}", nama, method), &f);
+                    }
+                }
+                let wadah = tipe.as_ref().is_some_and(|t| matches!(t, JrgType::Slice(_) | JrgType::Array(..) | JrgType::Dict(_)
+                    | JrgType::Tuple(_) | JrgType::Enum(_)));
+                if wadah && !self.ada_hook() && (OPERASI_WADAH.contains(&method.as_str()) || METODE_MURNI.contains(&method.as_str())) {
+                    return self.expr_bersih(obj) && args.iter().all(|x| self.expr_bersih(x));
+                }
                 let polos = tipe.is_some_and(|t| Self::skalar(&t) || t == JrgType::Str);
                 polos && self.expr_bersih(obj) && args.iter().all(|x| self.expr_bersih(x) && self.tampil_polos(x))
             }
@@ -296,13 +315,21 @@ impl Codegen {
                 // `fn` bersarang membayangi fungsi tingkat atas DAN bawaan (`fn len`): badannya tidak diperiksa (AGI-20261202-05).
                 if self.lookup_local(n).is_some() || self.cari_fn_bersarang(n).is_some() { return false; }
                 if let Some(f) = self.tables.functions.get(&self.k(n)).cloned() { return self.fungsi_bersih(n, &f); }
+                // Konstruktor cuma membungkus argumennya: `Some(x)`, `Ok(x)`, varian telanjang milik program.
+                if matches!(n.as_str(), "Some" | "Ok" | "Err") || self.enum_punya_varian(n, false).len() == 1 { return true; }
                 BAWAAN_MURNI.contains(&n.as_str())
                     && (!MERENDER.contains(&n.as_str()) || args.iter().all(|a| self.tampil_polos(a)))
             }
             Expr::PathExpr { segments, .. } => {
                 let s = super::infer::tanpa_awalan_bawaan(segments);
                 let [ns, item] = s else { return false };
+                // `E::V(..)`, `Option::Some(..)`: konstruktor varian.
+                if matches!(ns.as_str(), "Option" | "Result") && matches!(item.as_str(), "Some" | "Ok" | "Err") { return true; }
+                if self.enum_punya_varian(item, false).iter().any(|e| super::generik::dasar(e) == ns.as_str()) { return true; }
                 let nama = format!("{}::{}", ns, item);
+                if matches!(ns.as_str(), "arr" | "dict") && self.unit_alias(ns).is_none() {
+                    return !self.ada_hook() && OPERASI_WADAH.contains(&item.as_str());
+                }
                 RUANG_MURNI.contains(&ns.as_str()) && self.unit_alias(ns).is_none()
                     && (!MERENDER.contains(&nama.as_str()) || args.iter().all(|a| self.tampil_polos(a)))
             }
