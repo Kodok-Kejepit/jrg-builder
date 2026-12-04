@@ -5435,6 +5435,53 @@ pub fn main() {
     wok(v)
 }
 "#),
+    ("bulat lebar sebagai indeks/jumlah dijenuhkan (fase 8b)", r#"
+package main
+pub fn main() {
+    let x: i128 = 18446744073709551616
+    let n: i128 = -18446744073709551616
+    let u: uint = 18446744073709551615
+    wok(arr::get([1, 2, 3], x), arr::get([1, 2, 3], n), arr::get_or([1, 2, 3], u, 9), [1, 2, 3].get(x))
+    wok(arr::chunks([1, 2, 3], x), arr::windows([1, 2, 3], u), arr::take([1, 2, 3], x), arr::drop([1, 2, 3], x))
+    wok(arr::skip([1, 2, 3], u), arr::sample([1, 2, 3], x).len(), str::substr("abcdef", 2, x), "abcdef".substr(1, u))
+    let b = (9223372036854775807 as u64) * 2 + 1
+    wok(math::gcd(x, 6), math::lcm(x, 6), math::gcd(n, x), math::gcd(b, 3), math::lcm(u, 0), typeof(math::gcd(x, 6)))
+    let e: []int = []
+    wok(arr::rotate([1, 2, 3], x), arr::rotate([1, 2, 3, 4], n), [1, 2, 3].rotate(u), arr::rotate(e, x))
+    wok(math::clamp(x, 0, 10), math::clamp(n, -5, 5), math::clamp(u, -5, u), math::clamp(3, n, x))
+}
+"#),
+    ("bulat lebar di nilai bertag (fase 7c)", r#"
+package main
+pub fn main() {
+    let a: i128 = 18446744073709551616
+    let u: u64 = 18446744073709551615
+    let xs = [a, "x", 5]
+    wok(xs, [u, 1.5], typeof(xs[0]), [-a, true])
+    let b: i128 = xs[0]
+    let c: i128 = xs[2]
+    let w: uint = [u, "y"][0]
+    wok(b + c, b * 2, w - 1)
+    wok(xs[0] + 1, xs[0] * xs[2], xs[0] - xs[0], xs[0] > xs[2], xs[2] < xs[0], xs[0] == a, [a, "x"] == [a, "x"], [a, "x"] == [a + 1, "x"])
+    var d = dict::new()
+    d["a"] = a
+    d["b"] = "t"
+    let v: i128 = d["a"]
+    wok(d, v - 1, str(xs[0]), «${xs[0]}»)
+    wok(json::stringify(xs), json::stringify([u, 3]))
+    wok(json::pretty(d))
+    let c2 = Chan::new(2)
+    spawn { c2 <- a * 2 }
+    let r: i128 = <-c2
+    wok(r)
+    let f = Future::new(|| a * 3)
+    let g: i128 = future::await(f)
+    wok(g, [5 as i128, "kecil"], typeof([5 as i128, "k"][0]))
+    wok(xs[0] + 1.5, 0.5 * xs[0], xs[0] < 2.5, xs[0] > 1.0e19, xs[2] + 0.5)
+    let fl = 18446744073709551616.0
+    wok(xs[0] == fl, fl == xs[0], xs[0] == 1.5, xs[0] != fl, [a, "x"] == [fl, "x"], xs[0] == 0.0 / 0.0)
+}
+"#),
     ("contains dan index_of beda tanda (fase 6b)", r#"
 package main
 pub fn main() {

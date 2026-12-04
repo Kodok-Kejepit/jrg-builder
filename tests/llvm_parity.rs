@@ -877,8 +877,6 @@ const BELUM_DIDUKUNG_LLVM: &[(&str, &str, &str)] = &[
      "package main\nfn pakai(h, xs) { return h(xs, |x| x * 10) }\nfn m(xs, f) { return arr::map(xs, f) }\npub fn main() { wok(pakai(m, [1, 2])) }",
      "beri parameternya anotasi `fn(..) -> ..`"),
     // AGI-20261120-05 (#1110): argumen bulat `u64`/`i128` di luar 64 bit bertanda — dulu dibaca -1/0 diam-diam.
-    ("math::gcd atas u64 di luar 64 bit bertanda", "package main\npub fn main() {\n let b = (9223372036854775807 as u64) * 2 + 1\n wok(math::gcd(b, 3))\n}",
-     "di luar 64 bit bertanda belum didukung"),
     // AGI-20261119-49 (#1106): `**` yang hasilnya tidak muat tipe sempitnya, dan operand di luar 64 bit — dulu dipotong diam-diam.
     ("pangkat uint di atas 64 bit", "package main\npub fn main() { let a: uint = 2\n wok(a ** 64) }",
      "hasil `2 ** 64` = 18446744073709551616 tidak muat di bilangan bulat 64 bit tak bertanda"),
@@ -886,8 +884,9 @@ const BELUM_DIDUKUNG_LLVM: &[(&str, &str, &str)] = &[
      "hasil `2 ** 8` = 256 tidak muat di bilangan bulat 8 bit tak bertanda"),
     ("pangkat i32 beralas negatif yang tidak muat", "package main\npub fn main() { let a: i32 = -3\n wok(a ** 21) }",
      "hasil `(-3) ** 21` = -10460353203 tidak muat di bilangan bulat 32 bit bertanda"),
-    // AGI-20261119-47 (#1105): bulat di luar 64 bit bertanda di wadah campur — dulu terpotong diam-diam (`u64::MAX` jadi -1).
-    ("u64 di luar 64 bit bertanda masuk wadah campur", "package main\npub fn main() {\n let b: u64 = 18446744073709551615\n let xs = [b, \"x\"]\n wok(xs)\n}",
+    // AGI-20261119-47 (#1105): `u64`/`i128` di wadah campur jalan sejak Fase 7c-3 (buram `i128`); yang di atas `i128::MAX`
+    // (`u128`) tidak punya padanan di nilai JRG mana pun.
+    ("u128 di atas i128::MAX masuk wadah campur", "package main\npub fn main() {\n let b: u128 = 170141183460469231731687303715884105727\n let xs = [b + 1, \"x\"]\n wok(xs)\n}",
      "tidak muat di nilai bertag"),
     // AGI-20261120-21 (#1089): method warisan atas field yang dibayangi anak dengan tipe lain — celah, disebut sebabnya.
     ("method warisan atas field induk yang dibayangi tipe lain", "package main\nstruct Induk { pub x: int }\nimpl Induk { pub fn baca(self) -> int { self.x + 1 } }\nstruct Anak : Induk { pub x: string }\npub fn main() { wok(Anak { x: \"halo\" }.baca()) }",

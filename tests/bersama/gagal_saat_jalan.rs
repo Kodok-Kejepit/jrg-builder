@@ -149,6 +149,19 @@ const GAGAL_SAAT_JALAN: &[(&str, &str, &str, &str)] = &[
      "a", "tidak bisa `-` antara `string` dan `int`"),
     ("bertag: string % int", "package main\npub fn main() {\n var x = nil\n x = \"ab\"\n wok(\"a\")\n wok(x % 5)\n}",
      "a", "di JRG `%` cuma sisa bagi"),
+    // Fase 7c-3: pecahan lawan nilai bertag yang bukan bilangan — LLVM dulu membaca bit kotaknya sebagai `double`
+    // dan menjawab `1.5`/`0.0` diam-diam.
+    // Fase 8b-2: `math::gcd`/`lcm` atas bulat lebar dihitung di 128 bit, kalimat gagalnya kalimat acuan.
+    ("gcd i128 MIN", "package main\npub fn main() {\n let m: i128 = -170141183460469231731687303715884105727 - 1\n wok(\"a\")\n wok(math::gcd(m, 6))\n}",
+     "a", "math::gcd: `-170141183460469231731687303715884105728` tidak punya lawan positif di integer 128 bit"),
+    ("clamp i128 batas terbalik", "package main\npub fn main() {\n let x: i128 = 18446744073709551616\n wok(\"a\")\n wok(math::clamp(5, x, 10))\n}",
+     "a", "math::clamp: batas terbalik — lo (`18446744073709551616`) lebih besar dari hi (`10`)"),
+    ("lcm i128 meluap", "package main\npub fn main() {\n let m: i128 = 170141183460469231731687303715884105727\n wok(\"a\")\n wok(math::lcm(m, 2))\n}",
+     "a", "math::lcm: hasilnya kelewat besar buat integer 128 bit"),
+    ("bertag: bool + float", "package main\npub fn main() {\n let xs = [true, \"x\"]\n wok(\"a\")\n wok(xs[0] + 1.5)\n}",
+     "a", "tidak bisa `+` antara `bool` dan `float`"),
+    ("bertag: array * float", "package main\npub fn main() {\n let xs = [[1], \"x\"]\n wok(\"a\")\n wok(xs[0] * 2.0)\n}",
+     "a", "tidak bisa `*` antara `array` dan `float`"),
     // Fase AMAN-29 (#908): masukan berbaris baru tidak memalsukan baris pesan, yang panjang dipotong.
     ("pesan: teks berbaris baru di-escape", "package main\npub fn main() {\n wok(\"a\")\n wok(str::to_int(\"12\\nPALSU: x\"))\n}", "a", "teks `12\\u{a}PALSU: x` bukan bilangan bulat"),
     // Fase AMAN-37 (#927): array bertag yang isinya tak sebanding: `sort` menyebut `array`, `<` menyebut daunnya.

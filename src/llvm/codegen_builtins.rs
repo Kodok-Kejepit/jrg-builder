@@ -16,6 +16,7 @@ impl Codegen {
     /// once it's committed to handling it (success or a specific error).
     pub fn try_builtin_call(&mut self, name: &str, args: &[Expr], expected: Option<&JrgType>, span: Span) -> Option<Result<Val, String>> {
         if let Some(r) = self.slot_bulat_pecahan(name, args, expected, span) { return Some(r); }
+        if let Some(r) = self.slot_bulat_jenuh(name, args, expected, span) { return Some(r); }
         // `fs::chmod(p, 4.5)`: penurun C-nya menolak saat kompilasi; jembatan menjawab kalimat acuan saat jalan.
         if let Some(("fs", item)) = name.split_once("::") {
             if args.iter().any(|a| self.pasti_pecahan(a)) {
@@ -148,6 +149,8 @@ impl Codegen {
             "math::is_inf" => self.builtin_is_inf(args, span),
             "math::sign" => self.builtin_sign(args, span),
             "math::factorial" => self.builtin_runtime_i64_1(args, "jrg_fact_i64", span),
+            "math::gcd" if self.ada_bulat_lebar(args) => self.lapis_internal("math_gcd__lebar", args, span),
+            "math::lcm" if self.ada_bulat_lebar(args) => self.lapis_internal("math_lcm__lebar", args, span),
             "math::gcd" => self.builtin_runtime_i64_2(args, "jrg_gcd_i64", span),
             "math::wrap_add" => self.builtin_bungkus(args, "add", name, span),
             "math::wrap_sub" => self.builtin_bungkus(args, "sub", name, span),
@@ -1222,7 +1225,16 @@ impl Codegen {
 
     fn builtin_clamp(&mut self, args: &[Expr], span: Span) -> Result<Val, String> {
         if args.len() != 3 { return Err(format!("[{}:{}] `clamp` butuh 3 argumen (nilai, min, max)", span.lo.0, span.hi.0)); }
-        let v = self.codegen_expr(&args[0], None)?;
+        // Bulat lebar di salah satu argumen: ketiganya dibandingkan di tipe bulat bersamanya (`clamp(5, x, 10)`, `x: i128`).
+        let bersama = if self.ada_bulat_lebar(args) {
+            // Literal yang tipenya belum terbaca dianggap `int`, tipe bawaan literal bulat.
+            let ts: Vec<JrgType> = args.iter().map(|a| self.peek_expr_type(a).unwrap_or(JrgType::int_bawaan())).collect();
+            if ts.iter().all(|t| t.is_int()) {
+                ts.iter().skip(1).try_fold(ts[0].clone(), |a, b| if a == *b { Some(a) } else { Self::int_bersama(&a, b) })
+            } else { None }
+        } else { None };
+        let v0 = self.codegen_expr(&args[0], bersama.as_ref())?;
+        let v = match &bersama { Some(t) => self.coerce(&v0, t), None => v0 };
         let lo0 = self.codegen_expr(&args[1], Some(&v.ty))?;
         let lo = self.coerce(&lo0, &v.ty);
         let hi0 = self.codegen_expr(&args[2], Some(&v.ty))?;
@@ -1475,6 +1487,14 @@ impl Codegen {
     fn builtin_json_tulis(&mut self, e: &Expr, indent: Option<Option<&Expr>>, span: Span) -> Result<Val, String> {
         if let Some(r) = self.json_tulis_lebar(e, indent, span) { return r; }
         let v = self.codegen_expr(e, None)?;
+        // Literal larik yang tipenya baru diketahui sesudah dihitung (`[a, 3]`, `a: uint`): dihitung SEKALI, lalu
+        // larik bulat lebar lewat lapis atas lokal sementaranya (dulu elemen pertama ditebak, `[a, "x"]` salah diam).
+        if matches!(e, Expr::Array { .. })
+            && matches!(&v.ty, JrgType::Slice(el) | JrgType::Array(el, _) if matches!(**el, JrgType::I128 | JrgType::U128 | JrgType::U64)) {
+            let tempat = self.spill_to_place(&v);
+            let sementara = self.lokal_sementara(tempat, v.ty.clone(), span);
+            if let Some(r) = self.json_tulis_lebar(&sementara, indent, span) { return r; }
+        }
         let v = super::codegen_any::samakan_dict(&v);
         // Bulat selain `i64` (`[]i32`, `[]uint`, `u8`) dilebarkan dulu: kotak bertag cuma memuat `i64` — dulu `[]i32`
         // dijawab "array tidak punya padanan JSON". `u64` di atas 2^63 gagal keras di pelebaran itu.
@@ -1520,15 +1540,24 @@ impl Codegen {
         self.json_tulis_kotak(&kotak, indent, span)
     }
 
+    /// Ada argumen bertipe bulat lebar (`u64`/`i128`/`u128`)?
+    pub(crate) fn ada_bulat_lebar(&self, args: &[Expr]) -> bool {
+        args.iter().any(|a| matches!(self.peek_expr_type(a), Some(JrgType::U64 | JrgType::I128 | JrgType::U128)))
+    }
+
+    /// Fungsi lapis internal (`ns_item__varian`) dengan argumen apa adanya.
+    pub(crate) fn lapis_internal(&mut self, varian: &str, args: &[Expr], span: Span) -> Result<Val, String> {
+        let kunci = self.unit_lapis.map(|u| super::modul::kunci(u, varian))
+            .filter(|k| self.tables.functions.contains_key(k))
+            .ok_or_else(|| super::galat::tandai(span, format!("bug di jrgc: lapis `{}` tidak ada", varian)))?;
+        self.call_named_function(&kunci, args, None, span)
+    }
+
     /// Larik/dict datar berisi `i128`/`u64`/`u128` lewat lapis `json_tulis__*` (angka utuh lewat `str`); lebar
     /// indentasi cuma literal, selain itu jalur biasa.
     fn json_tulis_lebar(&mut self, e: &Expr, indent: Option<Option<&Expr>>, span: Span) -> Option<Result<Val, String>> {
         let lebar_int = |t: &JrgType| matches!(t, JrgType::I128 | JrgType::U128 | JrgType::U64);
-        let tipe = self.peek_expr_type(e).or_else(|| match e {
-            Expr::Array { elems, .. } => elems.first().and_then(|x| self.peek_expr_type(x))
-                .map(|t| JrgType::Slice(Box::new(t))),
-            _ => None,
-        })?;
+        let tipe = self.peek_expr_type(e)?;
         let varian = match tipe {
             JrgType::Array(el, _) | JrgType::Slice(el) if lebar_int(&el) => "json_tulis__larik",
             JrgType::Dict(el) if lebar_int(&el) => "json_tulis__dict",
