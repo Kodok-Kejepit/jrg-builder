@@ -478,6 +478,28 @@ fn rekursi_dalam_yang_berhenti_tetap_dijawab_llvm() {
     assert_eq!(l.keluaran.trim(), "300000 true");
 }
 
+/// `jvm::` lewat jembatan menjawab seperti acuan (#1372). Tanpa batas memori: JVM memesan ruang kelas 1 GiB dan di bawah
+/// `JRGC_BATAS_MEMORI=2048` mematikan prosesnya sendiri ("Could not allocate compressed class space").
+#[test]
+fn jvm_lewat_jembatan_seperti_acuan() {
+    if !ada_clang() { eprintln!("lewati: clang tidak ada"); return; }
+    let src = "package main\npub fn main() {\n match jvm::baru(\"java.lang.StringBuilder\", \"()V\") {\n  Ok(sb) => {\n   let _ = jvm::panggil(sb, \"append\", \"(Ljava/lang/String;)Ljava/lang/StringBuilder;\", [\"halo \"])\n   let _ = jvm::panggil(sb, \"append\", \"(I)Ljava/lang/StringBuilder;\", [42])\n   wok(jvm::ke_teks(sb), jvm::panggil_statis(\"java.lang.Math\", \"max\", \"(II)I\", [3, 9]))\n   wok(jvm::field_statis(\"java.lang.Integer\", \"MAX_VALUE\", \"I\"), jvm::baru(\"tidak.Ada\", \"()V\").is_err())\n  }\n  Err(_) => wok(\"tanpa jvm\")\n }\n}\n";
+    let dir = dir_uji("jvm");
+    let f = dir.join("uji.jrg");
+    std::fs::write(&f, src).expect("tulis sumber");
+    let jalan = |llvm: bool| {
+        let mut c = Command::new(jrgc());
+        c.arg(&f).env("JRG_SOPAN", "1").env("JRGC_BATAS_MEMORI", "");
+        if llvm { c.arg("--emit-llvm").arg("-o").arg(dir.join("uji.bin")); }
+        let o = c.output().expect("jalankan jrgc");
+        (o.status.success(), String::from_utf8_lossy(&o.stdout).trim().to_string(), String::from_utf8_lossy(&o.stderr).to_string())
+    };
+    let (ia, ka, _) = jalan(false);
+    let (il, kl, gl) = jalan(true);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(ia && il && ka == kl, "interpreter {:?} lawan LLVM {:?}\n{}", ka, kl, gl);
+}
+
 /// Galat saat jalan keluar dengan kode yang sama di interpreter dan LLVM (dulu 101 di LLVM).
 #[test]
 fn kode_keluar_galat_sama_dengan_acuan() {
@@ -886,6 +908,12 @@ const BELUM_DIDUKUNG_LLVM: &[(&str, &str, &str)] = &[
      "hasil `(-3) ** 21` = -10460353203 tidak muat di bilangan bulat 32 bit bertanda"),
     // AGI-20261119-47 (#1105): `u64`/`i128` di wadah campur jalan sejak Fase 7c-3 (buram `i128`); yang di atas `i128::MAX`
     // (`u128`) tidak punya padanan di nilai JRG mana pun.
+    // Fase 8c: pangkat tipe sempit yang melewati 64 bit menyebut lebar tipenya, bukan 64 bit.
+    ("pangkat i32 melewati 64 bit", "package main\npub fn main() {\n let a: i32 = 3\n wok(a ** 40)\n}",
+     "hasil `3 ** 40` = 12157665459056928801 tidak muat di bilangan bulat 32 bit bertanda"),
+    // Fase 8c: bulat lebar bertag ke tempat `int` disebut angkanya, kalimat sama dengan aliran bulat lain.
+    ("bulat lebar bertag ke tempat int", "package main\npub fn main() {\n let a: i128 = 18446744073709551616\n let xs = [a, \"x\"]\n let n: int = xs[0]\n wok(n)\n}",
+     "nilai 18446744073709551616 tidak muat di `int`"),
     ("u128 di atas i128::MAX masuk wadah campur", "package main\npub fn main() {\n let b: u128 = 170141183460469231731687303715884105727\n let xs = [b + 1, \"x\"]\n wok(xs)\n}",
      "tidak muat di nilai bertag"),
     // AGI-20261120-21 (#1089): method warisan atas field yang dibayangi anak dengan tipe lain — celah, disebut sebabnya.

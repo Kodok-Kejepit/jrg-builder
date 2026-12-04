@@ -340,14 +340,17 @@ impl Codegen {
                 } else if *ret_ty == JrgType::Unit {
                     // `if … else` di ekor: lewat bentuk ekspresinya kalau tipenya cuma TEBAKAN,
                     // supaya cabang yang menghasilkan nilai terlihat penjaga — dulu `() ()`.
+                    let lama = std::mem::replace(&mut self.di_kembali, true);
                     let t = match tail.as_ref() {
                         Expr::If(i) if self.ret_ditebak && i.else_.is_some() =>
-                            Some(self.codegen_expr(tail, None)?.ty),
+                            self.codegen_expr(tail, None).map(|v| Some(v.ty)),
                         // `match` di ekor sama: lengan yang tipenya tidak terbaca sekilas
                         // (`Some(v) => [v]`) dulu membuat fungsinya menjawab `()` tanpa pesan.
-                        Expr::Match { .. } if self.ret_ditebak => Some(self.codegen_expr(tail, None)?.ty),
-                        _ => self.codegen_expr_discarding_tipe(tail)?,
+                        Expr::Match { .. } if self.ret_ditebak => self.codegen_expr(tail, None).map(|v| Some(v.ty)),
+                        _ => self.codegen_expr_discarding_tipe(tail),
                     };
+                    self.di_kembali = lama;
+                    let t = t?;
                     self.periksa_nilai_terbuang(t.as_ref());
                     self.lepas_titipan(&lepas);
                     self.emit_void_return();
@@ -514,7 +517,6 @@ impl Codegen {
     /// Dulu nilainya dibuang (`ret void`), jadi `typeof(f(x))` menjawab `unit`.
     pub(crate) fn periksa_nilai_terbuang(&mut self, t: Option<&JrgType>) {
         let Some(t) = t else { return };
-        if self.mode_duga && *t == JrgType::Never { self.kembali_separuh = true; }
         if !self.ret_ditebak || matches!(t, JrgType::Unit | JrgType::Never) { return; }
         if self.mode_duga {
             self.hasil_duga = Some(match &self.hasil_duga {
@@ -704,7 +706,6 @@ impl Codegen {
         salinan.mode_duga = true;
         salinan.hasil_duga = None;
         salinan.separuh_duga = (None, None);
-        salinan.kembali_separuh = false;
         salinan.sedang_duga.insert(kunci.clone());
         let sebelum = salinan.errors.len();
         let jalan = salinan.codegen_function(&decl.name, decl, subst, mangled, self_ty.cloned(), arity);
@@ -714,9 +715,9 @@ impl Codegen {
             self.fn_tak_kembali.insert(mangled.to_string());
         }
         let mut hasil = salinan.hasil_duga.take().filter(|t| !Self::memuat_never(t));
-        // `return Err(..)`/`?` dan `return Ok(..)`: dua separuh menyebut `Result<T, E>`, yang tak terlihat bertag —
-        // cuma kalau separuh itu DIKEMBALIKAN (`Result::Ok(1).unwrap()` di badan dulu menebak `Result`, #1373).
-        if hasil.is_none() && salinan.kembali_separuh {
+        // `return Err(..)` (atau `?`) di satu cabang dan `return Ok(..)` di cabang lain: dua separuh itu
+        // bersama-sama menyebut `Result<T, E>`. Separuh yang tidak terlihat bertag, seperti `Ok(..)` biasa.
+        if hasil.is_none() {
             let (t, e) = salinan.separuh_duga.clone();
             if t.is_some() || e.is_some() {
                 let (t, e) = (t.unwrap_or(JrgType::Any), e.unwrap_or(JrgType::Any));

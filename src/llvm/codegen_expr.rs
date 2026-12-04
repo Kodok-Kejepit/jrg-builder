@@ -86,6 +86,20 @@ fn expr_dari_lit_pola(lit: &LitKind, span: Span) -> Expr {
     }
 }
 
+/// Ekspresi yang nilainya adalah nilai salah satu anaknya, atau konstruktor `Ok`/`Err` itu sendiri.
+fn meneruskan_kembali(e: &Expr) -> bool {
+    match e {
+        Expr::If(_) | Expr::Match { .. } | Expr::Ternary { .. } | Expr::Block(_) => true,
+        Expr::Call { func, .. } => match &**func {
+            Expr::Ident(n, _) => matches!(n.as_str(), "Ok" | "Err"),
+            Expr::PathExpr { segments, .. } =>
+                segments.len() == 2 && segments[0] == "Result" && matches!(segments[1].as_str(), "Ok" | "Err"),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
 impl Codegen {
     /// Pembungkus: jalankan lowering-nya, lalu kalau gagal TANPA lokasi, tandai
     /// dengan span ekspresi ini.
@@ -94,8 +108,12 @@ impl Codegen {
         // jalur yang mengumpulkan error (`coerce` → `lapor`) tidak lewat
         // `map_err`, jadi ia butuh span yang sedang berlaku.
         let lama = self.masuk_span(expr.span());
+        // Posisi kembali cuma diteruskan ke cabang (`if`/`match`/ternary/blok) dan konstruktor `Ok`/`Err`.
+        let kembali = self.di_kembali;
+        if kembali && !meneruskan_kembali(expr) { self.di_kembali = false; }
         let hasil = self.codegen_expr_dalam(expr, expected)
             .map_err(|e| crate::llvm::galat::beri_span_bila_kosong(e, expr.span()));
+        self.di_kembali = kembali;
         self.pulih_span(lama);
         hasil
     }
@@ -1329,6 +1347,32 @@ runtime:\n  %r = call i64 @jrg_upow_u64(i64 %b, i64 %e) cold\n  ret i64 %r\n}\n"
             let keluar = self.alloca_raw("ipw128.", "i128", Some(16));
             self.emit(format!("call void @jrg_ipow_i128(i64 {}, i64 {}, i64 {}, ptr {})", lo, hi, r64.text, keluar));
             return Ok(self.load_place(&keluar, &JrgType::I128));
+        }
+        if lv.ty.is_int() && lv.ty.int_bits().map_or(false, |b| b < 64) {
+            // Tipe sempit (Fase 8c): dihitung di 128 bit, jadi luapan di atas 64 bit tetap menyebut lebar tipenya.
+            self.ensure_extern("declare void @jrg_ipow_i128(i64, i64, i64, ptr)", "jrg_ipow_i128");
+            let l64 = self.coerce_longgar(lv, &JrgType::lebar_mesin());
+            let r64 = self.ke_i64_terperiksa(rv, "**");
+            let hi = self.fresh("hi.");
+            self.emit(format!("{} = ashr i64 {}, 63", hi, l64.text));
+            let keluar = self.alloca_raw("ipw128.", "i128", Some(16));
+            self.emit(format!("call void @jrg_ipow_i128(i64 {}, i64 {}, i64 {}, ptr {})", l64.text, hi, r64.text, keluar));
+            let out = self.load_place(&keluar, &JrgType::I128);
+            let (lo, hi) = super::codegen_konversi::jangkauan(&lv.ty);
+            let (a, b, c) = (self.fresh("ipw."), self.fresh("ipw."), self.fresh("ipw."));
+            self.emit(format!("{} = icmp slt i128 {}, {}", a, out.text, lo));
+            self.emit(format!("{} = icmp sgt i128 {}, {}", b, out.text, hi));
+            self.emit(format!("{} = or i1 {}, {}", c, a, b));
+            let (bit, bertanda) = (lv.ty.int_bits().unwrap_or(64), lv.ty.is_signed_int() as i32);
+            let (l, r) = (l64.text.clone(), r64.text.clone());
+            self.gagal_bila(&c, |cg| {
+                cg.ensure_extern("declare void @jrg_panic_luber(i64, i64, i32, i32, i32) cold nounwind noreturn", "jrg_panic_luber");
+                cg.emit(format!("call void @jrg_panic_luber(i64 {}, i64 {}, i32 6, i32 {}, i32 {})", l, r, bit, bertanda));
+                cg.terminate("unreachable".to_string());
+            });
+            let t = self.fresh("ipw.");
+            self.emit(format!("{} = trunc i128 {} to {}", t, out.text, lv.ty.llvm_ty()));
+            return Ok(Val { text: t, ty: lv.ty.clone() });
         }
         if lv.ty.is_int() {
             self.pastikan_ipow();
