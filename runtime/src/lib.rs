@@ -133,12 +133,13 @@ fn racun_arena() -> bool {
 // Loop yang membawa nilai antarputaran: pembawanya disalin ke arena SAMPING, arena dipulihkan ke titik simpan pintu
 // masuk loop, lalu disalin kembali. Yang tak bisa disalin (`jrg_evak_cek`) membatalkan pemulihan putaran itu.
 
-struct Evak { fase: u8, gagal: bool, titik_kursor: usize, titik_chunk: usize, utama: Arena, samping: Arena }
+struct Evak { fase: u8, gagal: bool, titik_kursor: usize, titik_chunk: usize, utama: Arena, samping: Arena, simpanan: usize }
 
 static mut EVAK: Evak = Evak {
     fase: 0, gagal: false, titik_kursor: 0, titik_chunk: 0,
     utama: Arena { kursor: 0, ujung: 0, terakhir: 0, chunk: 0 },
     samping: Arena { kursor: 0, ujung: 0, terakhir: 0, chunk: 0 },
+    simpanan: 0,
 };
 
 /// Ujung sebuah chunk: `ujung` arena kalau ia yang terbaru, selain itu dari kepalanya.
@@ -203,7 +204,15 @@ pub unsafe extern "C" fn jrg_evak_mulai(titik: *const usize) {
     e.titik_kursor = *titik;
     e.titik_chunk = *titik.add(1);
     e.utama = ARENA;
-    ARENA = Arena { kursor: 0, ujung: 0, terakhir: 0, chunk: 0 };
+    // Chunk samping terakhir disimpan antarevakuasi: tanpa itu tiap evakuasi `malloc`/`free` sebesar keadaannya.
+    ARENA = if e.simpanan != 0 {
+        let c = e.simpanan;
+        e.simpanan = 0;
+        *(c as *mut usize) = 0;
+        Arena { kursor: c + 16, ujung: *((c + 8) as *const usize), terakhir: c + 16, chunk: c }
+    } else {
+        Arena { kursor: 0, ujung: 0, terakhir: 0, chunk: 0 }
+    };
 }
 
 /// Apakah penyangga `p` harus dipindah di fase ini (fase 1: lahir sesudah titik; fase 2: tinggal di arena samping)?
@@ -267,7 +276,13 @@ pub unsafe extern "C" fn jrg_evak_tengah() -> bool {
 #[no_mangle]
 pub unsafe extern "C" fn jrg_evak_selesai(titik: *const usize, ambang: *mut i64) {
     let e = &mut *core::ptr::addr_of_mut!(EVAK);
+    // Yang terbaru (terbesar untuk keadaan yang tumbuh) disimpan untuk evakuasi berikutnya; sisanya dilepas.
     let mut c = e.samping.chunk;
+    if c != 0 {
+        if e.simpanan != 0 { free(e.simpanan as *mut u8); }
+        e.simpanan = c;
+        c = *(c as *const usize);
+    }
     while c != 0 {
         let lama = c;
         c = *(lama as *const usize);
