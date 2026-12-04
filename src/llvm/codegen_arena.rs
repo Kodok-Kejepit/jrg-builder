@@ -200,6 +200,18 @@ impl Codegen {
             _ => true,
         };
         let tipe = if luar { self.tipe_luar(&n) } else { self.var_global.get(&self.k(&n)).map(|(_, t)| t.clone()) };
+        // Mode pembawa: lokal luar bukan-skalar yang bisa dievakuasi boleh ditulis lewat jalur apa pun; tiap indeks di
+        // jalurnya tetap harus bersih.
+        if luar && self.kumpul_pembawa.is_some() {
+            if let Some(ty) = &tipe {
+                if !Self::skalar(ty) && self.lookup_local(&n).is_some() && self.evakuabel(ty) {
+                    if !self.jalur_bersih(t) { return false; }
+                    let k = self.kumpul_pembawa.get_or_insert_with(Vec::new);
+                    if !k.contains(&n) { k.push(n); }
+                    return true;
+                }
+            }
+        }
         match tipe {
             None => indeks_bersih,
             Some(ty) if matches!(t, Expr::Ident(..)) => Self::skalar(&ty),
@@ -369,7 +381,12 @@ impl Codegen {
     /// Badan loop, dengan pemulihan arena kalau `badan_bisa_dipulihkan`. Dipanggil sesudah `LoopCtx`-nya didorong:
     /// ujung badan dan `continue` lewat satu blok pemulih, yang ditulis terakhir supaya daftar kapasitasnya lengkap.
     pub(crate) fn badan_loop(&mut self, body: &Block) -> Result<(), String> {
-        if !self.badan_bisa_dipulihkan(body) { return self.codegen_stmt_block(body); }
+        if !self.badan_bisa_dipulihkan(body) {
+            return match self.pembawa_loop(body) {
+                Some(pembawa) => self.badan_loop_pembawa(body, &pembawa),
+                None => self.codegen_stmt_block(body),
+            };
+        }
         let titik = self.simpan_putaran();
         let pulih = self.fresh_label("arena.pulih.");
         let kap_sebelum: std::collections::HashSet<String> = self.kap_tumbuh.values().cloned().collect();
@@ -386,5 +403,243 @@ impl Codegen {
         self.pulihkan_putaran(&titik, &kap);
         self.terminate(format!("br label %{}", lanjut));
         Ok(())
+    }
+
+    /// Bisa dievakuasi penjelajah E2: skalar, teks, larik/slice, tuple dan struct yang isinya juga begitu.
+    pub(crate) fn evakuabel(&self, t: &JrgType) -> bool { self.evakuabel_d(t, 0) }
+
+    fn evakuabel_d(&self, t: &JrgType, d: u8) -> bool {
+        if d > 16 { return false; }
+        match t {
+            _ if Self::skalar(t) => true,
+            JrgType::Str | JrgType::Nil => true,
+            JrgType::Array(e, _) | JrgType::Slice(e) => self.evakuabel_d(e, d + 1),
+            JrgType::Tuple(ts) => ts.iter().all(|x| self.evakuabel_d(x, d + 1)),
+            JrgType::Struct(n) => self.types.structs.get(n).is_some_and(|l| l.fields.iter().all(|f| self.evakuabel_d(&f.1, d + 1))),
+            _ => false,
+        }
+    }
+
+    /// Tiap indeks di jalur sasaran (`x.a[f(i)].b`) bersih.
+    fn jalur_bersih(&mut self, t: &Expr) -> bool {
+        match t {
+            Expr::Ident(..) => true,
+            Expr::Field { obj, .. } => self.jalur_bersih(obj),
+            Expr::Index { obj, idx, .. } => self.expr_bersih(idx) && self.jalur_bersih(obj),
+            _ => false,
+        }
+    }
+
+    /// Mode pembawa (arena-rancangan langkah 3): badan yang bersih KECUALI menulis lokal luar yang bisa dievakuasi.
+    fn pembawa_loop(&mut self, b: &Block) -> Option<Vec<(String, String, JrgType)>> {
+        if self.options.ptr32 || self.types.lebar_ptr != 8 || std::env::var_os("JRGC_TANPA_PULIH_ARENA").is_some()
+            || std::env::var_os("JRGC_TANPA_PEMBAWA").is_some() { return None; }
+        if !self.blok_mengalokasi(b) { return None; }
+        self.kumpul_pembawa = Some(Vec::new());
+        let bersih = self.blok_bersih(b, true);
+        let nama = self.kumpul_pembawa.take().unwrap_or_default();
+        if !bersih || nama.is_empty() { return None; }
+        let mut hasil = Vec::new();
+        for n in nama {
+            let (slot, ty) = self.lookup_local(&n)?;
+            hasil.push((n, slot, ty));
+        }
+        // Pembawa tanpa penyangga (struct berisi angka) tidak menahan sampah apa pun: pemeriksaan ambang tiap putaran
+        // cuma biaya (`struct_particles` 0,66 → 1,0 s). Perilaku lama dipertahankan.
+        if !hasil.iter().any(|(_, _, t)| self.perlu_jelajah(t)) { return None; }
+        Some(hasil)
+    }
+
+    /// Badan loop pembawa: titik diambil sekali per masuk loop; di ujung putaran, kalau sampah sejak titik melewati
+    /// ambangnya, pembawa dievakuasi lalu arena dipulihkan (`jrg_evak_*`).
+    fn badan_loop_pembawa(&mut self, body: &Block, pembawa: &[(String, String, JrgType)]) -> Result<(), String> {
+        if self.declared_externs.insert("jrg_arena".to_string()) {
+            self.extern_decls.push("@jrg_arena = external global [4 x i64]".to_string());
+        }
+        for (d, n) in [("declare i1 @jrg_evak_perlu(ptr, ptr)", "jrg_evak_perlu"), ("declare void @jrg_evak_mulai(ptr)", "jrg_evak_mulai"),
+                       ("declare ptr @jrg_evak_salin(ptr, i64)", "jrg_evak_salin"), ("declare ptr @jrg_evak_salin_kap(ptr, i64, i64, ptr)", "jrg_evak_salin_kap"), ("declare i1 @jrg_evak_tengah()", "jrg_evak_tengah"),
+                       ("declare void @jrg_evak_selesai(ptr, ptr)", "jrg_evak_selesai")] { self.ensure_extern(d, n); }
+        let titik = self.alloca_raw("evt.", "[2 x i64]", Some(8));
+        let sah = self.alloca_raw("evs.", "i64", Some(8));
+        self.entry_allocas.push(format!("  store i64 0, ptr {}", sah));
+        let ambang = self.alloca_raw("eva.", "i64", Some(8));
+        // Titik diambil di putaran pertama sesudah masuk; pintu keluar loop me-resetnya.
+        let (ambil, mulai) = (self.fresh_label("evak.ambil."), self.fresh_label("evak.badan."));
+        let v = self.fresh("evv.");
+        self.emit(format!("{} = load i64, ptr {}", v, sah));
+        let c = self.fresh("evc.");
+        self.emit(format!("{} = icmp eq i64 {}, 0", c, v));
+        self.terminate(format!("br i1 {}, label %{}, label %{}", c, ambil, mulai));
+        self.start_block(ambil);
+        for (dari, ke) in [(0, 0), (3, 1)] {
+            let (p, x, q) = (self.fresh("evp."), self.fresh("evx."), self.fresh("evq."));
+            self.emit(format!("{} = getelementptr [4 x i64], ptr @jrg_arena, i64 0, i64 {}", p, dari));
+            self.emit(format!("{} = load i64, ptr {}", x, p));
+            self.emit(format!("{} = getelementptr [2 x i64], ptr {}, i64 0, i64 {}", q, titik, ke));
+            self.emit(format!("store i64 {}, ptr {}", x, q));
+        }
+        self.emit(format!("store i64 1, ptr {}", sah));
+        self.emit(format!("store i64 1048576, ptr {}", ambang));
+        self.terminate(format!("br label %{}", mulai));
+        self.start_block(mulai);
+        let kedalaman = self.loop_stack.len().saturating_sub(1);
+        if let Some(c) = self.loop_stack.last() {
+            self.saat_mulai_blok.entry(c.break_bb.clone()).or_default().push(format!("  store i64 0, ptr {}", sah));
+        }
+        self.pembawa_aktif.insert(kedalaman, sah.clone());
+        let pulih = self.fresh_label("evak.pulih.");
+        let kap_sebelum: std::collections::HashSet<String> = self.kap_tumbuh.values().cloned().collect();
+        let lanjut = match self.loop_stack.last_mut() {
+            Some(c) => std::mem::replace(&mut c.continue_bb, pulih.clone()),
+            None => return Err("badan_loop tanpa LoopCtx".to_string()),
+        };
+        let r = self.codegen_stmt_block(body);
+        if let Some(c) = self.loop_stack.last_mut() { c.continue_bb = lanjut.clone(); }
+        self.pembawa_aktif.remove(&kedalaman);
+        r?;
+        if !self.is_terminated() { self.terminate(format!("br label %{}", pulih)); }
+        let kap: Vec<String> = self.kap_tumbuh.iter()
+            .filter(|(_, k)| !k.starts_with('@') && !kap_sebelum.contains(*k))
+            .map(|(_, k)| k.clone()).collect();
+        self.start_block(pulih);
+        let (evak, balik, akhir, usai) = (self.fresh_label("evak.keluar."), self.fresh_label("evak.balik."),
+                                          self.fresh_label("evak.akhir."), self.fresh_label("evak.usai."));
+        let perlu = self.fresh("evn.");
+        self.emit(format!("{} = call i1 @jrg_evak_perlu(ptr {}, ptr {})", perlu, titik, ambang));
+        self.terminate(format!("br i1 {}, label %{}, label %{}, !prof !0", perlu, evak, usai));
+        self.start_block(evak);
+        self.emit(format!("call void @jrg_evak_mulai(ptr {})", titik));
+        for (_, slot, ty) in pembawa { self.evak_tempat(slot, ty); }
+        let ok = self.fresh("evo.");
+        self.emit(format!("{} = call i1 @jrg_evak_tengah()", ok));
+        self.terminate(format!("br i1 {}, label %{}, label %{}", ok, balik, akhir));
+        self.start_block(balik);
+        for (_, slot, ty) in pembawa {
+            match (ty, self.kap_tumbuh.get(slot).cloned()) {
+                (JrgType::Slice(e), Some(kap)) => self.evak_slice_kap(slot, e, &kap),
+                _ => self.evak_tempat(slot, ty),
+            }
+        }
+        // Alamat lama sudah dilepas: memo teks, kursor UTF-8, dan kapasitas lokal yang menunjuk ke sana dilupakan.
+        let (lp, ll, _) = self.memo_lokal();
+        self.emit(format!("store ptr null, ptr {}", lp));
+        self.emit(format!("store i64 -1, ptr {}", ll));
+        if self.kursor_teks_lokal.as_ref().map_or(false, |k| self.entry_allocas.iter().any(|l| l.starts_with(&format!("  {} =", k)))) {
+            let kur = self.kursor_teks();
+            self.emit(format!("store ptr null, ptr {}", kur));
+        }
+        for k in &kap { self.emit(format!("store {{ ptr, i64 }} zeroinitializer, ptr {}", k)); }
+        self.terminate(format!("br label %{}", akhir));
+        self.start_block(akhir);
+        self.emit(format!("call void @jrg_evak_selesai(ptr {}, ptr {})", titik, ambang));
+        self.terminate(format!("br label %{}", usai));
+        self.start_block(usai);
+        self.terminate(format!("br label %{}", lanjut));
+        Ok(())
+    }
+
+    /// Penjelajah evakuasi atas nilai di `tempat`: tiap penyangga yang harus pindah disalin dan penunjuknya diganti.
+    fn evak_tempat(&mut self, tempat: &str, ty: &JrgType) {
+        match ty {
+            JrgType::Str | JrgType::Slice(_) => {
+                let (pp, lp) = (self.fresh("evpp."), self.fresh("evlp."));
+                self.emit(format!("{} = getelementptr {{ ptr, i64 }}, ptr {}, i32 0, i32 0", pp, tempat));
+                self.emit(format!("{} = getelementptr {{ ptr, i64 }}, ptr {}, i32 0, i32 1", lp, tempat));
+                let (p, n) = (self.fresh("evpv."), self.fresh("evnv."));
+                self.emit(format!("{} = load ptr, ptr {}", p, pp));
+                self.emit(format!("{} = load i64, ptr {}", n, lp));
+                let byte = match ty {
+                    JrgType::Slice(e) => {
+                        let (g, b) = (self.fresh("evg."), self.fresh("evb."));
+                        self.emit(format!("{} = getelementptr {}, ptr null, i64 {}", g, e.llvm_ty(), n));
+                        self.emit(format!("{} = ptrtoint ptr {} to i64", b, g));
+                        b
+                    }
+                    _ => n.clone(),
+                };
+                let baru = self.fresh("evbaru.");
+                self.emit(format!("{} = call ptr @jrg_evak_salin(ptr {}, i64 {})", baru, p, byte));
+                self.emit(format!("store ptr {}, ptr {}", baru, pp));
+                if let JrgType::Slice(e) = ty {
+                    if self.perlu_jelajah(e) { let e = (**e).clone(); self.evak_tiap(&baru, &n, &e); }
+                }
+            }
+            JrgType::Array(e, n) if *n > 0 && self.perlu_jelajah(e) => {
+                let e = (**e).clone();
+                let p = self.fresh("evap.");
+                self.emit(format!("{} = getelementptr {}, ptr {}, i64 0, i64 0", p, ty.llvm_ty(), tempat));
+                self.evak_tiap(&p, &n.to_string(), &e);
+            }
+            JrgType::Tuple(ts) => {
+                let ts = ts.clone();
+                for (i, t) in ts.iter().enumerate() {
+                    if !self.perlu_jelajah(t) { continue; }
+                    let fp = self.fresh("evtp.");
+                    self.emit(format!("{} = getelementptr {}, ptr {}, i32 0, i32 {}", fp, ty.llvm_ty(), tempat, i));
+                    self.evak_tempat(&fp, t);
+                }
+            }
+            JrgType::Struct(nama) => {
+                let Some(layout) = self.types.structs.get(nama).cloned() else { return };
+                for (i, f) in layout.fields.iter().enumerate() {
+                    if !self.perlu_jelajah(&f.1) { continue; }
+                    let fp = self.fresh("evsp.");
+                    self.emit(format!("{} = getelementptr {}, ptr {}, i32 0, i32 {}", fp, ty.llvm_ty(), tempat, i));
+                    self.evak_tempat(&fp, &f.1);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Slice pembawa bertingkat atas yang punya slot kapasitas: disalin dengan ruang lebih, slot kapasitasnya diisi.
+    fn evak_slice_kap(&mut self, tempat: &str, e: &JrgType, kap: &str) {
+        let (pp, lp) = (self.fresh("evpp."), self.fresh("evlp."));
+        self.emit(format!("{} = getelementptr {{ ptr, i64 }}, ptr {}, i32 0, i32 0", pp, tempat));
+        self.emit(format!("{} = getelementptr {{ ptr, i64 }}, ptr {}, i32 0, i32 1", lp, tempat));
+        let (p, n) = (self.fresh("evpv."), self.fresh("evnv."));
+        self.emit(format!("{} = load ptr, ptr {}", p, pp));
+        self.emit(format!("{} = load i64, ptr {}", n, lp));
+        let (g, uk) = (self.fresh("evg."), self.fresh("evuk."));
+        self.emit(format!("{} = getelementptr {}, ptr null, i64 1", g, e.llvm_ty()));
+        self.emit(format!("{} = ptrtoint ptr {} to i64", uk, g));
+        let baru = self.fresh("evbaru.");
+        self.emit(format!("{} = call ptr @jrg_evak_salin_kap(ptr {}, i64 {}, i64 {}, ptr {})", baru, p, n, uk, kap));
+        self.emit(format!("store ptr {}, ptr {}", baru, pp));
+        if self.perlu_jelajah(e) { let e = e.clone(); self.evak_tiap(&baru, &n, &e); }
+    }
+
+    /// Nilai bertipe ini memuat penyangga (teks atau slice) di kedalaman mana pun?
+    fn perlu_jelajah(&self, t: &JrgType) -> bool {
+        match t {
+            JrgType::Str | JrgType::Slice(_) => true,
+            JrgType::Array(e, n) => *n > 0 && self.perlu_jelajah(e),
+            JrgType::Tuple(ts) => ts.iter().any(|x| self.perlu_jelajah(x)),
+            JrgType::Struct(n) => self.types.structs.get(n).is_some_and(|l| l.fields.iter().any(|f| self.perlu_jelajah(&f.1))),
+            _ => false,
+        }
+    }
+
+    /// `evak_tempat` atas `n` elemen bertipe `e` mulai di `ptr`.
+    fn evak_tiap(&mut self, ptr: &str, n: &str, e: &JrgType) {
+        let i = self.alloca_raw("evi.", "i64", Some(8));
+        self.emit(format!("store i64 0, ptr {}", i));
+        let (cek, badan, usai) = (self.fresh_label("evk.cek."), self.fresh_label("evk.badan."), self.fresh_label("evk.usai."));
+        self.terminate(format!("br label %{}", cek));
+        self.start_block(cek.clone());
+        let iv = self.fresh("evki.");
+        self.emit(format!("{} = load i64, ptr {}", iv, i));
+        let c = self.fresh("evkc.");
+        self.emit(format!("{} = icmp slt i64 {}, {}", c, iv, n));
+        self.terminate(format!("br i1 {}, label %{}, label %{}", c, badan, usai));
+        self.start_block(badan);
+        let ep = self.fresh("evke.");
+        self.emit(format!("{} = getelementptr {}, ptr {}, i64 {}", ep, e.llvm_ty(), ptr, iv));
+        self.evak_tempat(&ep, e);
+        let inc = self.fresh("evkn.");
+        self.emit(format!("{} = add i64 {}, 1", inc, iv));
+        self.emit(format!("store i64 {}, ptr {}", inc, i));
+        self.terminate(format!("br label %{}", cek));
+        self.start_block(usai);
     }
 }

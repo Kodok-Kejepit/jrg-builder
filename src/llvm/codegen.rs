@@ -161,6 +161,12 @@ pub struct Codegen {
     pub(crate) milik_lokal: HashMap<String, String>,
     /// `codegen_arena::fungsi_bersih`, per nama fungsi.
     pub(crate) fungsi_bersih_memo: HashMap<String, bool>,
+    /// Baris yang dipancarkan begitu blok berlabel itu dimulai (reset titik loop pembawa di pintu keluarnya).
+    pub(crate) saat_mulai_blok: HashMap<String, Vec<String>>,
+    /// Kedalaman `loop_stack` → slot "titik sah" loop pembawa; `break`/`continue` berlabel me-reset yang dilompati.
+    pub(crate) pembawa_aktif: HashMap<usize, String>,
+    /// Analisis `codegen_arena`: nama luar bukan-skalar yang ditulis badan (pembawa), kalau sedang dikumpulkan.
+    pub(crate) kumpul_pembawa: Option<Vec<String>>,
     pub(crate) cur_label: String,
     pub(crate) cur_lines: Vec<String>,
     pub(crate) entry_allocas: Vec<String>,
@@ -417,6 +423,9 @@ impl Codegen {
             calon_bagi: std::collections::HashSet::new(),
             milik_lokal: HashMap::new(),
             fungsi_bersih_memo: HashMap::new(),
+            saat_mulai_blok: HashMap::new(),
+            pembawa_aktif: HashMap::new(),
+            kumpul_pembawa: None,
             cur_label: String::new(),
             tunda: None,
             tangkapan: std::collections::HashSet::new(),
@@ -712,6 +721,7 @@ impl Codegen {
         self.finished_blocks.push((lbl, lines));
         self.cur_label = label.into();
         self.terminated = false;
+        if let Some(v) = self.saat_mulai_blok.remove(&self.cur_label) { self.cur_lines.extend(v); }
     }
 
     pub fn is_terminated(&self) -> bool { self.terminated }

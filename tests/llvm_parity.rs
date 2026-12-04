@@ -2399,6 +2399,38 @@ fn arena_dipulihkan_tiap_putaran() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Loop PEMBAWA (#1374, arena-rancangan langkah 3): keadaan berisi teks dan larik yang ditulis ulang tiap putaran
+/// dievakuasi lalu arena dipulihkan; sejuta putaran harus muat 64 MiB, dan tanpa mode itu (`JRGC_TANPA_PEMBAWA=1`)
+/// harus kehabisan — instrumennya sudah dilihat gagal.
+#[test]
+fn loop_pembawa_dievakuasi() {
+    if lewati_tanpa_clang("loop_pembawa_dievakuasi") { return; }
+    if std::env::var("JRGC_BATAS_MEMORI").is_ok_and(|v| v.trim().is_empty()) {
+        eprintln!("lewati: tanpa batas memori (sapuan sanitizer)");
+        return;
+    }
+    let src = "package main\nstruct Keadaan { pub nama: string, pub isi: []string, pub n: int }\nfn langkah(k: Keadaan, i: int) -> Keadaan {\n    var b = k\n    b.nama = \"k\" + str(i % 7)\n    b.isi = [\"a\" + str(i), \"b\" + str(i * 2), str(i % 3)]\n    b.n = b.n + len(b.nama)\n    return b\n}\npub fn main() {\n    var k = Keadaan { nama: \"awal\", isi: [], n: 0 }\n    var t = \"\"\n    for i in 0..1000000 {\n        k = langkah(k, i)\n        t = \"x\" + str(i % 10)\n    }\n    wok(k.nama, k.isi, k.n, t)\n}\n";
+    let dir = dir_uji("pembawa");
+    let file = dir.join("uji.jrg");
+    std::fs::write(&file, src).unwrap();
+    let jalan = |tanpa: bool| {
+        let mut c = Command::new(jrgc());
+        c.arg(&file).arg("--emit-llvm").arg("-o").arg(dir.join(if tanpa { "mati.bin" } else { "baru.bin" }))
+            .env("JRG_SOPAN", "1").env("JRGC_BATAS_MEMORI", "64");
+        if tanpa { c.env("JRGC_TANPA_PEMBAWA", "1"); }
+        c.output().unwrap()
+    };
+    let baru = jalan(false);
+    let acuan = jalankan_interp(src);
+    assert!(baru.status.success(), "dengan evakuasi pembawa harus muat 64 MiB:\n{}", String::from_utf8_lossy(&baru.stderr));
+    assert_eq!(String::from_utf8_lossy(&baru.stdout).trim(), acuan.keluaran, "jawaban beda dengan acuan");
+    let mati = jalan(true);
+    assert!(!mati.status.success() && String::from_utf8_lossy(&mati.stderr).contains("memori habis"),
+        "tanpa evakuasi pembawa program ini seharusnya melewati 64 MiB — instrumennya tidak membuktikan apa-apa:\n{}",
+        String::from_utf8_lossy(&mati.stderr));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// AGI-20261202-03 (#1347): bulat lawan pecahan dibandingkan TEPAT di atas 2^53. Di luar tabel bersama sampai jalur
 /// native JIT ikut (surat Agus 20261202-1300); jawabannya dipatok, bukan cuma disamakan antarmesin.
 const BANDING_BULAT_PECAHAN: &str = r#"package main
