@@ -714,10 +714,8 @@ impl Codegen {
             self.fn_tak_kembali.insert(mangled.to_string());
         }
         let mut hasil = salinan.hasil_duga.take().filter(|t| !Self::memuat_never(t));
-        // `return Err(..)` (atau `?`) di satu cabang dan `return Ok(..)` di cabang lain: dua separuh itu
-        // bersama-sama menyebut `Result<T, E>`. Separuh yang tidak terlihat bertag, seperti `Ok(..)` biasa.
-        // Cuma kalau separuh itu memang DIKEMBALIKAN: `Result::Ok(1).unwrap()` di badan dulu membuat fungsinya
-        // ditebak mengembalikan `Result` (Yoga, 2026-12-04).
+        // `return Err(..)`/`?` dan `return Ok(..)`: dua separuh menyebut `Result<T, E>`, yang tak terlihat bertag —
+        // cuma kalau separuh itu DIKEMBALIKAN (`Result::Ok(1).unwrap()` di badan dulu menebak `Result`, #1373).
         if hasil.is_none() && salinan.kembali_separuh {
             let (t, e) = salinan.separuh_duga.clone();
             if t.is_some() || e.is_some() {
