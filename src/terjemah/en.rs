@@ -4418,8 +4418,6 @@ pub(crate) static TABEL: &[(&str, &str)] = &[
      "Run each test file as a native binary through the LLVM backend (`jrgc --uji --emit-llvm`)"),
     ("Susun jadi kernel tanpa sistem operasi lalu boot di QEMU (`jrgc --bebas`)",
      "Build a kernel with no operating system and boot it in QEMU (`jrgc --bebas`)"),
-    ("`--emit-llvm` cuma untuk proyek JRG; ini proyek {}",
-     "`--emit-llvm` is only for JRG projects; this is a project in {}"),
     ("jrgm --emit-llvm: gagal menjalankan jrgc ({})",
      "jrgm --emit-llvm: failed to run jrgc ({})"),
     ("Gunakan Bytecode VM",
