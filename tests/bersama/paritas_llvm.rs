@@ -1,6 +1,9 @@
 // Tabel bersama `tests/llvm_parity.rs` dan `tests/jit_parity.rs`; disisipkan lewat `include!`.
 
 const PARITAS_LLVM: &[(&str, &str)] = &[
+    // #1366: `var` modul berisi larik yang ditugasi teks (`A = A + [1] + "x"`, `A += "y"`, dari fungsi lain) jadi
+    // bertag seperti lokal, dan elemen yang didorong dari bawaan telanjang (`[len(A)]`) bertipe — dulu dua-duanya ditolak.
+    ("var modul larik berganti wujud dan elemen dari bawaan telanjang", "package main\nvar A = [1]\nvar B = [1]\nvar C = [3, 1]\nfn ubah() { B = \"teks\" }\nfn baca() { return [len(C)] }\npub fn main() {\n A = A + [1] + \"x\"\n wok(A, typeof(A))\n A = [1]\n A += \"y\"\n wok(A)\n wok(len(B))\n ubah()\n wok(B, len(B))\n C = C.push(baca())\n C = C.push([len(C)])\n wok(C)\n}"),
     // #1364: nama kedua bawaan (`cetak`, `cetak_`, `cetak_galat`, `teks`, `sleep`) lewat tabel alias VM — dulu LLVM
     // menolak "fungsi tidak ditemukan"; fungsi milik program bernama sama tetap menang.
     ("alias bawaan telanjang", "package main\nfn baca(x) { return \"milikku \" + x }\npub fn main() {\n cetak(\"a\", 1, [2])\n cetak_(\"tanpa baris \")\n cetak(\"lanjut\")\n cetak_galat(\"ke stderr\")\n let t = teks(5, \"x\", 2.5)\n cetak(t, len(t), typeof(teks(1)))\n sleep(0)\n sleep(0.001)\n cetak(baca(\"q\"))\n}"),

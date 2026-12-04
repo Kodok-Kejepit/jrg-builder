@@ -3349,6 +3349,8 @@ pub(crate) static TABEL: &[(&str, &str)] = &[
      "cannot read a value of type `{}` from a place holding mixed types"),
     ("array di tempat campur tipe tidak berisi tepat {} elemen, jadi tidak bisa mengisi tempat bertipe `{}`",
      "the array in a mixed-type place does not hold exactly {} elements, so it cannot fill a place of type `{}`"),
+    ("nilai bertipe `{}` tidak bisa mengisi tempat yang bertipe `{}` — di backend `--emit-llvm` tipe sebuah tempat tetap (interpreter dan `--vm` menyimpan tipe bersama nilainya)",
+     "a value of type `{}` cannot fill a place of type `{}` — on the `--emit-llvm` backend a place's type is fixed (the interpreter and `--vm` keep the type with the value)"),
     ("tidak bisa mengisi tempat yang bertipe `{}` — di backend `--emit-llvm` tipe sebuah tempat tetap (interpreter dan `--vm` menyimpan tipe bersama nilainya)",
      "cannot fill a place of type `{}` — on the `--emit-llvm` backend a place's type is fixed (the interpreter and `--vm` keep the type with the value)"),
     ("belum didukung backend --emit-llvm",
