@@ -535,7 +535,7 @@ fn run_sumber(nama: &str, src: String, dir: PathBuf, cli: &Cli) -> Result<(), Ve
         perintah.args(&cli.argumen_program);
         // `env::args()[0]` nama skripnya, seperti interpreter dan `--vm`; biner yang dijalankan langsung tetap jalurnya.
         #[cfg(unix)]
-        { use std::os::unix::process::CommandExt; perintah.arg0(path.display().to_string()); }
+        { use std::os::unix::process::CommandExt; perintah.arg0(nama); }
         // Biner memilih bahasa galatnya sendiri; yang dijalankan `jrgc` mengikuti pilihan jalan ini (`--bahasa`).
         perintah.env("JRG_BAHASA", jrgc::terjemah::aktif().kode());
         let batas = batas_memori_anak(&mut perintah).map_err(|e| vec![e])?;
@@ -851,6 +851,7 @@ fn utama() {
         config.profiling    = cli.profile;
         config.emit_bc      = cli.emit_bc;
         config.clear_screen = cli.clear;
+        config.args         = cli.argumen_program.clone();
         config.search_paths = search_paths;
         config.watch_dir    = watch_dir;
 

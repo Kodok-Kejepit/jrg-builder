@@ -126,6 +126,7 @@ pub(crate) fn cmd_run(profile: &str, args: &[String], verbose: bool, prof: bool,
         config.profiling    = prof;
         config.emit_bc      = emit_bc;
         config.clear_screen = clear;
+        config.args         = args.to_vec();
         config.watch_dir    = watch_dir.clone();
         config.search_paths = vec![watch_dir, cwd.clone()];
         tambah_path_dependensi(&cwd, &mut config.search_paths)?;
@@ -205,6 +206,7 @@ pub(crate) fn cmd_exec(file: &Path, args: &[String], verbose: bool, prof: bool,
         config.profiling    = prof;
         config.emit_bc      = emit_bc;
         config.clear_screen = clear;
+        config.args         = args.to_vec();
         config.watch_dir    = watch_dir.clone();
         config.search_paths = vec![watch_dir, cwd.clone()];
         tambah_path_dependensi(&cwd, &mut config.search_paths)?;
