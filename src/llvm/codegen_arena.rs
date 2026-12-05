@@ -234,7 +234,7 @@ impl Codegen {
         }
     }
 
-    fn expr_bersih(&mut self, e: &Expr) -> bool {
+    pub(crate) fn expr_bersih(&mut self, e: &Expr) -> bool {
         match e {
             Expr::Literal(..) | Expr::Ident(..) => true,
             // Batas rentang bisa memanggil fungsi yang menyimpan ke luar putaran (AGI-20261118-11).
@@ -270,7 +270,7 @@ impl Codegen {
                     let f = self.tables.impls.get(nama).and_then(|m| m.get(method)).cloned();
                     return match f {
                         Some(f) => self.expr_bersih(obj) && args.iter().all(|x| self.expr_bersih(x))
-                            && self.fungsi_bersih(&format!("{}::{}", nama, method), &f),
+                            && self.metode_bersih(nama, method, &f),
                         None => false,
                     };
                 }
@@ -286,13 +286,17 @@ impl Codegen {
                         return dasar && METODE_MURNI.contains(&method.as_str())
                             && (!self.ada_hook() || !matches!(method.as_str(), "to_string" | "format" | "pad_left" | "pad_right" | "center"));
                     }
-                    return dasar && calon.iter().all(|(n, f)| self.fungsi_bersih(n, f));
+                    return dasar && calon.iter().all(|(n, f)| {
+                        let (t, m) = n.rsplit_once("::").unwrap_or((n.as_str(), ""));
+                        let (t, m) = (t.to_string(), m.to_string());
+                        self.metode_bersih(&t, &m, f)
+                    });
                 }
                 // Enum milik program: method-nya diperiksa seperti fungsi; `Option`/`Result` dan wadah lain memakai bawaan.
                 if let Some(JrgType::Enum(nama)) = &tipe {
                     if let Some(f) = self.tables.impls.get(nama).and_then(|m| m.get(method)).cloned() {
                         return self.expr_bersih(obj) && args.iter().all(|x| self.expr_bersih(x))
-                            && self.fungsi_bersih(&format!("{}::{}", nama, method), &f);
+                            && self.metode_bersih(nama, method, &f);
                     }
                 }
                 let wadah = tipe.as_ref().is_some_and(|t| matches!(t, JrgType::Slice(_) | JrgType::Array(..) | JrgType::Dict(_)
@@ -320,12 +324,20 @@ impl Codegen {
         match func {
             Expr::Ident(n, _) => {
                 // `fn` bersarang membayangi fungsi tingkat atas DAN bawaan (`fn len`): badannya tidak diperiksa (AGI-20261202-05).
-                if self.lookup_local(n).is_some() || self.cari_fn_bersarang(n).is_some() { return false; }
+                if self.cari_fn_bersarang(n).is_some() { return false; }
+                // Lewat nilai fungsi: penjaga tingkat program (arena-rancangan E3).
+                if let Some((_, t)) = self.lookup_local(n) {
+                    return matches!(t, JrgType::Fn(..)) && self.penjaga_program();
+                }
                 if let Some(f) = self.tables.functions.get(&self.k(n)).cloned() { return self.fungsi_bersih(n, &f); }
                 // Konstruktor cuma membungkus argumennya: `Some(x)`, `Ok(x)`, varian telanjang milik program.
                 if matches!(n.as_str(), "Some" | "Ok" | "Err") || self.enum_punya_varian(n, false).len() == 1 { return true; }
-                BAWAAN_MURNI.contains(&n.as_str())
-                    && (!MERENDER.contains(&n.as_str()) || args.iter().all(|a| self.tampil_polos(a)))
+                if BAWAAN_MURNI.contains(&n.as_str()) {
+                    return !MERENDER.contains(&n.as_str()) || args.iter().all(|a| self.tampil_polos(a));
+                }
+                // Bukan lokal kini, bukan fungsi, bukan bawaan: parameter atau lokal fungsi yang sedang diperiksa,
+                // jadi nilai fungsi.
+                !super::codegen_arena_penjaga::nama_bawaan(n) && self.penjaga_program()
             }
             Expr::PathExpr { segments, .. } => {
                 let s = super::infer::tanpa_awalan_bawaan(segments);
@@ -340,6 +352,14 @@ impl Codegen {
                     return (super::codegen_kanvas::metode_kanvas(item) || matches!(item.as_str(), "punya_jendela" | "layar_sentuh" | "nama_tombol"))
                         && args.iter().all(|a| self.tampil_polos(a));
                 }
+                // `alias::f(..)`: fungsi milik modul, badannya diperiksa di unitnya.
+                if let Some(u) = self.unit_alias(ns) {
+                    if item.starts_with('_') { return false; }
+                    return match self.tables.functions.get(&super::modul::kunci(u, item)).cloned() {
+                        Some(f) => self.dengan_unit(u, |cg| cg.fungsi_bersih(item, &f)),
+                        None => false,
+                    };
+                }
                 if matches!(ns.as_str(), "arr" | "dict") && self.unit_alias(ns).is_none() {
                     return !self.ada_hook() && OPERASI_WADAH.contains(&item.as_str());
                 }
@@ -352,7 +372,7 @@ impl Codegen {
 
     /// Fungsi milik program yang dipanggil dari badan yang dipulihkan: badannya lolos aturan yang sama, dengan semua
     /// parameternya nama dalam (salinan atau pinjaman, tidak pernah ditulis ke luar). Rekursi dianggap bersih.
-    fn fungsi_bersih(&mut self, n: &str, f: &FnDecl) -> bool {
+    pub(crate) fn fungsi_bersih(&mut self, n: &str, f: &FnDecl) -> bool {
         let kunci = self.k(n);
         if let Some(&b) = self.fungsi_bersih_memo.get(&kunci) { return b; }
         self.fungsi_bersih_memo.insert(kunci.clone(), true);
@@ -365,6 +385,12 @@ impl Codegen {
             };
         self.fungsi_bersih_memo.insert(kunci, ok);
         ok
+    }
+
+    /// Method milik tipe `t`: badannya berjalan di unit pemilik tipenya.
+    fn metode_bersih(&mut self, t: &str, m: &str, f: &FnDecl) -> bool {
+        let u = self.tables.unit_tipe.get(super::generik::dasar(t)).copied().unwrap_or(0);
+        self.dengan_unit(u, |cg| cg.fungsi_bersih(&format!("{}::{}", t, m), f))
     }
 
     /// Awal badan loop yang bersih: kursor dan chunk arena (`jrg_arena` field 0 dan 3) dibaca langsung ke dua slot.
@@ -452,7 +478,7 @@ impl Codegen {
         if d > 16 { return false; }
         match t {
             _ if Self::skalar(t) => true,
-            JrgType::Str | JrgType::Nil => true,
+            JrgType::Str | JrgType::Nil | JrgType::Fn(..) => true,
             JrgType::Array(e, _) | JrgType::Slice(e) => self.evakuabel_d(e, d + 1),
             JrgType::Tuple(ts) => ts.iter().all(|x| self.evakuabel_d(x, d + 1)),
             JrgType::Struct(n) => self.types.structs.get(n).is_some_and(|l| l.fields.iter().all(|f| self.evakuabel_d(&f.1, d + 1))),
@@ -607,6 +633,15 @@ impl Codegen {
                     if self.perlu_jelajah(e) { let e = (**e).clone(); self.evak_tiap(&baru, &n, &e); }
                 }
             }
+            // Nilai fungsi: kodenya statis; lingkungan closure tidak bisa disalin, jadi yang lahir sesudah titik
+            // membatalkan evakuasi (`jrg_evak_cek`).
+            JrgType::Fn(..) => {
+                self.ensure_extern("declare void @jrg_evak_cek(ptr)", "jrg_evak_cek");
+                let (ep, ev) = (self.fresh("evfe."), self.fresh("evfv."));
+                self.emit(format!("{} = getelementptr %JrgFn, ptr {}, i32 0, i32 1", ep, tempat));
+                self.emit(format!("{} = load ptr, ptr {}", ev, ep));
+                self.emit(format!("call void @jrg_evak_cek(ptr {})", ev));
+            }
             JrgType::Array(e, n) if *n > 0 && self.perlu_jelajah(e) => {
                 let e = (**e).clone();
                 let p = self.fresh("evap.");
@@ -698,7 +733,7 @@ impl Codegen {
     /// Nilai bertipe ini memuat penyangga (teks atau slice) di kedalaman mana pun?
     fn perlu_jelajah(&self, t: &JrgType) -> bool {
         match t {
-            JrgType::Str | JrgType::Slice(_) => true,
+            JrgType::Str | JrgType::Slice(_) | JrgType::Fn(..) => true,
             JrgType::Array(e, n) => *n > 0 && self.perlu_jelajah(e),
             JrgType::Tuple(ts) => ts.iter().any(|x| self.perlu_jelajah(x)),
             JrgType::Struct(n) => self.types.structs.get(n).is_some_and(|l| l.fields.iter().any(|f| self.perlu_jelajah(&f.1))),

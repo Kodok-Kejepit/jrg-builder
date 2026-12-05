@@ -2460,6 +2460,40 @@ fn loop_kanvas_dipulihkan() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// E3 tahap 2 (#1379): pembawa berisi nilai fungsi, dipanggil lewat nilainya di badan yang dipulihkan (penjaga tingkat
+/// program), dan fungsi modul (`hitung::ukur`) diperiksa di unitnya. Dua juta putaran muat 64 MiB; tanpa evakuasi pembawa
+/// kehabisan.
+#[test]
+fn loop_nilai_fungsi_dipulihkan() {
+    if lewati_tanpa_clang("loop_nilai_fungsi_dipulihkan") { return; }
+    if std::env::var("JRGC_BATAS_MEMORI").is_ok_and(|v| v.trim().is_empty()) {
+        eprintln!("lewati: tanpa batas memori (sapuan sanitizer)");
+        return;
+    }
+    let src = "package main\nimport \"bantu/hitung\"\nstruct G { pub n: int, pub teks: string, pub f: fn(int, string) -> string }\nfn langkah(i: int, s: string) -> string { return \"s\" + str(i % 97) + \":\" + str(len(s)) }\nfn jalan(g: G, k: int) -> G {\n    var h = g\n    let f = h.f\n    for i in 0..k {\n        h.teks = f(i, h.teks)\n        h.n = h.n + hitung::ukur(h.teks)\n    }\n    return h\n}\npub fn main() {\n    let g = jalan(G { n: 0, teks: \"\", f: langkah }, 2000000)\n    wok(g.n, g.teks)\n}\n";
+    let dir = dir_uji("nilai_fungsi_arena");
+    std::fs::create_dir_all(dir.join("bantu")).unwrap();
+    std::fs::write(dir.join("bantu/hitung.jrg"), "package hitung\npub fn ukur(s: string) -> int { return len(s) % 5 }\n").unwrap();
+    let file = dir.join("uji.jrg");
+    std::fs::write(&file, src).unwrap();
+    let jalan = |tanpa: bool| {
+        let mut c = Command::new(jrgc());
+        c.arg(&file).arg("--emit-llvm").arg("-o").arg(dir.join(if tanpa { "mati.bin" } else { "baru.bin" }))
+            .env("JRG_SOPAN", "1").env("JRGC_BATAS_MEMORI", "64").env("JRG_ARENA_RACUN", "1");
+        if tanpa { c.env("JRGC_TANPA_PEMBAWA", "1"); }
+        c.output().unwrap()
+    };
+    let baru = jalan(false);
+    assert!(baru.status.success(), "dengan evakuasi pembawa harus muat 64 MiB:\n{}", String::from_utf8_lossy(&baru.stderr));
+    // Acuan (`--vm`, 5,7 s): dipatok supaya tes ini tidak membayar dua juta putaran di interpreter.
+    assert_eq!(String::from_utf8_lossy(&baru.stdout).trim(), "824760 s53:5");
+    let mati = jalan(true);
+    assert!(!mati.status.success() && String::from_utf8_lossy(&mati.stderr).contains("memori habis"),
+        "tanpa evakuasi pembawa program ini seharusnya melewati 64 MiB — instrumennya tidak membuktikan apa-apa:\n{}",
+        String::from_utf8_lossy(&mati.stderr));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// AGI-20261202-03 (#1347): bulat lawan pecahan dibandingkan TEPAT di atas 2^53. Di luar tabel bersama sampai jalur
 /// native JIT ikut (surat Agus 20261202-1300); jawabannya dipatok, bukan cuma disamakan antarmesin.
 const BANDING_BULAT_PECAHAN: &str = r#"package main
