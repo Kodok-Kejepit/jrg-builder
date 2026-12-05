@@ -4488,6 +4488,34 @@ fn main() {
     proses::jalankan("rm", ["-rf", akar])
 }
 "#),
+    // Fase 9 D bagian 2 (#1380): `zip::`/`tar::` list/read/read_text lewat jembatan mini (`arsip_inti`), juga
+    // `.tar.gz`, arsip rusak, berkas hilang; `create` masih jembatan penuh, tipe salah tetap kalimat jembatan.
+    ("zip:: dan tar:: baca lewat jembatan mini", r#"package main
+fn coba(f) { match tangkap(f) { Result::Ok(v) => wok("ok", v), Result::Err(g) => wok("err", g.pesan) } }
+fn bersih(t) { return str::replace(str(t), fs::temp_dir(), "<t>") }
+fn main() {
+    let d = fs::join(fs::temp_dir(), "jrg-arsip-mini")
+    fs::mkdir(d)
+    let z = fs::join(d, "a.zip")
+    wok(zip::create(z, {"a.txt": "halo ✓", "dir/b.bin": [0, 255, 7], "dir/": ""}))
+    wok(zip::list(z))
+    wok(zip::read_text(z, "a.txt"), zip::read(z, "dir/b.bin"), zip::read(z, "a.txt"))
+    wok(zip::read(z, "hilang"), zip::read_text(z, "dir/"), zip::read_text(z, "dir/b.bin"))
+    fs::write(fs::join(d, "bukan.zip"), "bukan arsip")
+    wok(bersih(zip::list(fs::join(d, "bukan.zip"))), bersih(zip::read(fs::join(d, "tidak-ada.zip"), "a")))
+    for _, t in ["a.tar", "a.tar.gz"] {
+        let p = fs::join(d, t)
+        wok(tar::create(p, {"a.txt": "halo tar", "dir/b.bin": [1, 2, 255]}))
+        wok(tar::list(p))
+        wok(tar::read_text(p, "a.txt"), tar::read(p, "dir/b.bin"), tar::read(p, "dir"))
+        wok(tar::read(p, "hilang"), tar::read_text(p, "dir/b.bin"))
+    }
+    wok(bersih(tar::list(fs::join(d, "bukan.zip"))), bersih(tar::list(d)))
+    coba(|| zip::read(z, 5))
+    coba(|| tar::list(7))
+    fs::delete(d)
+}
+"#),
     // Fase AMAN-28 (#906): `semver::` — awalan `v`, nol di depan, versi telanjang dan spasi di rentang jadi `Err`.
     ("semver::parse/compare/satisfies dan bentuk ambigunya", r#"package main
 fn main() {

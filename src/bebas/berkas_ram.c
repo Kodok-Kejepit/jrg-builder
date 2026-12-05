@@ -134,7 +134,7 @@ char *realpath(const char *p, char *keluar) {
     if (!cari(p)) { errno = ENOENT; return 0; }
     char *j = normal(p);
     if (!j || !keluar) return j;
-    strcpy(keluar, j);
+    memcpy(keluar, j, strlen(j) + 1);
     free(j);
     return keluar;
 }

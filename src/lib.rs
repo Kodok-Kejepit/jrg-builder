@@ -25,6 +25,7 @@ pub mod toml_inti;
 pub mod form_inti;
 pub mod web_inti;
 pub mod jalur_inti;
+pub mod arsip_inti;
 pub mod inti_mini;
 pub mod diag;
 pub mod host;

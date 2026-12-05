@@ -1952,6 +1952,7 @@ fn salinan_json_inti_di_runtime_identik() {
         ("src/form_inti.rs", "runtime/src/form_inti.rs", include_str!("../src/form_inti.rs"), include_str!("../runtime/src/form_inti.rs")),
         ("src/web_inti.rs", "runtime/src/web_inti.rs", include_str!("../src/web_inti.rs"), include_str!("../runtime/src/web_inti.rs")),
         ("src/jalur_inti.rs", "runtime/src/jalur_inti.rs", include_str!("../src/jalur_inti.rs"), include_str!("../runtime/src/jalur_inti.rs")),
+        ("src/arsip_inti.rs", "runtime/src/arsip_inti.rs", include_str!("../src/arsip_inti.rs"), include_str!("../runtime/src/arsip_inti.rs")),
         ("src/semver_inti.rs", "runtime/src/semver_inti.rs", include_str!("../src/semver_inti.rs"), include_str!("../runtime/src/semver_inti.rs")),
     ] {
         assert!(isi_asli == isi_salinan, "{} berbeda dari {} — salin ulang: cp {} {}", salinan, asli, asli, salinan);

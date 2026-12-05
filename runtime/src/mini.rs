@@ -1,5 +1,5 @@
 // runtime/src/mini.rs — jembatan mini: builtin murni yang intinya bersama `jrgc` (`numerik_inti`, `teks_inti`,
-// `semver_inti`, `gzip_inti`, `xml_inti`, `url_inti`, `toml_inti`, `form_inti`, `web_inti`, `jalur_inti`) dilayani di runtime sendiri, dengan ABI `jrg_jembatan` yang sama; `primitif.c`
+// `semver_inti`, `gzip_inti`, `xml_inti`, `url_inti`, `toml_inti`, `form_inti`, `web_inti`, `jalur_inti`, `arsip_inti`) dilayani di runtime sendiri, dengan ABI `jrg_jembatan` yang sama; `primitif.c`
 // mencobanya lebih dulu, dan yang bukan miliknya atau tak ia kenali utuh diserahkan ke jembatan `jrgc` (`TIDAK`).
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -252,8 +252,21 @@ impl crate::jalur_inti::Berkas for Runtime {
     }
 }
 
+/// Berkas arsip utuh lewat pintu OS 1 (byte, batas 256 MiB) untuk `arsip_inti`.
+impl crate::arsip_inti::Baca for Runtime {
+    fn baca(&self, jalur: &str) -> Result<Vec<u8>, String> {
+        let mut o = [0u64; 2];
+        let r = unsafe { jrg_os(1, jalur.as_ptr(), jalur.len() as i64, core::ptr::null(), 0, 0, &mut o) };
+        if r >= 0 { return Ok(unsafe { core::slice::from_raw_parts(o[0] as *const u8, o[1] as usize) }.to_vec()); }
+        unsafe { jrg_os(32, core::ptr::null(), 0, core::ptr::null(), 0, -r, &mut o) };
+        Err(String::from(unsafe { borrow_str(o[0] as *const u8, o[1] as i64) }))
+    }
+}
+
 /// `fs::safe_join(dasar, relatif)` atas dua teks; bentuk lain (kalimat tipe salah) milik jembatan.
 fn safe_join(a: &[NilaiK]) -> Option<Result<Keluar, String>> {
+    // WASI tanpa `realpath`: jembatan penuh (`std::fs::canonicalize`) yang menjawab di sana.
+    if cfg!(target_os = "wasi") { return None; }
     let [NilaiK::Str(dasar), NilaiK::Str(rel)] = a else { return None };
     Some(Ok(match crate::jalur_inti::gabung_aman(dasar, rel, &Runtime) {
         Ok(p) => Keluar::Ok(NilaiK::Str(p)),
@@ -263,7 +276,7 @@ fn safe_join(a: &[NilaiK]) -> Option<Result<Keluar, String>> {
 
 /// Apakah `nama` dilayani jembatan mini (dipakai `jrgc` lewat salinan daftar yang sama).
 fn milik(nama: &str) -> bool {
-    nama == "dok::json_decode" || [crate::numerik_inti::NAMA, crate::teks_inti::NAMA, crate::semver_inti::NAMA, crate::gzip_inti::NAMA, crate::xml_inti::NAMA, crate::url_inti::NAMA, crate::toml_inti::NAMA, crate::form_inti::NAMA, crate::web_inti::NAMA, crate::jalur_inti::NAMA].iter().any(|d| d.contains(&nama))
+    nama == "dok::json_decode" || [crate::numerik_inti::NAMA, crate::teks_inti::NAMA, crate::semver_inti::NAMA, crate::gzip_inti::NAMA, crate::xml_inti::NAMA, crate::url_inti::NAMA, crate::toml_inti::NAMA, crate::form_inti::NAMA, crate::web_inti::NAMA, crate::jalur_inti::NAMA, crate::arsip_inti::NAMA].iter().any(|d| d.contains(&nama))
 }
 
 /// Pola tuple atas nilai bertag: 1 kalau kotaknya tuple berelemen `n`, elemennya ditulis ke `keluar` sebagai kotak.
@@ -303,6 +316,7 @@ pub unsafe extern "C" fn jrg_jembatan_mini(nama: *const u8, nl: i64, args: *cons
         .or_else(|| crate::form_inti::panggil(nama, &masuk))
         .or_else(|| crate::web_inti::panggil(nama, &masuk, &Runtime))
         .or_else(|| if nama == "fs::safe_join" { safe_join(&masuk) } else { None })
+        .or_else(|| crate::arsip_inti::panggil(nama, &masuk, &Runtime))
         .or_else(|| if nama == "dok::json_decode" { json_decode(&masuk) } else { None });
     let (kode, v) = match jawab {
         None => return TIDAK,
