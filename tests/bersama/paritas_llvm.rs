@@ -4461,6 +4461,33 @@ fn main() {
     wok(fs::safe_join(fs::join(d, "tidak-ada"), "a").is_err())
 }
 "#),
+    // Fase 9 D bagian 2 (#1380): `fs::safe_join` lewat jembatan mini (`jalur_inti`) — tautan simbolik di dalam,
+    // ke luar, menggantung, dan kembali ke dasarnya; tipe salah tetap kalimat jembatan.
+    ("fs::safe_join dan tautan simbolik lewat jembatan mini", r#"package main
+fn coba(f) { match tangkap(f) { Result::Ok(v) => wok("ok", v), Result::Err(g) => wok("err", g.pesan) } }
+fn main() {
+    let akar = fs::join(fs::temp_dir(), "jrg-gabung-tautan")
+    proses::jalankan("rm", ["-rf", akar])
+    let d = fs::join(akar, "dasar")
+    fs::mkdir(fs::join(d, "asli/sub"))
+    fs::mkdir(fs::join(akar, "luar"))
+    proses::jalankan("ln", ["-s", fs::join(d, "asli"), fs::join(d, "dalam")])
+    proses::jalankan("ln", ["-s", fs::join(akar, "luar"), fs::join(d, "kabur")])
+    proses::jalankan("ln", ["-s", fs::join(akar, "hilang"), fs::join(d, "gantung")])
+    proses::jalankan("ln", ["-s", "..", fs::join(d, "asli/balik")])
+    for _, r in ["dalam/a.txt", "dalam/sub/", "kabur/a.txt", "gantung", "asli/balik/asli", "asli/sub/x/y"] {
+        match fs::safe_join(d, r) {
+            Ok(p) => wok("ok", str::replace(p, akar, "<a>")),
+            Err(e) => wok(str::replace(e, akar, "<a>")),
+        }
+    }
+    wok(fs::safe_join(d + "/", "asli").unwrap() == d + "/asli", fs::safe_join(fs::join(d, "dalam"), "sub").is_ok())
+    wok(str::replace(fs::safe_join(fs::join(akar, "tidak-ada"), "a").unwrap_err(), akar, "<a>"))
+    wok(fs::safe_join("", "a"), fs::safe_join(d, "a\u0085b"))
+    coba(|| fs::safe_join(d, 5))
+    proses::jalankan("rm", ["-rf", akar])
+}
+"#),
     // Fase AMAN-28 (#906): `semver::` — awalan `v`, nol di depan, versi telanjang dan spasi di rentang jadi `Err`.
     ("semver::parse/compare/satisfies dan bentuk ambigunya", r#"package main
 fn main() {

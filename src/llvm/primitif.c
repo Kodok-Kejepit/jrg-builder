@@ -1327,6 +1327,22 @@ int64_t jrg_os(int32_t op, const char *ap, int64_t an, const char *bp, int64_t b
             clock_gettime(CLOCK_MONOTONIC, &ts);
             return (int64_t)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
         }
+        case 34: {  // jalur asli (`std::fs::canonicalize`), 1 kalau folder — `fs::safe_join` di jembatan mini
+#if defined(__wasi__)
+            return -ENOSYS;
+#else
+            char *t = realpath(a, 0);
+            if (t == 0) return -errno;
+            int dir = stat(t, &st) == 0 && S_ISDIR(st.st_mode);
+            int64_t tn = (int64_t)strlen(t);
+            char *salin = jrg_alloc(tn > 0 ? tn : 1, 1);
+            memcpy(salin, t, (size_t)tn);
+            free(t);
+            jrg_os_teks(out, salin, tn);
+            return dir;
+#endif
+        }
+        case 35: return lstat(a, &st) != 0 ? -errno : S_ISLNK(st.st_mode) ? 1 : 0;   // ada, dan tautan simbolik?
         case 17: {  // folder kerja
             char *buf = jrg_alloc(4096, 1);
             if (getcwd(buf, 4096) == 0) return -errno;

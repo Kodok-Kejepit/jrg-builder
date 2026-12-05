@@ -53,33 +53,8 @@ pub fn periksa_nama(nama: &str) -> Result<(), String> {
     }
 }
 
-/// Kenapa `nama` tidak aman jadi jalur relatif di bawah sebuah folder — aturan yang sama untuk arsip
-/// dan `fs::safe_join`; `None` kalau aman.
-pub fn alasan_jalur(nama: &str) -> Option<&'static str> {
-    let inti = nama.strip_suffix('/').unwrap_or(nama);
-    if inti.is_empty() { Some("namanya kosong") }
-        else if nama.len() > 4096 { Some("namanya lebih dari 4096 byte") }
-        else if nama.contains('\0') || nama.chars().any(|c| c.is_control()) { Some("namanya memuat karakter kendali") }
-        else if nama.contains('\\') { Some("memuat `\\` — di Windows itu pemisah folder") }
-        else if nama.starts_with('/') { Some("jalur absolut") }
-        else if nama.as_bytes().get(1) == Some(&b':') { Some("diawali huruf drive") }
-        else if inti.split('/').any(|b| b.is_empty()) { Some("memuat bagian jalur kosong (`//`)") }
-        else if inti.split('/').any(|b| b == "..") { Some("memuat `..` — bisa keluar dari folder tujuan") }
-        else if inti.split('/').any(|b| b == ".") { Some("memuat `.` sebagai bagian jalur") }
-        else if cfg!(windows) && inti.split('/').any(nama_windows_terlarang) {
-            Some("bagian jalurnya tidak sah di Windows (`:`, nama perangkat, atau titik/spasi di ujung)")
-        }
-        else { None }
-}
-
-/// `CON`, `a:b` (aliran data), `x.` — Windows membaca ketiganya sebagai sesuatu yang lain.
-fn nama_windows_terlarang(b: &str) -> bool {
-    let dasar = b.split('.').next().unwrap_or("").to_ascii_uppercase();
-    b.contains(':') || b.ends_with('.') || b.ends_with(' ')
-        || ["CON", "PRN", "AUX", "NUL"].contains(&dasar.as_str())
-        || (dasar.len() == 4 && (dasar.starts_with("COM") || dasar.starts_with("LPT"))
-            && dasar.as_bytes()[3].is_ascii_digit())
-}
+/// Aturan nama jalur relatif, satu definisi dengan `fs::safe_join` dan runtime LLVM.
+pub use crate::jalur_inti::alasan_jalur;
 
 /// Nama yang jadi jalur sama (huruf besar-kecil tidak dibedakan, seperti sebagian sistem berkas), atau berkas
 /// yang juga dipakai sebagai folder (`a` dan `a/b`), ditolak sebelum apa pun dibongkar atau ditulis.

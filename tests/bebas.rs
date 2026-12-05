@@ -257,6 +257,15 @@ fn main() {
   wok(dok::session_decode(s, r), dok::session_decode(s + "x", r))
 }
 "#),
+    ("fs::safe_join lewat jembatan mini (realpath sistem berkas RAM)", r#"fn main() {
+  let d = "/tmp/jrg-sj-bebas"
+  fs::mkdir(d + "/a")
+  fs::write(d + "/f", "x")
+  wok(fs::safe_join(d, "a/b.txt"), fs::safe_join(d + "/", "a"), fs::safe_join(d, "../x"))
+  wok(fs::safe_join(d + "/hilang", "a"), fs::safe_join(d + "/a/../a", "b"), fs::safe_join(d + "/f", "a"))
+  fs::delete(d)
+}
+"#),
     ("stack habis di main, defer tetap jalan", r#"fn turun(n: int) -> int { return turun(n + 1) + 1 }
 fn main() {
   defer wok("defer jalan")

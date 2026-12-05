@@ -3066,6 +3066,8 @@ mod toml_inti;
 mod form_inti;
 #[allow(dead_code)]
 mod web_inti;
+#[allow(dead_code)]
+mod jalur_inti;
 mod mini;
 // `json_inti.rs` di sini SALINAN PERSIS `src/json_inti.rs` (dijaga tes di `tests/llvm_parity.rs`).
 mod json_inti;

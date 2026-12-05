@@ -22,7 +22,8 @@ fn runtime() -> &'static str {
                     include_str!("../../runtime/src/url_inti.rs"),
                     include_str!("../../runtime/src/toml_inti.rs"),
                     include_str!("../../runtime/src/form_inti.rs"),
-                    include_str!("../../runtime/src/web_inti.rs"), include_str!("../../runtime/src/mini.rs")] {
+                    include_str!("../../runtime/src/web_inti.rs"), include_str!("../../runtime/src/jalur_inti.rs"),
+                    include_str!("../../runtime/src/mini.rs")] {
             literal(isi, &mut s);
         }
         s
