@@ -5450,6 +5450,20 @@ pub fn main() {
     wok(v)
 }
 "#),
+    ("fungsi lewat nilai bertag dipanggil langsung dan sebagai callback (C2)", r#"
+package main
+fn pakai(h, xs) { return h(xs, |x| x * 10) }
+fn m(xs, f) { return arr::map(xs, f) }
+fn terap1(g, x) { return g(x) }
+fn lewat(h) { return h(|n| n + 1, 41) }
+fn d(n) { return n * 2 }
+pub fn main() {
+    wok(pakai(m, [1, 2]))
+    wok(lewat(terap1))
+    wok(pakai(m, [1.5, 2.25]))
+    wok(m([3, 4], d))
+}
+"#),
     ("`Ok`/`Err` di luar posisi kembali fungsi tanpa anotasi", r#"
 package main
 fn a() {

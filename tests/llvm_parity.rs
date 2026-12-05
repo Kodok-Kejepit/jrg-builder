@@ -895,9 +895,6 @@ const BELUM_DIDUKUNG_LLVM: &[(&str, &str, &str)] = &[
      "package main\nstruct P { pub a: int, pub b: int = 2 }\npub fn main() { let d = {\"a\": \"x\"}\n wok(P { ...d }) }",
      "field `a` dari basis sebar bertipe `string`"),
     // #1300: fungsi di parameter tanpa anotasi dipanggil — dulu "nilai bertipe `<any: ...>` bukan fungsi".
-    ("bawaan HOF lewat parameter tanpa anotasi",
-     "package main\nfn pakai(h, xs) { return h(xs, |x| x * 10) }\nfn m(xs, f) { return arr::map(xs, f) }\npub fn main() { wok(pakai(m, [1, 2])) }",
-     "beri parameternya anotasi `fn(..) -> ..`"),
     // AGI-20261120-05 (#1110): argumen bulat `u64`/`i128` di luar 64 bit bertanda — dulu dibaca -1/0 diam-diam.
     // AGI-20261119-49 (#1106): `**` yang hasilnya tidak muat tipe sempitnya, dan operand di luar 64 bit — dulu dipotong diam-diam.
     ("pangkat uint di atas 64 bit", "package main\npub fn main() { let a: uint = 2\n wok(a ** 64) }",

@@ -36,7 +36,9 @@ impl Codegen {
                         return self.panggil_nilai_fungsi(&f, args, span);
                     }
                     if ty == JrgType::Any {
-                        return Err(super::galat::tandai(span, super::codegen_hof::PESAN_FUNGSI_BERTAG.to_string()));
+                        let v = self.load_place(&ptr, &ty);
+                        let f = self.buka_fungsi_bertag(&v, args.len());
+                        return self.panggil_nilai_fungsi(&f, args, span);
                     }
                     // Lokal bukan fungsi membayangi fungsi bernama sama: memanggilnya gagal, seperti acuan (AGI-20261202-17).
                     return self.gagal_sesudah_argumen(&crate::interpreter::pesan_bukan_fungsi(&ty.nama_typeof()), args);

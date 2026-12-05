@@ -158,6 +158,8 @@ const GAGAL_SAAT_JALAN: &[(&str, &str, &str, &str)] = &[
      "a", "math::clamp: batas terbalik — lo (`18446744073709551616`) lebih besar dari hi (`10`)"),
     ("pangkat i32 melewati 128 bit", "package main\npub fn main() {\n let a: i32 = 3\n wok(\"a\")\n wok(a ** 200)\n}",
      "a", "3 ** 200"),
+    ("nilai bertag bukan fungsi dipanggil", "package main\nfn m(f, x) { return f(x) }\nfn pakai(h) { return h(5, 1) }\npub fn main() {\n wok(\"a\")\n wok(pakai(m))\n}",
+     "a", "nilai bertipe `int` bukan fungsi"),
     ("lcm i128 meluap", "package main\npub fn main() {\n let m: i128 = 170141183460469231731687303715884105727\n wok(\"a\")\n wok(math::lcm(m, 2))\n}",
      "a", "math::lcm: hasilnya kelewat besar buat integer 128 bit"),
     ("bertag: bool + float", "package main\npub fn main() {\n let xs = [true, \"x\"]\n wok(\"a\")\n wok(xs[0] + 1.5)\n}",
