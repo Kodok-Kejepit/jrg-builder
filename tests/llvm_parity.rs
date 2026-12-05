@@ -2470,7 +2470,7 @@ fn loop_nilai_fungsi_dipulihkan() {
         eprintln!("lewati: tanpa batas memori (sapuan sanitizer)");
         return;
     }
-    let src = "package main\nimport \"bantu/hitung\"\nstruct G { pub n: int, pub teks: string, pub f: fn(int, string) -> string }\nfn langkah(i: int, s: string) -> string { return \"s\" + str(i % 97) + \":\" + str(len(s)) }\nfn jalan(g: G, k: int) -> G {\n    var h = g\n    let f = h.f\n    for i in 0..k {\n        h.teks = f(i, h.teks)\n        h.n = h.n + hitung::ukur(h.teks)\n    }\n    return h\n}\npub fn main() {\n    let g = jalan(G { n: 0, teks: \"\", f: langkah }, 2000000)\n    wok(g.n, g.teks)\n}\n";
+    let src = "package main\nimport \"bantu/hitung\"\nstruct G { pub n: int, pub teks: string, pub f: fn(int, string) -> string }\nfn langkah(i: int, s: string) -> string { return str::repeat(\"ab\", 24) + str(i % 97) + \":\" + str(len(s) % 10) }\nfn jalan(g: G, k: int) -> G {\n    var h = g\n    let f = h.f\n    for i in 0..k {\n        h.teks = f(i, h.teks)\n        h.n = h.n + hitung::ukur(h.teks)\n    }\n    return h\n}\npub fn main() {\n    let g = jalan(G { n: 0, teks: \"\", f: langkah }, 2000000)\n    wok(g.n, g.teks)\n}\n";
     let dir = dir_uji("nilai_fungsi_arena");
     std::fs::create_dir_all(dir.join("bantu")).unwrap();
     std::fs::write(dir.join("bantu/hitung.jrg"), "package hitung\npub fn ukur(s: string) -> int { return len(s) % 5 }\n").unwrap();
@@ -2486,7 +2486,7 @@ fn loop_nilai_fungsi_dipulihkan() {
     let baru = jalan(false);
     assert!(baru.status.success(), "dengan evakuasi pembawa harus muat 64 MiB:\n{}", String::from_utf8_lossy(&baru.stderr));
     // Acuan (`--vm`, 5,7 s): dipatok supaya tes ini tidak membayar dua juta putaran di interpreter.
-    assert_eq!(String::from_utf8_lossy(&baru.stdout).trim(), "824760 s53:5");
+    assert_eq!(String::from_utf8_lossy(&baru.stdout).trim(), "3793810 abababababababababababababababababababababababab53:2");
     let mati = jalan(true);
     assert!(!mati.status.success() && String::from_utf8_lossy(&mati.stderr).contains("memori habis"),
         "tanpa evakuasi pembawa program ini seharusnya melewati 64 MiB — instrumennya tidak membuktikan apa-apa:\n{}",
