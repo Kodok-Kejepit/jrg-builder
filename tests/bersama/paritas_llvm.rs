@@ -4595,6 +4595,34 @@ fn main() {
     wok(dok::password_verify("a" * 100000, h), dok::password_verify("a" * 99999, h))
 }
 "#),
+    // Fase 9 E3 (#1379): loop yang memanggil lewat nilai fungsi. Closure yang menulis tangkapannya membuat penjaga
+    // program menolak pemulihan, jadi teks tangkapan tetap utuh (di bawah `JRG_ARENA_RACUN` ia jadi sampah kalau tidak).
+    ("arena: nilai fungsi dan closure penulis tangkapan", r#"package main
+struct K { pub n: int, pub s: string, pub f: fn(int) -> int }
+fn dua(x: int) -> int { return x * 2 }
+fn pakai(f: fn(int) -> int, n: int) -> int {
+    var t = 0
+    for i in 0..n { t = t + f(i) }
+    return t
+}
+fn putar(k: K, n: int) -> K {
+    var h = k
+    let f = h.f
+    for i in 0..n {
+        h.s = "x" + str(f(i))
+        h.n = h.n + len(h.s)
+    }
+    return h
+}
+pub fn main() {
+    var log = ""
+    let catat = |x| { log = log + str(x) + ","; x + 1 }
+    wok(pakai(catat, 5), log)
+    wok(pakai(dua, 4))
+    let k = putar(K { n: 0, s: "", f: dua }, 50)
+    wok(k.n, k.s)
+}
+"#),
     // Fase 9 D (#1377): `jwt::`/`dok::` web lewat inti bersama `web_inti` (jembatan mini runtime); klaim dan data
     // berisi struct tetap lewat penyandi `jrgc`, escape atas wadah lewat penampilnya.
     ("jwt dan dok web lewat inti bersama", r#"package main
