@@ -4595,6 +4595,32 @@ fn main() {
     wok(dok::password_verify("a" * 100000, h), dok::password_verify("a" * 99999, h))
 }
 "#),
+    // Fase 9 D (#1377): `jwt::`/`dok::` web lewat inti bersama `web_inti` (jembatan mini runtime); klaim dan data
+    // berisi struct tetap lewat penyandi `jrgc`, escape atas wadah lewat penampilnya.
+    ("jwt dan dok web lewat inti bersama", r#"package main
+struct Titik { pub x: int, pub y: int }
+pub fn main() {
+    let k = "rahasia-yang-panjangnya-32-byte!"
+    wok(jwt::sign({"a": [1, 2.5, true, nil], "b": {"z": "é\n\"", "a": -3}}, k)?)
+    wok(jwt::sign({"p": Titik { x: 1, y: 2 }}, k)?)
+    wok(jwt::sign({"n": 0.0 / 0.0}, k))
+    wok(typeof(jwt::verify(jwt::sign({"d": {"e": 1}}, k)?, k)?.d))
+    wok(dok::escape_html("<a href='x'>&\"</a>"), dok::escape_html(42), dok::escape_html(1.5), dok::escape_html(nil))
+    wok(dok::escape_html(["<b>", 1]))
+    let h = dok::password_hash("sandi", 1000)
+    wok(str::starts_with(h, "pbkdf2$sha256$1000$"), dok::password_verify("sandi", h), dok::password_verify("Sandi", h))
+    wok(dok::password_needs_rehash(h, 1000), dok::password_needs_rehash(h), dok::password_needs_rehash("x$y"))
+    wok(dok::password_verify("sandi", "pbkdf2$sha256$1000$AAAA$AAAA"))
+    let r = "rahasia-sesi-yang-panjang"
+    let s = dok::session_encode({"id": 7, "nama": "ani"}, r)
+    wok(dok::session_decode(s, r)?.nama, dok::session_decode(s, r, 100)?.id)
+    wok(dok::session_decode(s + "x", r))
+    let s2 = dok::session_encode({"t": Titik { x: 3, y: 4 }}, r)
+    wok(dok::session_decode(s2, r)?.t.y)
+    let c = dok::csrf_token(k, "sesi")
+    wok(dok::csrf_verify(c, k, "sesi"), dok::csrf_verify(c, k, "lain"))
+}
+"#),
     // Fase AMAN-18 (#892): `dok::render` menempatkan nilai menurut konteks HTML — URL berskema berbahaya
     // diganti penanda, nilai di `<script>`, atribut `on*` dan atribut tanpa kutip ditolak.
     ("dok::render menurut konteks HTML", r#"package main

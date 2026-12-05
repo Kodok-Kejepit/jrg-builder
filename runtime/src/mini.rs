@@ -1,5 +1,5 @@
 // runtime/src/mini.rs — jembatan mini: builtin murni yang intinya bersama `jrgc` (`numerik_inti`, `teks_inti`,
-// `semver_inti`, `gzip_inti`, `xml_inti`, `url_inti`, `toml_inti`, `form_inti`) dilayani di runtime sendiri, dengan ABI `jrg_jembatan` yang sama; `primitif.c`
+// `semver_inti`, `gzip_inti`, `xml_inti`, `url_inti`, `toml_inti`, `form_inti`, `web_inti`) dilayani di runtime sendiri, dengan ABI `jrg_jembatan` yang sama; `primitif.c`
 // mencobanya lebih dulu, dan yang bukan miliknya atau tak ia kenali utuh diserahkan ke jembatan `jrgc` (`TIDAK`).
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -209,9 +209,31 @@ fn json_decode(a: &[NilaiK]) -> Option<Result<Keluar, String>> {
     }
 }
 
+/// Jam dan sumber acak runtime untuk `web_inti`: `time` dan `getentropy` (libc, atau `libc_mini` di `--bebas`).
+struct Runtime;
+
+impl crate::web_inti::Lingkungan for Runtime {
+    fn detik(&self) -> Option<i128> {
+        extern "C" { fn time(t: *mut i64) -> i64; }
+        let t = unsafe { time(core::ptr::null_mut()) };
+        (t >= 0).then_some(t as i128)
+    }
+    fn acak(&self, n: usize, siapa: &str) -> Result<Vec<u8>, String> {
+        extern "C" { fn getentropy(buf: *mut u8, len: usize) -> i32; }
+        let mut b = alloc::vec![0u8; n];
+        for potong in b.chunks_mut(256) {
+            if unsafe { getentropy(potong.as_mut_ptr(), potong.len()) } != 0 {
+                return Err(alloc::format!("{}: sumber acak yang aman tidak bisa dibaca — angka dari jam bisa ditebak, \
+                    jadi tidak dipakai untuk kripto", siapa));
+            }
+        }
+        Ok(b)
+    }
+}
+
 /// Apakah `nama` dilayani jembatan mini (dipakai `jrgc` lewat salinan daftar yang sama).
 fn milik(nama: &str) -> bool {
-    nama == "dok::json_decode" || [crate::numerik_inti::NAMA, crate::teks_inti::NAMA, crate::semver_inti::NAMA, crate::gzip_inti::NAMA, crate::xml_inti::NAMA, crate::url_inti::NAMA, crate::toml_inti::NAMA, crate::form_inti::NAMA].iter().any(|d| d.contains(&nama))
+    nama == "dok::json_decode" || [crate::numerik_inti::NAMA, crate::teks_inti::NAMA, crate::semver_inti::NAMA, crate::gzip_inti::NAMA, crate::xml_inti::NAMA, crate::url_inti::NAMA, crate::toml_inti::NAMA, crate::form_inti::NAMA, crate::web_inti::NAMA].iter().any(|d| d.contains(&nama))
 }
 
 /// Pola tuple atas nilai bertag: 1 kalau kotaknya tuple berelemen `n`, elemennya ditulis ke `keluar` sebagai kotak.
@@ -249,6 +271,7 @@ pub unsafe extern "C" fn jrg_jembatan_mini(nama: *const u8, nl: i64, args: *cons
         .or_else(|| crate::url_inti::panggil(nama, &masuk))
         .or_else(|| crate::toml_inti::panggil(nama, &masuk))
         .or_else(|| crate::form_inti::panggil(nama, &masuk))
+        .or_else(|| crate::web_inti::panggil(nama, &masuk, &Runtime))
         .or_else(|| if nama == "dok::json_decode" { json_decode(&masuk) } else { None });
     let (kode, v) = match jawab {
         None => return TIDAK,

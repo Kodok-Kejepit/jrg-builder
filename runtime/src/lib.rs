@@ -2985,7 +2985,7 @@ mod kompres;
 #[allow(dead_code)]
 mod saran_inti;
 mod canvas;
-// Jembatan mini: builtin murni (`numerik_inti`, `teks_inti`, `semver_inti`, `gzip_inti`, `xml_inti`, `url_inti`, `toml_inti`, `form_inti`) atas `NilaiK` tanpa pustaka jembatan, juga di kernel `--bebas`.
+// Jembatan mini: builtin murni (`numerik_inti`, `teks_inti`, `semver_inti`, `gzip_inti`, `xml_inti`, `url_inti`, `toml_inti`, `form_inti`, `web_inti`) atas `NilaiK` tanpa pustaka jembatan, juga di kernel `--bebas`.
 mod nilai_k;
 mod kalimat_inti;
 #[allow(dead_code)]
@@ -3004,6 +3004,8 @@ mod url_inti;
 mod toml_inti;
 #[allow(dead_code)]
 mod form_inti;
+#[allow(dead_code)]
+mod web_inti;
 mod mini;
 // `json_inti.rs` di sini SALINAN PERSIS `src/json_inti.rs` (dijaga tes di `tests/llvm_parity.rs`).
 mod json_inti;
