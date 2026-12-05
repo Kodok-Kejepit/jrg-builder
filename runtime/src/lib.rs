@@ -410,7 +410,7 @@ pub extern "C" fn jrg_alloc(size: i64, align: i64) -> *mut u8 {
 #[cold]
 #[inline(never)]
 fn memori_habis() -> ! {
-    unsafe { pakai_cadangan() };
+    unsafe { BLOK_MALLOC = 0; pakai_cadangan() };
     jrg_panic(PESAN_MEMORI_HABIS.as_ptr(), PESAN_MEMORI_HABIS.len() as i64)
 }
 
@@ -459,6 +459,51 @@ unsafe fn arena_perpanjang(ptr: *const u8, len: usize, tambahan: usize) -> bool 
 #[no_mangle]
 pub unsafe extern "C" fn jrg_arena_perpanjang(ptr: *const u8, len: i64, tambahan: i64) -> bool {
     len > 0 && tambahan >= 0 && arena_perpanjang(ptr, len as usize, tambahan as usize)
+}
+
+/// "Dua arena" (arena-rancangan E3): selama >0 alokator global memakai `malloc`/`free`, untuk keadaan runtime berumur
+/// panjang (kanvas). Di dalam blok, nilai program cuma dipinjam; yang dilepas atau ditumbuhkan di sana milik `malloc`,
+/// dan hasilnya disalin ke arena sesudah blok selesai (`ke_arena`).
+static mut BLOK_MALLOC: u32 = 0;
+
+pub(crate) struct BlokMalloc(());
+
+impl BlokMalloc {
+    #[inline]
+    pub(crate) fn masuk() -> Self {
+        unsafe { BLOK_MALLOC += 1 };
+        BlokMalloc(())
+    }
+}
+
+impl Drop for BlokMalloc {
+    #[inline]
+    fn drop(&mut self) { unsafe { BLOK_MALLOC = BLOK_MALLOC.saturating_sub(1) } }
+}
+
+/// Jalankan `f` di blok `malloc`.
+pub(crate) fn di_malloc<T>(f: impl FnOnce() -> T) -> T {
+    let _b = BlokMalloc::masuk();
+    f()
+}
+
+/// Nilai yang lahir di blok `malloc` jadi salinan di arena nilai; aslinya dilepas di blok `malloc` lagi.
+pub(crate) fn ke_arena<T: Clone>(x: T) -> T {
+    let y = x.clone();
+    di_malloc(move || drop(x));
+    y
+}
+
+unsafe fn malloc_sejajar(size: usize, align: usize) -> *mut u8 {
+    let size = size.max(1);
+    let p = if align <= MALLOC_GUARANTEED_ALIGN {
+        malloc(size)
+    } else {
+        let mut out: *mut c_void = core::ptr::null_mut();
+        if posix_memalign(&mut out, align, size) != 0 { core::ptr::null_mut() } else { out as *mut u8 }
+    };
+    if p.is_null() { memori_habis() }
+    p
 }
 
 struct BumpAllocator;
@@ -511,11 +556,13 @@ unsafe impl GlobalAlloc for BumpAllocator {
     #[inline]
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         let align = if layout.align() < 1 { 1 } else { layout.align() };
+        if BLOK_MALLOC != 0 { return malloc_sejajar(layout.size(), align); }
         self.ambil(layout.size(), align)
     }
 
     #[inline]
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        if BLOK_MALLOC != 0 { free(ptr); return; }
         let a = &mut *core::ptr::addr_of_mut!(ARENA);
         // Hanya alokasi paling baru yang bisa dikembalikan. Selain itu
         // dibiarkan — memang itu harga yang dibayar untuk alokasi secepat
@@ -527,6 +574,17 @@ unsafe impl GlobalAlloc for BumpAllocator {
 
     #[inline]
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        if BLOK_MALLOC != 0 {
+            if layout.align() <= MALLOC_GUARANTEED_ALIGN {
+                let p = realloc(ptr, new_size.max(1));
+                if p.is_null() { memori_habis() }
+                return p;
+            }
+            let p = malloc_sejajar(new_size, layout.align());
+            core::ptr::copy_nonoverlapping(ptr, p, core::cmp::min(layout.size(), new_size));
+            free(ptr);
+            return p;
+        }
         let a = &mut *core::ptr::addr_of_mut!(ARENA);
         // `Vec` yang tumbuh hampir selalu memperbesar blok TERAKHIR; kalau
         // sisanya cukup, ia diperpanjang di tempat tanpa menyalin apa pun.
@@ -914,6 +972,8 @@ fn eprint_line(args: fmt::Arguments<'_>) {
 /// Ujung tiap panik: jalankan `defer` korutin ini, cetak galatnya, keluar.
 /// Panik dari dalam sebuah `defer` masuk ke sini lagi dan meneruskan sisanya.
 fn mati() -> ! {
+    // Galat dari dalam blok `malloc` (kanvas): `defer` dan pelapornya kembali ke arena nilai.
+    unsafe { BLOK_MALLOC = 0 };
     panik_kini().sedang = true;
     jrg_tunda_jalankan(0);
     flush_stdout();

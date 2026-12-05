@@ -258,6 +258,13 @@ impl Codegen {
             }),
             Expr::Method { obj, method, args, .. } => {
                 let tipe = self.peek_expr_type(obj);
+                // Pegangan kanvas: keadaannya di `malloc` (runtime "dua arena"), argumennya cuma dibaca.
+                if let Some(JrgType::Struct(nama)) = &tipe {
+                    if nama == super::codegen_kanvas::LABEL_KANVAS {
+                        return super::codegen_kanvas::metode_kanvas(method)
+                            && self.expr_bersih(obj) && args.iter().all(|x| self.expr_bersih(x) && self.tampil_polos(x));
+                    }
+                }
                 // Method milik program atas struct: diperiksa seperti fungsi milik program (`self` nama dalam).
                 if let Some(JrgType::Struct(nama)) = &tipe {
                     let f = self.tables.impls.get(nama).and_then(|m| m.get(method)).cloned();
@@ -327,6 +334,12 @@ impl Codegen {
                 if matches!(ns.as_str(), "Option" | "Result") && matches!(item.as_str(), "Some" | "Ok" | "Err") { return true; }
                 if self.enum_punya_varian(item, false).iter().any(|e| super::generik::dasar(e) == ns.as_str()) { return true; }
                 let nama = format!("{}::{}", ns, item);
+                // `canvas::m(c, ..)`: keadaan kanvas di `malloc`, bukan arena nilai (arena-rancangan E3). `Canvas::new`
+                // tidak: tiap putaran akan menambah kanvas yang tak pernah dilepas.
+                if ns == "canvas" && self.unit_alias(ns).is_none() {
+                    return (super::codegen_kanvas::metode_kanvas(item) || matches!(item.as_str(), "punya_jendela" | "layar_sentuh" | "nama_tombol"))
+                        && args.iter().all(|a| self.tampil_polos(a));
+                }
                 if matches!(ns.as_str(), "arr" | "dict") && self.unit_alias(ns).is_none() {
                     return !self.ada_hook() && OPERASI_WADAH.contains(&item.as_str());
                 }
