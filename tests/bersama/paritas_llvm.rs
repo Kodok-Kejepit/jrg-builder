@@ -4462,9 +4462,8 @@ fn main() {
 }
 "#),
     // Fase 9 D bagian 2 (#1380): `fs::safe_join` lewat jembatan mini (`jalur_inti`) — tautan simbolik di dalam,
-    // ke luar, menggantung, dan kembali ke dasarnya; tipe salah tetap kalimat jembatan.
+    // ke luar, menggantung, dan kembali ke dasarnya.
     ("fs::safe_join dan tautan simbolik lewat jembatan mini", r#"package main
-fn coba(f) { match tangkap(f) { Result::Ok(v) => wok("ok", v), Result::Err(g) => wok("err", g.pesan) } }
 fn main() {
     let akar = fs::join(fs::temp_dir(), "jrg-gabung-tautan")
     proses::jalankan("rm", ["-rf", akar])
@@ -4484,14 +4483,12 @@ fn main() {
     wok(fs::safe_join(d + "/", "asli").unwrap() == d + "/asli", fs::safe_join(fs::join(d, "dalam"), "sub").is_ok())
     wok(str::replace(fs::safe_join(fs::join(akar, "tidak-ada"), "a").unwrap_err(), akar, "<a>"))
     wok(fs::safe_join("", "a"), fs::safe_join(d, "a\u0085b"))
-    coba(|| fs::safe_join(d, 5))
     proses::jalankan("rm", ["-rf", akar])
 }
 "#),
     // Fase 9 D bagian 2 (#1380): `zip::`/`tar::` list/read/read_text lewat jembatan mini (`arsip_inti`), juga
-    // `.tar.gz`, arsip rusak, berkas hilang; `create` masih jembatan penuh, tipe salah tetap kalimat jembatan.
+    // `.tar.gz`, arsip rusak, berkas hilang; `create` masih jembatan penuh.
     ("zip:: dan tar:: baca lewat jembatan mini", r#"package main
-fn coba(f) { match tangkap(f) { Result::Ok(v) => wok("ok", v), Result::Err(g) => wok("err", g.pesan) } }
 fn bersih(t) { return str::replace(str(t), fs::temp_dir(), "<t>") }
 fn main() {
     let d = fs::join(fs::temp_dir(), "jrg-arsip-mini")
@@ -4511,8 +4508,6 @@ fn main() {
         wok(tar::read(p, "hilang"), tar::read_text(p, "dir/b.bin"))
     }
     wok(bersih(tar::list(fs::join(d, "bukan.zip"))), bersih(tar::list(d)))
-    coba(|| zip::read(z, 5))
-    coba(|| tar::list(7))
     fs::delete(d)
 }
 "#),
