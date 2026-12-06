@@ -343,6 +343,11 @@ impl Codegen {
     }
 
     fn nilai_jalur_aman(&mut self, j: &[String]) -> bool {
+        // `alias::E::V`: varian enum milik modul.
+        if let [alias, e, v] = j {
+            return self.unit_alias(alias).is_some() && self.enum_punya_varian(v, false).iter()
+                .any(|n| crate::ruang_tipe::bersih(super::generik::dasar(n)) == e.as_str());
+        }
         let [ns, item] = j else { return false };
         if let Some(u) = self.unit_alias(ns) {
             let kunci = super::modul::kunci(u, item);

@@ -450,6 +450,9 @@ impl Codegen {
         self.fungsi_bersih_memo.insert(kunci.clone(), true);
         let mulai = URUT_MEMO.with(|u| { let mut u = u.borrow_mut(); u.0 += 1; u.1.len() });
         if log_pulih() { LOG_PULIH.with(|l| l.borrow_mut().1.push(n.to_string())); }
+        // Lokal PEMANGGIL disembunyikan: tanpa itu `self`/parameter di badan ini dibaca bertipe lokal pemanggil yang
+        // kebetulan bernama sama, dan method-nya dicari di tipe yang salah. Tanpa tipe, aturannya yang paling ketat.
+        let lokal_pemanggil = std::mem::replace(&mut self.locals, vec![std::collections::HashMap::new()]);
         // Nilai default parameter dihitung di dalam fungsinya, jadi ikut diperiksa (AGI-20261118-11).
         let ok = f.params.iter().all(|p| p.default.as_ref().map_or(true, |d| self.expr_bersih(d)))
             && match &*f.body {
@@ -457,6 +460,7 @@ impl Codegen {
                 FnBody::Expr(e) => self.expr_bersih(e),
                 FnBody::Abstrak => false,
             };
+        self.locals = lokal_pemanggil;
         if log_pulih() { LOG_PULIH.with(|l| { l.borrow_mut().1.pop(); }); }
         if !ok { catat_pulih(|| format!("fungsi `{}` tidak bersih", n)); }
         let bersandar = URUT_MEMO.with(|u| {
