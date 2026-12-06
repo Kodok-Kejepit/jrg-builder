@@ -371,6 +371,9 @@ impl Codegen {
             }
             Expr::Struct { fields, spread: None, .. } => fields.iter().all(|f| self.expr_bersih(&f.value)),
             Expr::Call { func, args, .. } => self.panggilan_bersih(func, args),
+            // Closure: badan dan tangkapannya diperiksa penjaga tingkat program; lingkungannya yang terbawa ke luar
+            // putaran membatalkan evakuasi (`jrg_evak_cek`).
+            Expr::Closure { .. } => self.penjaga_program(),
             _ => false,
         }
     }
