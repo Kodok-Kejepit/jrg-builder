@@ -389,7 +389,8 @@ impl Codegen {
                 if self.cari_fn_bersarang(n).is_some() { return false; }
                 // Lewat nilai fungsi: penjaga tingkat program (arena-rancangan E3).
                 if let Some((_, t)) = self.lookup_local(n) {
-                    return matches!(t, JrgType::Fn(..)) && self.penjaga_program();
+                    // Lokal bertag yang dipanggil (parameter tanpa anotasi) juga nilai fungsi saat jalan.
+                    return matches!(t, JrgType::Fn(..) | JrgType::Any) && self.penjaga_program();
                 }
                 if let Some(f) = self.tables.functions.get(&self.k(n)).cloned() { return self.fungsi_bersih(n, &f); }
                 // Konstruktor cuma membungkus argumennya: `Some(x)`, `Ok(x)`, varian telanjang milik program.
@@ -403,6 +404,11 @@ impl Codegen {
             }
             Expr::PathExpr { segments, .. } => {
                 let s = super::infer::tanpa_awalan_bawaan(segments);
+                // `alias::E::V(..)`: konstruktor varian enum milik modul.
+                if let [alias, e, v] = s {
+                    return self.unit_alias(alias).is_some() && self.enum_punya_varian(v, false).iter()
+                        .any(|n| crate::ruang_tipe::bersih(super::generik::dasar(n)) == e.as_str());
+                }
                 let [ns, item] = s else { return false };
                 // `E::V(..)`, `Option::Some(..)`: konstruktor varian.
                 if matches!(ns.as_str(), "Option" | "Result") && matches!(item.as_str(), "Some" | "Ok" | "Err") { return true; }
