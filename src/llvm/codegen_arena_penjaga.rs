@@ -265,7 +265,7 @@ impl Codegen {
 
     fn hitung_penjaga(&mut self) -> bool {
         // Method default trait tidak terlihat dari sini: program bertrait tidak dijaga.
-        if !self.tables.traits.is_empty() { return false; }
+        if !self.tables.traits.is_empty() { super::codegen_arena::catat_pulih(|| "penjaga: program bertrait".into()); return false; }
         let lapis = self.unit_lapis;
         let mut badan: Vec<(usize, Pindai)> = Vec::new();
         let fungsi: Vec<(String, std::rc::Rc<FnDecl>)> = self.tables.functions.iter().map(|(k, f)| (k.clone(), f.clone())).collect();
@@ -298,11 +298,11 @@ impl Codegen {
         }
         for (u, p) in badan {
             if Some(u) == lapis { continue; }
-            if p.terlarang { return false; }
+            if p.terlarang { super::codegen_arena::catat_pulih(|| format!("penjaga: konstruksi terlarang di unit {}", u)); return false; }
             let ok = self.dengan_unit(u, |cg| {
-                p.nilai.iter().all(|n| cg.nilai_nama_aman(n))
-                    && p.jalur.iter().all(|j| cg.nilai_jalur_aman(j))
-                    && p.closure.iter().all(|(ps, b)| cg.closure_aman(ps, b))
+                p.nilai.iter().all(|n| { let b = cg.nilai_nama_aman(n); if !b { super::codegen_arena::catat_pulih(|| format!("penjaga: nilai `{}` (unit {})", n, u)); } b })
+                    && p.jalur.iter().all(|j| { let b = cg.nilai_jalur_aman(j); if !b { super::codegen_arena::catat_pulih(|| format!("penjaga: jalur {:?} (unit {})", j, u)); } b })
+                    && p.closure.iter().all(|(ps, b)| { let k = cg.closure_aman(ps, b); if !k { super::codegen_arena::catat_pulih(|| format!("penjaga: closure (unit {})", u)); } k })
             });
             if !ok { return false; }
         }

@@ -48,7 +48,7 @@ fn log_pulih() -> bool {
     static NYALA: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *NYALA.get_or_init(|| std::env::var_os("JRGC_LOG_PULIH").is_some())
 }
-fn catat_pulih(f: impl FnOnce() -> String) {
+pub(crate) fn catat_pulih(f: impl FnOnce() -> String) {
     if !log_pulih() { return; }
     LOG_PULIH.with(|l| {
         let mut l = l.borrow_mut();
@@ -278,6 +278,21 @@ impl Codegen {
     }
 
     pub(crate) fn expr_bersih(&mut self, e: &Expr) -> bool {
+        let ok = self.expr_bersih_inti(e);
+        if !ok && log_pulih() {
+            match e {
+                Expr::Method { obj, method, .. } => {
+                    let t = self.peek_expr_type(obj);
+                    catat_pulih(|| format!("method `{}` atas {:?}", method, t));
+                }
+                Expr::Call { func, .. } => catat_pulih(|| format!("panggilan {:?}", func)),
+                _ => {}
+            }
+        }
+        ok
+    }
+
+    fn expr_bersih_inti(&mut self, e: &Expr) -> bool {
         match e {
             // Jalur sebagai nilai (`E::V`, konstanta modul) cuma dibaca.
             Expr::Literal(..) | Expr::Ident(..) | Expr::PathExpr { .. } => true,
