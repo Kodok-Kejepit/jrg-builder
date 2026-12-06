@@ -611,6 +611,51 @@ static void jrg_lukis_salin(void *p0, uint32_t l0) {
 
 void jrg_any_salin(JrgAny *a) { jrg_lukis_salin(a, JRG_L_ANY); }
 
+// Evakuasi pembawa bertag (arena-rancangan E4): penyangga yang lahir sesudah titik pindah lewat `jrg_evak_salin`,
+// isi tipe buram lewat pemilih IR per nomor tipe. Yang tak dikenal (titipan, kotak fungsi jembatan) cuma diperiksa
+// `jrg_evak_cek`: lahir sesudah titik = evakuasi putaran itu batal.
+void jrg_evak_cek(const void *p);
+void jrg_evak_any(JrgAny *a0, void (*buram)(int32_t, void *)) {
+    JrgLukisDaftar kerja = { 0, 0, 0 };
+    jrg_lukis_dorong(&kerja, 0, JRG_L_ANY, a0, 0);
+    while (kerja.n > 0) {
+        JrgLukisTugas t = kerja.isi[--kerja.n];
+        void *p = t.dst;
+        uint32_t l = t.dari, j = l & 15, e = l >> 4;
+        if (j == JRG_L_ANY) {
+            JrgAny *k = p;
+            switch (k->tag & 255) {
+                case 0: case 1: case 2: case 3: case 4: case 8: break;
+                case 5: k->isi.s.ptr = (const char *)jrg_evak_salin(k->isi.s.ptr, k->isi.s.len); break;
+                case 6: case 7: jrg_lukis_dorong(&kerja, 0, jrg_any_lukis(k), &k->isi, 0); break;
+                case 10: buram(k->tag, &k->isi); break;
+                default: jrg_evak_cek(k->isi.s.ptr); break;
+            }
+            continue;
+        }
+        if (j == JRG_L_STR) {
+            JrgStr *s = p;
+            s->ptr = (const char *)jrg_evak_salin(s->ptr, s->len);
+            continue;
+        }
+        if (j != JRG_L_SLICE && j != JRG_L_DICT) continue;
+        if ((e & 15) == 0 || (e & 15) == JRG_L_BURAM) { jrg_evak_cek(((JrgSlice *)p)->ptr); continue; }
+        int bersarang = (e & 15) == JRG_L_ANY || (e & 15) == JRG_L_STR || (e & 15) == JRG_L_SLICE || (e & 15) == JRG_L_DICT;
+        if (j == JRG_L_SLICE) {
+            JrgSlice *s = p;
+            int64_t uk = jrg_lukis_ukuran(e);
+            s->ptr = (void *)jrg_evak_salin(s->ptr, s->len * uk);
+            if (bersarang) for (int64_t i = 0; i < s->len; i++) jrg_lukis_dorong(&kerja, 0, e, (char *)s->ptr + i * uk, 0);
+        } else {
+            JrgDict *d = p;
+            int64_t lk = jrg_lukis_langkah(e);
+            jrg_evak_dict(d, lk);
+            if (bersarang) for (int64_t i = 0; i < d->len; i++) jrg_lukis_dorong(&kerja, 0, e, (char *)d->ptr + i * lk + 16, 0);
+        }
+    }
+    free(kerja.isi);
+}
+
 // `v[lo:hi]` atas array di dalam kotak (batasnya sudah diperiksa codegen): ukuran elemen dari lukisan tagnya.
 // 0 kalau isinya tak terlukis (ukurannya tidak diketahui di sini).
 int32_t jrg_potong_bertag(JrgAny *hasil, const JrgAny *v, int64_t lo, int64_t hi) {

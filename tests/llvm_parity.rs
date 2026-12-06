@@ -2496,6 +2496,40 @@ fn loop_nilai_fungsi_dipulihkan() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// E4 (#1381): pembawa berisi nilai bertag — larik campur (teks, bilangan, larik, struct buram) dan dict bertag — dievakuasi
+/// lewat `jrg_evak_any`; tipe ber-hook yang bersih (`add`, `to_string`) tidak lagi menolak `dict::`/operator di badan.
+/// Sejuta putaran muat 64 MiB di bawah `JRG_ARENA_RACUN=1`; tanpa evakuasi pembawa kehabisan.
+#[test]
+fn loop_nilai_bertag_dipulihkan() {
+    if lewati_tanpa_clang("loop_nilai_bertag_dipulihkan") { return; }
+    if std::env::var("JRGC_BATAS_MEMORI").is_ok_and(|v| v.trim().is_empty()) {
+        eprintln!("lewati: tanpa batas memori (sapuan sanitizer)");
+        return;
+    }
+    let src = "package main\nstruct V { pub x: int, pub y: int }\nimpl V {\n    pub fn add(self, o) { return V { x: self.x + o.x, y: self.y + o.y } }\n    pub fn to_string(self) { return \"V(\" + str(self.x) + \",\" + str(self.y) + \")\" }\n}\nstruct K { pub rek: array, pub d: dict, pub v: V, pub t: string }\nfn langkah(k: K, i: int) -> K {\n    var b = k\n    b.rek = [\"s\" + str(i % 11), i % 5, [i % 4, i % 3], V { x: i % 3, y: 1 }]\n    b.d = dict::set(b.d, \"k\" + str(i % 5), \"g\" + str(i % 9))\n    b.d = dict::set(b.d, \"n\", i % 7)\n    b.v = b.v + V { x: 1, y: i % 2 }\n    b.t = str(b.v.x) + \",\" + str(b.v.y) + \"/\" + str(len(b.rek)) + str(b.rek[2])\n    return b\n}\npub fn main() {\n    var k = K { rek: [], d: dict::new(), v: V { x: 0, y: 0 }, t: \"\" }\n    for i in 0..1000000 { k = langkah(k, i) }\n    wok(k.rek, k.d, k.t)\n}\n";
+    let dir = dir_uji("bertag_arena");
+    let file = dir.join("uji.jrg");
+    std::fs::write(&file, src).unwrap();
+    let jalan = |tanpa: bool| {
+        let mut c = Command::new(jrgc());
+        c.arg(&file).arg("--emit-llvm").arg("-o").arg(dir.join(if tanpa { "mati.bin" } else { "baru.bin" }))
+            .env("JRG_SOPAN", "1").env("JRGC_BATAS_MEMORI", "64").env("JRG_ARENA_RACUN", "1");
+        // Alasan analisis ikut stderr kalau gagal (`JRGC_LOG_PULIH`).
+        if tanpa { c.env("JRGC_TANPA_PEMBAWA", "1"); } else { c.env("JRGC_LOG_PULIH", "1"); }
+        c.output().unwrap()
+    };
+    let baru = jalan(false);
+    assert!(baru.status.success(), "dengan evakuasi pembawa harus muat 64 MiB:\n{}", String::from_utf8_lossy(&baru.stderr));
+    // Acuan (`--vm`, 15 s; 20 putaran juga sama di interpreter dan LLVM): dipatok.
+    assert_eq!(String::from_utf8_lossy(&baru.stdout).trim(),
+        "[s0, 4, [3, 0], V(0,1)] dict {k0: g5, k1: g6, k2: g7, k3: g8, k4: g0, n: 0} 1000000,500000/4[3, 0]");
+    let mati = jalan(true);
+    assert!(!mati.status.success() && String::from_utf8_lossy(&mati.stderr).contains("memori habis"),
+        "tanpa evakuasi pembawa program ini seharusnya melewati 64 MiB — instrumennya tidak membuktikan apa-apa:\n{}",
+        String::from_utf8_lossy(&mati.stderr));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// AGI-20261202-03 (#1347): bulat lawan pecahan dibandingkan TEPAT di atas 2^53. Di luar tabel bersama sampai jalur
 /// native JIT ikut (surat Agus 20261202-1300); jawabannya dipatok, bukan cuma disamakan antarmesin.
 const BANDING_BULAT_PECAHAN: &str = r#"package main
