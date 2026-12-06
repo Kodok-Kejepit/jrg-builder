@@ -437,7 +437,8 @@ impl Codegen {
         let bersandar = URUT_MEMO.with(|u| {
             let mut u = u.borrow_mut();
             u.0 -= 1;
-            let ikut = if ok { Vec::new() } else { u.1.split_off(mulai.min(u.1.len())) };
+            let n = u.1.len();
+            let ikut = if ok { Vec::new() } else { u.1.split_off(mulai.min(n)) };
             u.1.push(kunci.clone());
             if u.0 == 0 { u.1.clear(); }
             ikut
