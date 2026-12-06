@@ -8,7 +8,7 @@ use super::codegen::Codegen;
 use super::types::JrgType;
 
 /// Bawaan murni yang boleh dipanggil di badan yang dipulihkan: tidak menyimpan apa pun di luar nilainya sendiri.
-const BAWAAN_MURNI: &[&str] = &["len", "str", "int", "float", "uint", "rune", "typeof", "wok", "wok_", "panik"];
+const BAWAAN_MURNI: &[&str] = &["len", "str", "int", "float", "uint", "rune", "typeof", "wok", "wok_", "panik", "range", "range_inclusive"];
 const RUANG_MURNI: &[&str] = &["math", "str"];
 /// Ruang builtin jembatan yang semua fungsinya biasa (tanpa callback): argumennya disalin ke `VmValue` milik pustaka jembatan
 /// (alokatornya `malloc` sendiri), hasilnya lahir lewat `jrg_alloc`. Tidak ada penunjuk arena yang ditahan sesudah panggilan.
@@ -279,7 +279,8 @@ impl Codegen {
 
     pub(crate) fn expr_bersih(&mut self, e: &Expr) -> bool {
         match e {
-            Expr::Literal(..) | Expr::Ident(..) => true,
+            // Jalur sebagai nilai (`E::V`, konstanta modul) cuma dibaca.
+            Expr::Literal(..) | Expr::Ident(..) | Expr::PathExpr { .. } => true,
             // Batas rentang bisa memanggil fungsi yang menyimpan ke luar putaran (AGI-20261118-11).
             Expr::Range { lo, hi, .. } => lo.as_ref().map_or(true, |x| self.expr_bersih(x))
                 && hi.as_ref().map_or(true, |x| self.expr_bersih(x)),
@@ -310,7 +311,9 @@ impl Codegen {
                 }
                 // Method milik program atas struct: diperiksa seperti fungsi milik program (`self` nama dalam).
                 if let Some(JrgType::Struct(nama)) = &tipe {
-                    let f = self.tables.impls.get(nama).and_then(|m| m.get(method)).cloned();
+                    // Instans generik (`Game$Main`): method-nya terdaftar atas nama dasarnya.
+                    let f = self.tables.impls.get(nama).or_else(|| self.tables.impls.get(super::generik::dasar(nama)))
+                        .and_then(|m| m.get(method)).cloned();
                     return match f {
                         Some(f) => self.expr_bersih(obj) && args.iter().all(|x| self.expr_bersih(x))
                             && self.metode_bersih(nama, method, &f),
@@ -337,7 +340,8 @@ impl Codegen {
                 }
                 // Enum milik program: method-nya diperiksa seperti fungsi; `Option`/`Result` dan wadah lain memakai bawaan.
                 if let Some(JrgType::Enum(nama)) = &tipe {
-                    if let Some(f) = self.tables.impls.get(nama).and_then(|m| m.get(method)).cloned() {
+                    if let Some(f) = self.tables.impls.get(nama).or_else(|| self.tables.impls.get(super::generik::dasar(nama)))
+                        .and_then(|m| m.get(method)).cloned() {
                         return self.expr_bersih(obj) && args.iter().all(|x| self.expr_bersih(x))
                             && self.metode_bersih(nama, method, &f);
                     }
