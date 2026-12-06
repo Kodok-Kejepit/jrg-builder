@@ -4461,6 +4461,26 @@ fn main() {
     wok(fs::safe_join(fs::join(d, "tidak-ada"), "a").is_err())
 }
 "#),
+    // Fase 9 E4 (#1381): memo analisis pemulihan — `b` selesai diperiksa saat `a` dianggap bersih sementara; `a`
+    // ternyata menulis teks ke `var` modul, jadi loop yang cuma memanggil `b` tidak boleh dipulihkan (dulu `[, , , ]`).
+    ("memo pemulihan tidak bersandar pada fungsi yang ternyata kotor", r#"package main
+var G: []string = []
+fn a(i: int, n: int) -> int {
+    if n > 0 { return b(i, n - 1) }
+    G = G + ["isi" + str(i * 7)]
+    return 0
+}
+fn b(i: int, n: int) -> int {
+    if n > 5 { return 0 }
+    return a(i, n)
+}
+pub fn main() {
+    var x = 0
+    for i in 0..3 { x = x + a(i, 9) }
+    var y = 0
+    for i in 0..4 { y = y + b(i + 10, 0) }
+    wok(x, y, G)
+}"#),
     // Fase 9 D bagian 2 (#1380): `fs::safe_join` lewat jembatan mini (`jalur_inti`) — tautan simbolik di dalam,
     // ke luar, menggantung, dan kembali ke dasarnya.
     ("fs::safe_join dan tautan simbolik lewat jembatan mini", r#"package main
