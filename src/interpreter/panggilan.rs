@@ -239,9 +239,11 @@ impl Interpreter {
         };
         let r = self.run_defers(r);
         // N4: kembalian beranotasi `f32` — dipindah cuma kalau fungsinya punya anotasi itu.
-        let r = if let Some(t) = bentuk.and_then(|b| b.1.as_ref()) {
-            r.map(|v| crate::interpreter::konversi::sempitkan(v, t))
-        } else { r };
+        let mut r = r;
+        // Diubah DI TEMPAT: memindah `EvalResult` (besar) di tiap panggilan terukur ±24 instruksi/panggilan.
+        if let (Some(t), Ok(v)) = (bentuk.and_then(|b| b.1.as_ref()), &mut r) {
+            *v = crate::interpreter::konversi::sempitkan(std::mem::replace(v, Value::Nil), t);
+        }
         ce.pop_scope();
         // ── Profiler: catat keluar (selalu dipanggil, termasuk saat error) ─
         crate::profiler::exit();
