@@ -308,12 +308,8 @@ include!("bersama/paritas.rs");
 /// Program `PARITAS` yang LLVM JALANKAN tapi menjawab lain — dicatat dengan sebabnya sampai
 /// ditutup. Daftar ini swa-retraksi: entri yang sudah sama memerahkan tesnya sebagai kabar baik.
 const PARITAS_BEDA_DI_LLVM: &[(&str, &str)] = &[
-    // Kosong sejak Fase URUTAN-LLVM (entri terakhirnya, tulisan yang hilang di `m[0] = m[0] + g()`,
-    // ditutup). Entri berikutnya: ("nama kasus PARITAS", "sebabnya").
-    ("tangkap: stack habis tertangkap dan berlokasi",
-     "biner LLVM tidak tahu di situs mana stack-nya habis (penjaganya di luar situs mana pun, lihat \
-      `pesan_gagal_saat_jalan_sama`), jadi `Galat`-nya berlokasi kosong (`baris` 0): nilai \"tidak diketahui\" yang \
-      didokumentasikan, bukan lokasi karangan"),
+    // Kosong lagi sejak 2026-12-07: stack habis di `tangkap` berlokasi (panggilan rekursif yang hidup dicatat di
+    // `jrg_rekursi`). Entri berikutnya: ("nama kasus PARITAS", "sebabnya").
 ];
 
 /// Modul yang di-`import` jalan lewat LLVM dan menjawab sama dengan dua mesin lain (Fase
@@ -473,9 +469,12 @@ fn rekursi_dalam_yang_berhenti_tetap_dijawab_llvm() {
     let l = jalankan_llvm("package main\nfn d(n: int) -> int { if n == 0 { return 0 }\n return d(n - 1) + 1 }\n\
         fn genap(n: int) -> bool { if n == 0 { return true }\n return ganjil(n - 1) }\n\
         fn ganjil(n: int) -> bool { if n == 0 { return false }\n return genap(n - 1) }\n\
-        pub fn main() { wok(d(300000), genap(5000000)) }");
+        fn hitung(n: int, a: int) -> int { if n == 0 { a } else { hitung(n - 1, a + 1) } }\n\
+        fn turun(n: int) -> int { return n == 0 $ 0 : turun(n - 1) }\n\
+        pub fn main() { wok(d(300000), genap(5000000), hitung(10000000, 0), turun(10000000)) }");
+    // Panggilan diri di posisi ekor tidak dicatat di `jrg_rekursi`: tulisan sesudahnya menghalangi tail call.
     assert!(l.sukses, "LLVM gagal:\n{}", l.galat);
-    assert_eq!(l.keluaran.trim(), "300000 true");
+    assert_eq!(l.keluaran.trim(), "300000 true 10000000 0");
 }
 
 /// `jvm::` lewat jembatan menjawab seperti acuan (#1372). Tanpa batas memori: JVM memesan ruang kelas 1 GiB dan di bawah
@@ -888,131 +887,126 @@ include!("bersama/paritas_llvm.rs");
 
 const BELUM_DIDUKUNG_LLVM: &[(&str, &str, &str)] = &[
     // #1364: `jawa::alloc()` sah di acuan (isinya `nil`); registri LLVM cuma bilangan bulat — dulu kalimat aritas sendiri.
+    // Keputusan Agus 2026-12-05: isi dalam `Task`/`Future` (`t._ch`) bukan bagian bahasa, sengaja tidak ditiru.
+    ("isi dalam Task", "package main\npub fn main() {\n let t = Task::spawn(|| 5)\n wok(typeof(t._ch))\n}",
+     "backend LLVM sengaja tidak menirunya"), // SENGAJA: `t._ch` bukan bagian bahasa (keputusan Agus 2026-12-05)
     ("jawa::alloc tanpa nilai awal", "package main\npub fn main() {\n let p = jawa::alloc()\n wok(jawa::get(p))\n}",
-     "tanpa nilai awal belum didukung backend `--emit-llvm`"),
-    // #1304: tipe field tetap — dict bernilai teks tidak bisa mengisi field `int` (acuan menyimpan `"x"`).
-    ("sebar dict berjenis lain ke field struct",
-     "package main\nstruct P { pub a: int, pub b: int = 2 }\npub fn main() { let d = {\"a\": \"x\"}\n wok(P { ...d }) }",
-     "field `a` dari basis sebar bertipe `string`"),
+     "tanpa nilai awal belum didukung backend `--emit-llvm`"), // CELAH: registri `jawa::` LLVM cuma bilangan bulat
     // #1300: fungsi di parameter tanpa anotasi dipanggil — dulu "nilai bertipe `<any: ...>` bukan fungsi".
     // AGI-20261120-05 (#1110): argumen bulat `u64`/`i128` di luar 64 bit bertanda — dulu dibaca -1/0 diam-diam.
     // AGI-20261119-49 (#1106): `**` yang hasilnya tidak muat tipe sempitnya, dan operand di luar 64 bit — dulu dipotong diam-diam.
     ("pangkat uint di atas 64 bit", "package main\npub fn main() { let a: uint = 2\n wok(a ** 64) }",
-     "hasil `2 ** 64` = 18446744073709551616 tidak muat di bilangan bulat 64 bit tak bertanda"),
+     "hasil `2 ** 64` = 18446744073709551616 tidak muat di bilangan bulat 64 bit tak bertanda"), // SENGAJA: `int` 64 bit berperiksa (arahan int bawaan), luapan dilaporkan bukan dilebarkan
     ("pangkat yang tidak muat u8", "package main\npub fn main() { wok((2 as u8) ** (8 as u8)) }",
-     "hasil `2 ** 8` = 256 tidak muat di bilangan bulat 8 bit tak bertanda"),
+     "hasil `2 ** 8` = 256 tidak muat di bilangan bulat 8 bit tak bertanda"), // SENGAJA: nilai disimpan selebar anotasinya, yang tak muat dilaporkan
     ("pangkat i32 beralas negatif yang tidak muat", "package main\npub fn main() { let a: i32 = -3\n wok(a ** 21) }",
-     "hasil `(-3) ** 21` = -10460353203 tidak muat di bilangan bulat 32 bit bertanda"),
+     "hasil `(-3) ** 21` = -10460353203 tidak muat di bilangan bulat 32 bit bertanda"), // SENGAJA: nilai disimpan selebar anotasinya, yang tak muat dilaporkan
     // AGI-20261119-47 (#1105): `u64`/`i128` di wadah campur jalan sejak Fase 7c-3 (buram `i128`); yang di atas `i128::MAX`
     // (`u128`) tidak punya padanan di nilai JRG mana pun.
     // Fase 8c: pangkat tipe sempit yang melewati 64 bit menyebut lebar tipenya, bukan 64 bit.
     ("pangkat i32 melewati 64 bit", "package main\npub fn main() {\n let a: i32 = 3\n wok(a ** 40)\n}",
-     "hasil `3 ** 40` = 12157665459056928801 tidak muat di bilangan bulat 32 bit bertanda"),
+     "hasil `3 ** 40` = 12157665459056928801 tidak muat di bilangan bulat 32 bit bertanda"), // SENGAJA: nilai disimpan selebar anotasinya, yang tak muat dilaporkan
     // Fase 8c: bulat lebar bertag ke tempat `int` disebut angkanya, kalimat sama dengan aliran bulat lain.
     ("bulat lebar bertag ke tempat int", "package main\npub fn main() {\n let a: i128 = 18446744073709551616\n let xs = [a, \"x\"]\n let n: int = xs[0]\n wok(n)\n}",
-     "nilai 18446744073709551616 tidak muat di `int`"),
+     "nilai 18446744073709551616 tidak muat di `int`"), // SENGAJA: `int` 64 bit berperiksa (arahan int bawaan), luapan dilaporkan bukan dilebarkan
     ("u128 di atas i128::MAX masuk wadah campur", "package main\npub fn main() {\n let b: u128 = 170141183460469231731687303715884105727\n let xs = [b + 1, \"x\"]\n wok(xs)\n}",
-     "tidak muat di nilai bertag"),
+     "tidak muat di nilai bertag"), // SENGAJA: tak punya padanan nilai JRG (acuan juga gagal)
     // AGI-20261120-21 (#1089): method warisan atas field yang dibayangi anak dengan tipe lain — celah, disebut sebabnya.
     ("method warisan atas field induk yang dibayangi tipe lain", "package main\nstruct Induk { pub x: int }\nimpl Induk { pub fn baca(self) -> int { self.x + 1 } }\nstruct Anak : Induk { pub x: string }\npub fn main() { wok(Anak { x: \"halo\" }.baca()) }",
-     "membayangi field induknya dengan tipe lain"),
+     "membayangi field induknya dengan tipe lain"), // CELAH: method warisan diturunkan per penerima dengan anotasi kembalian induk
     // AGI-20261120-06 (#1083): `?` dulu menulis bit `Err` bertipe lain ke tempat `Err` kembalian (SIGSEGV).
     ("? meneruskan Err berjenis lain", "package main\nfn a() -> Result<int, int> { return Err(42) }\nfn b() -> Result<int, string> { let v = a()?\n return Ok(v) }\npub fn main() { wok(b()) }",
-     "meneruskan `Err` bertipe `int`, sedangkan fungsi ini mengembalikan `Err` bertipe `string`"),
-    // `json::merge` struct+dict yang tidak muat di tata letak struct-nya (acuan: struct berfield tambahan/berjenis lain).
-    ("json::merge membawa kunci yang bukan field",
-     "package main\nstruct P { pub x: int, pub y: int }\npub fn main() { wok(json::merge(dict { z: 2 }, P { x: 1, y: 0 })) }",
-     "dict-nya membawa kunci yang bukan field struct `P` (field-nya: x, y)"),
-    ("json::merge mengganti jenis field",
-     "package main\nstruct P { pub x: int, pub y: int }\npub fn main() { wok(json::merge(P { x: 1, y: 0 }, dict { y: \"t\" })) }",
-     "kunci `y` di dict bernilai `string`, sedangkan field `P.y` bertipe `int`"),
-    // Fase SEBAR-TIPE: dua mesin lain menyimpan `2` di field `string`; di LLVM tipe field tetap.
-    ("sebar membawa field berjenis lain dari sasarannya",
-     "package main\nstruct A { pub x: int, pub y: string }\nstruct B { pub x: int, pub y: int }\npub fn main() { let b = B { x: 1, y: 2 }\n let a = A { x: 5, ...b }\n wok(a.y) }",
-     "field `y` dari basis sebar bertipe `int`"),
+     "meneruskan `Err` bertipe `int`, sedangkan fungsi ini mengembalikan `Err` bertipe `string`"), // CELAH: sisi `Err` kembalian bertipe tetap
+    // 655: hasil `json::merge` atas struct adalah struct lebih (dict bertag berlabel `P`); yang membawa field tambahan
+    // tidak bisa masuk tempat bertipe `P` (parameter, `self`), acuan menjawab.
+    ("json::merge berfield tambahan ke tempat bertipe struct",
+     "package main\nstruct P { pub x: int, pub y: int }\nfn f(p: P) -> int { p.x }\npub fn main() { wok(f(json::merge(dict { z: 2 }, P { x: 1, y: 0 }))) }",
+     "membawa field selain milik `P`"), // CELAH: tata letak struct tetap, field tambahan cuma hidup di struct lebih
     // Fase KEPUTUSAN-1: dulu literalnya diam-diam jadi `2.0` (dua mesin lain menyimpan `2`).
     ("literal bulat di let beranotasi float",
      "package main\npub fn main() { let x: float = 7\n wok(x / 2) }",
-     "ditulis `7.0`"),
+     "ditulis `7.0`"), // SENGAJA: KEPUTUSAN-1
+    // Fase 9 (Agus 2026-12-05): anotasi lain dibuka jadi bertag, literal bulat di tempat `float` TETAP ditolak.
+    ("literal bulat ke parameter dan larik float",
+     "package main\nfn f(x: float) { return x / 2 }\nfn g(k: []float) { return k }\npub fn main() { wok(f(7))\n wok(g([1, 2])) }",
+     "ditulis `7.0`"), // SENGAJA: KEPUTUSAN-1
     // Fase SUBSTR: eksponen negatif yang baru diketahui saat jalan; `int ** int` bertipe `int`
     // di LLVM, dua mesin lain menjawab `0.5`.
     ("pangkat bulat dengan eksponen negatif dari variabel",
      "package main\npub fn main() { let n = -1\n wok(2 ** n) }",
-     "`2 ** -1`: pangkat negatif menjawab pecahan"),
+     "`2 ** -1`: pangkat negatif menjawab pecahan"), // SENGAJA: `int ** int` bertipe `int`, jalan keluarnya `(x as float) ** n`
     // Fase SAPU-29: acuan menjawab `nil`; LLVM dulu menjawab `0`, sekarang menolak saat jalan.
     ("jawa::array: elemen yang belum pernah diisi",
      "package main\npub fn main() { let a = jawa::array(3)\n wok(jawa::array_get(a, 1)) }",
-     "belum pernah diisi"),
+     "belum pernah diisi"), // CELAH: registri `jawa::` LLVM cuma bilangan bulat
     ("jawa::set: rune disimpan sebagai bilangan",
      "package main\npub fn main() { let p = jawa::alloc(1)\n jawa::set(p, 'a')\n wok(jawa::get(p)) }",
-     "cuma menyimpan bilangan bulat, diberi `rune`"),
+     "cuma menyimpan bilangan bulat, diberi `rune`"), // CELAH: registri `jawa::` LLVM cuma bilangan bulat
     // Fase UMUM: struct di dalam nilai bertag dibuka sebagai struct LAIN — gagal saat jalan,
     // menyebut kedua tipenya (acuan mengganti tipe variabelnya).
     ("nilai bertag: struct dibuka sebagai struct lain",
      "package main\nstruct P { pub x: int }\nstruct Q { pub y: int }\npub fn main() { var y = nil\n y = P { x: 7 }\n let q: Q = y\n wok(q.y) }",
-     "nilai bertipe `struct:P` tidak bisa mengisi tempat yang bertipe `struct:Q`"),
+     "nilai bertipe `struct:P` tidak bisa mengisi tempat yang bertipe `struct:Q`"), // SENGAJA: tempat bertipe tetap, isi bertag yang lain gagal keras menyebut tipe aslinya
     // Fase ISI: kotak bertag mencatat isi array/dict-nya. Dulu dua program ini mencetak sampah
     // tanpa pesan (pemeriksaan tagnya cuma tahu "ini array").
     ("nilai bertag: array<int> dibuka sebagai []string", "package main\npub fn main() {\n    var x = nil\n    x = [1, 2, 3]\n    let a: []string = x\n    wok(len(a))\n    wok(a[0])\n}\n",
-     "nilai bertipe `array<int>` tidak bisa mengisi tempat yang bertipe `array<string>`"),
-    // AGI-20261118-02: kunci dict campur yang LITERAL ditimpa tipe lain lalu dibaca `d["a"]`/`d.a`/`dict::get` —
-    // tipe statis kunci cuma petunjuk, dulu payload skalar dibuka tanpa cek tag (pointer/byte mentah bocor). Sekarang
-    // lewat `buka_terperiksa`: gagal keras menyebut tipe asli, bukan membaca memori mentah sebagai skalar.
-    ("dict campur: kunci int ditimpa string, dibaca lewat indeks", "package main\npub fn main() {\n    var d = {\"a\": 1, \"b\": \"teks\"}\n    d[\"a\"] = \"rahasia\"\n    wok(\"mulai\")\n    let x = d[\"a\"]\n    wok(x)\n}\n",
-     "tidak bisa mengisi tempat yang bertipe `int`"),
-    ("dict campur: kunci string ditimpa array, dibaca lewat field", "package main\npub fn main() {\n    var d = {\"a\": \"hello\", \"b\": 1}\n    d[\"a\"] = [65, 66]\n    wok(\"mulai\")\n    wok(d.a)\n}\n",
-     "tidak bisa mengisi tempat yang bertipe `string`"),
+     "nilai bertipe `array<int>` tidak bisa mengisi tempat yang bertipe `array<string>`"), // SENGAJA: tempat bertipe tetap, isi bertag yang lain gagal keras menyebut tipe aslinya
+    // AGI-20261118-02: kunci dict campur yang ditimpa jenis lain DARI CLOSURE (tak terlihat penyimpul) — tipe per kunci
+    // cuma petunjuk, dibuka lewat `buka_terperiksa`: gagal keras bernama tipe asli, bukan membaca memori mentah. Tulisan
+    // di badan fungsinya sendiri membuang petunjuknya sejak fase 9 (`PARITAS_LLVM`). CELAH.
+    ("dict campur: kunci int ditimpa string dari closure", "package main\npub fn main() {\n    var d = {\"a\": 1, \"b\": \"teks\"}\n    let f = || { d[\"a\"] = \"rahasia\" }\n    f()\n    wok(\"mulai\")\n    let x = d[\"a\"]\n    wok(x)\n}\n",
+     "tidak bisa mengisi tempat yang bertipe `int`"), // CELAH: tulisan dari closure tak terlihat penyimpul
     ("nilai bertag: isi dict campur dibuka sebagai []float", "package main\npub fn main() {\n    var d = {\"a\": 1, \"b\": \"teks\"}\n    d[\"c\"] = [1, 2, 3]\n    let a: []float = d[\"c\"]\n    wok(a)\n    let k = \"c\"\n    let b: [][]int = d[k]\n    wok(len(b))\n    wok(b)\n}\n",
-     "nilai bertipe `array<int>` tidak bisa mengisi tempat yang bertipe `array<float>`"),
+     "nilai bertipe `array<int>` tidak bisa mengisi tempat yang bertipe `array<float>`"), // SENGAJA: tempat bertipe tetap, isi bertag yang lain gagal keras menyebut tipe aslinya
     // Fase BUNGKUS: nilai bertag yang tagnya tidak cocok dengan tipe variabelnya gagal saat
     // jalan menyebut tipe aslinya — acuan mengganti tipe variabelnya, backend statis tidak.
     ("nilai bertag ke parameter beranotasi tipe lain", "package main\nstruct Kotak { pub isi: array }\nfn f(n: int) { wok(n) }\npub fn main() { let t = Kotak { isi: [\"a\"] }\n f(t.isi[0]) }",
-     "nilai bertipe `string` tidak bisa mengisi tempat yang bertipe `int`"),
+     "nilai bertipe `string` tidak bisa mengisi tempat yang bertipe `int`"), // SENGAJA: tempat bertipe tetap, isi bertag yang lain gagal keras menyebut tipe aslinya
     // Fase LEBAR-LLVM: `+`/`-`/`*`, negasi, `arr::sum` dan `math::abs` dulu MEMBUNGKUS di
     // lebar tipenya; sekarang gagal saat jalan sambil menyebut hasil yang sebenarnya.
     ("int 64 bit: penjumlahan yang meluap dilaporkan", "package main\npub fn main() { var x = 9223372036854775807\n wok(x + 1) }",
-     "= 9223372036854775808 tidak muat di bilangan bulat 64 bit bertanda"),
+     "= 9223372036854775808 tidak muat di bilangan bulat 64 bit bertanda"), // SENGAJA: `int` 64 bit berperiksa (arahan int bawaan), luapan dilaporkan bukan dilebarkan
     ("int 64 bit: perkalian dan negasi yang meluap dilaporkan", "package main\npub fn main() { var x = 4000000000\n var m = -9223372036854775807 - 1\n if x > 0 { wok(-m) }\n wok(x * x) }",
-     "tidak muat di bilangan bulat 64 bit bertanda"),
+     "tidak muat di bilangan bulat 64 bit bertanda"), // SENGAJA: `int` 64 bit berperiksa (arahan int bawaan), luapan dilaporkan bukan dilebarkan
     ("uint: pengurangan di bawah nol dilaporkan", "package main\npub fn main() { var x: uint = 5\n wok(x - 6) }",
-     "= -1 tidak muat di bilangan bulat 64 bit tak bertanda"),
+     "= -1 tidak muat di bilangan bulat 64 bit tak bertanda"), // SENGAJA: `int` 64 bit berperiksa (arahan int bawaan), luapan dilaporkan bukan dilebarkan
     ("arr::sum dan math::abs yang meluap dilaporkan", "package main\npub fn main() { let a = [9223372036854775807, 1]\n wok(arr::sum(a)) }",
-     "tidak muat di bilangan bulat 64 bit bertanda"),
+     "tidak muat di bilangan bulat 64 bit bertanda"), // SENGAJA: `int` 64 bit berperiksa (arahan int bawaan), luapan dilaporkan bukan dilebarkan
     // Fase BAGI-LLVM: dulu membungkus diam-diam (`math::lcm` menjawab angka karangan).
     ("math::lcm dan gcd di luar 64 bit dilaporkan", "package main\npub fn main() { var a = 3037000500\n var b = 3037000501\n wok(math::lcm(a, b)) }",
-     "hasil `math::lcm(3037000500, 3037000501)` = 9223372040037250500 tidak muat di bilangan bulat 64 bit bertanda"),
+     "hasil `math::lcm(3037000500, 3037000501)` = 9223372040037250500 tidak muat di bilangan bulat 64 bit bertanda"), // SENGAJA: `int` 64 bit berperiksa (arahan int bawaan), luapan dilaporkan bukan dilebarkan
     // Fase 6 (i64): satu bentuk kalimat untuk semua luapan 64 bit — `-x` dan `math::abs` disebut seperti ditulis.
     ("int 64 bit: negasi MIN menyebut tulisannya", "package main\npub fn main() { var m = -9223372036854775807 - 1\n wok(-m) }",
-     "hasil `-(-9223372036854775808)` = 9223372036854775808 tidak muat di bilangan bulat 64 bit bertanda"),
+     "hasil `-(-9223372036854775808)` = 9223372036854775808 tidak muat di bilangan bulat 64 bit bertanda"), // SENGAJA: `int` 64 bit berperiksa (arahan int bawaan), luapan dilaporkan bukan dilebarkan
     ("int 64 bit: math::abs MIN menyebut tulisannya", "package main\npub fn main() { var m = -9223372036854775807 - 1\n wok(math::abs(m)) }",
-     "hasil `math::abs(-9223372036854775808)` = 9223372036854775808 tidak muat di bilangan bulat 64 bit bertanda"),
+     "hasil `math::abs(-9223372036854775808)` = 9223372036854775808 tidak muat di bilangan bulat 64 bit bertanda"), // SENGAJA: `int` 64 bit berperiksa (arahan int bawaan), luapan dilaporkan bukan dilebarkan
     ("int 64 bit: pangkat dan faktorial sekalimat dengan luapan lain", "package main\npub fn main() { var n = 63\n wok(math::factorial(20))\n if n > 70 { wok(math::factorial(21)) }\n wok(2 ** n) }",
-     "hasil `2 ** 63` = 9223372036854775808 tidak muat di bilangan bulat 64 bit bertanda"),
+     "hasil `2 ** 63` = 9223372036854775808 tidak muat di bilangan bulat 64 bit bertanda"), // SENGAJA: `int` 64 bit berperiksa (arahan int bawaan), luapan dilaporkan bukan dilebarkan
     ("int 64 bit: faktorial sekalimat dengan luapan lain", "package main\npub fn main() { var n = 21\n wok(math::factorial(n)) }",
-     "hasil `math::factorial(21)` = 51090942171709440000 tidak muat di bilangan bulat 64 bit bertanda"),
+     "hasil `math::factorial(21)` = 51090942171709440000 tidak muat di bilangan bulat 64 bit bertanda"), // SENGAJA: `int` 64 bit berperiksa (arahan int bawaan), luapan dilaporkan bukan dilebarkan
     // Fase BAGI-LLVM: `sdiv` atas MIN dan -1 tak terdefinisi; dulu menjawab `1`.
     // Fase GESER-LLVM (#831): dulu `1 << 63` menjawab negatif dan `3 << 62` membuang bitnya diam-diam.
     ("int 64 bit: geseran yang membuang bit dilaporkan", "package main\npub fn main() { var k = 62\n wok(1 << k)\n wok(3 << k) }",
-     "hasil `3 << 62` = 13835058055282163712 tidak muat di bilangan bulat 64 bit bertanda"),
+     "hasil `3 << 62` = 13835058055282163712 tidak muat di bilangan bulat 64 bit bertanda"), // SENGAJA: `int` 64 bit berperiksa (arahan int bawaan), luapan dilaporkan bukan dilebarkan
     ("int 64 bit: MIN / -1 dilaporkan", "package main\npub fn main() { var m = -9223372036854775807 - 1\n var n = -1\n wok(m / n) }",
-     "= 9223372036854775808 tidak muat di bilangan bulat 64 bit bertanda"),
+     "= 9223372036854775808 tidak muat di bilangan bulat 64 bit bertanda"), // SENGAJA: `int` 64 bit berperiksa (arahan int bawaan), luapan dilaporkan bukan dilebarkan
     // Fase 6a (i64): bulat yang MENGALIR ke tempat bertipe bulat lain dulu dipotong atau dibaca ulang tandanya diam-diam
     // (`-1` di `uint` jadi 18446744073709551615, `300` di `u8` jadi 44); dua mesin lain menyimpannya utuh.
     ("bulat negatif ke let beranotasi uint", "package main\npub fn main() { let b = -1\n wok(\"sebelum\")\n let x: uint = b\n wok(x) }",
-     "nilai -1 tidak muat di `"),
+     "nilai -1 tidak muat di `"), // SENGAJA: nilai disimpan selebar anotasinya, yang tak muat dilaporkan
     ("bulat ke parameter u8", "package main\nfn f(x: u8) -> u8 { x }\npub fn main() { let n = 300\n wok(f(n)) }",
-     "nilai 300 tidak muat di `u8`"),
+     "nilai 300 tidak muat di `u8`"), // SENGAJA: nilai disimpan selebar anotasinya, yang tak muat dilaporkan
     ("bulat negatif ke kembalian uint", "package main\nfn f(n: int) -> uint { n }\npub fn main() { wok(f(-1)) }",
-     "nilai -1 tidak muat di `"),
+     "nilai -1 tidak muat di `"), // SENGAJA: nilai disimpan selebar anotasinya, yang tak muat dilaporkan
     ("uint raksasa ke parameter int", "package main\nfn f(x: int) -> int { x }\npub fn main() { let a: uint = 18446744073709551615\n wok(f(a)) }",
-     "nilai 18446744073709551615 tidak muat di `"),
+     "nilai 18446744073709551615 tidak muat di `"), // SENGAJA: nilai disimpan selebar anotasinya, yang tak muat dilaporkan
     ("bulat ke field dan elemen i32", "package main\nstruct S { pub v: i32 }\npub fn main() { let n = 3000000000\n wok(S { v: n }.v) }",
-     "nilai 3000000000 tidak muat di `i32`"),
+     "nilai 3000000000 tidak muat di `i32`"), // SENGAJA: nilai disimpan selebar anotasinya, yang tak muat dilaporkan
     // Fase PACU-3: dulu dipotong diam-diam (`-1`, `44`); literalnya sekarang ditolak.
     ("literal di atas 64 bit", "package main\npub fn main() { let m = 170141183460469231731687303715884105727\n wok(m - 1) }",
-     "tidak muat di bilangan bulat 64 bit bertanda backend LLVM"),
+     "tidak muat di bilangan bulat 64 bit bertanda backend LLVM"), // SENGAJA: `int` 64 bit berperiksa (arahan int bawaan), luapan dilaporkan bukan dilebarkan
     ("literal tidak muat di anotasinya", "package main\npub fn main() { let x: u8 = 300\n wok(x) }",
-     "tidak muat di `u8`"),
+     "tidak muat di `u8`"), // SENGAJA: nilai disimpan selebar anotasinya, yang tak muat dilaporkan
     // "var struct/Option/enum tanpa nilai awal" dulu di sini: diterima LLVM sejak #1153/#1309 (`PARITAS_LLVM`).
     // "extern C: fungsi sebagai argumen" (sampai Fase FUNGSI-JEMBATAN) dan
     // "urutan pada array" (sampai Fase UMUM) dulu di sini.
@@ -1039,7 +1033,7 @@ const BELUM_DIDUKUNG_LLVM: &[(&str, &str, &str)] = &[
 
     // Fase SINKRON-LLVM: `Atomic` di backend ini 64 bit, dan luapannya ditolak saat jalan.
     ("atomic::add melewati 64 bit", "package main\npub fn main() { let a = Atomic::new(9223372036854775807)\n wok(atomic::add(a, 1)) }",
-     "atomic::add: hasil `9223372036854775807 + 1` = 9223372036854775808 tidak muat di bilangan bulat 64 bit"),
+     "atomic::add: hasil `9223372036854775807 + 1` = 9223372036854775808 tidak muat di bilangan bulat 64 bit"), // SENGAJA: `int` 64 bit berperiksa (arahan int bawaan), luapan dilaporkan bukan dilebarkan
 ];
 
 // ─── Tabel 3: harus DITOLAK interpreter DAN LLVM
@@ -1194,7 +1188,7 @@ const DITOLAK_INTERP_DAN_LLVM: &[(&str, &str, &str, &str)] = &[
     ("pangkat bulat yang meluap (llvm)", "wok(2 ** 4294967296)\n",
      "kelewat besar buat integer", "kelewat besar buat integer"),
     ("alamat pointer negatif (llvm)", "package main\npub fn main() { wok((-1) as *const int) }",
-     "angka negatif tidak punya padanan", "cast ke tipe pointer belum didukung"),
+     "angka negatif tidak punya padanan", "angka negatif tidak punya padanan"),
     ("import std/ yang tidak ada (llvm)", "package main\nimport \"std/hantu\"\npub fn main() { wok(1) }",
      "modul standar 'std/hantu' tidak ada", "modul standar 'std/hantu' tidak ada"),
     ("factorial yang meluap (llvm)", "package main\npub fn main() { wok(math::factorial(40)) }",

@@ -30,7 +30,7 @@ pub fn tag_untuk(t: &JrgType) -> Option<i32> {
         JrgType::Str => TAG_STR,
         JrgType::Slice(_) | JrgType::Array(_, _) => TAG_SLICE,
         JrgType::Dict(_) => TAG_DICT,
-        JrgType::Struct(_) | JrgType::Enum(_) | JrgType::Fn(..) | JrgType::Chan(_) | JrgType::Masa(..) | JrgType::Sinkron(_) => TAG_BURAM,
+        JrgType::Struct(_) | JrgType::Enum(_) | JrgType::Fn(..) | JrgType::Chan(_) | JrgType::Masa(..) | JrgType::Sinkron(_) | JrgType::Alamat => TAG_BURAM,
         JrgType::Tuple(_) => TAG_BURAM,
         t if t.is_float() => TAG_FLOAT,
         t if t.is_int() => TAG_INT,
@@ -188,6 +188,59 @@ impl Codegen {
         let pertama = ts.iter().find(|t| **t != JrgType::Never)?;
         // Cabang yang separuh tipenya belum terlihat (`None`) mengikuti cabang lain.
         (bersama != *pertama || ts.iter().any(|t| *t == JrgType::Never)).then_some(bersama)
+    }
+}
+
+impl Codegen {
+    /// Truthiness acuan atas nilai bertag, dipilih dari golongannya saat jalan: `nil`/`()` falsy, bool isinya,
+    /// angka bukan nol (NaN falsy), teks/array/dict tidak kosong; rune, struct, enum, tuple, fungsi selalu truthy.
+    pub(crate) fn kebenaran_any(&mut self, v: &Val) -> Val {
+        let slot = self.alloca_typed("anyb.", &JrgType::Any);
+        self.emit(format!("store %JrgAny {}, ptr {}", v.text, slot));
+        let w = self.fresh("anyw.");
+        self.emit(format!("{} = load i32, ptr {}", w, slot));
+        let g = self.fresh("anyg.");
+        self.emit(format!("{} = and i32 {}, 255", g, w));
+        let mp = self.fresh("anym.");
+        self.emit(format!("{} = getelementptr %JrgAny, ptr {}, i32 0, i32 1", mp, slot));
+        let hasil = self.alloca_raw("anybh.", "i1", Some(1));
+        let l = |cg: &mut Codegen, s: &str| cg.fresh_label(s);
+        let (ya, tidak, bool_, bulat, pecah, panjang, usai) = (l(self, "anyb.ya."), l(self, "anyb.tidak."),
+            l(self, "anyb.bool."), l(self, "anyb.int."), l(self, "anyb.float."), l(self, "anyb.len."), l(self, "anyb.usai."));
+        self.terminate(format!(
+            "switch i32 {}, label %{} [ i32 {}, label %{} i32 {}, label %{} i32 {}, label %{} i32 {}, label %{} \
+             i32 {}, label %{} i32 {}, label %{} i32 {}, label %{} i32 {}, label %{} ]",
+            g, ya, TAG_NIL, tidak, TAG_UNIT, tidak, TAG_BOOL, bool_, TAG_INT, bulat, TAG_FLOAT, pecah,
+            TAG_STR, panjang, TAG_SLICE, panjang, TAG_DICT, panjang));
+        let simpan = |cg: &mut Codegen, isi: &str, usai: &str| {
+            cg.emit(format!("store i1 {}, ptr {}", isi, hasil));
+            cg.terminate(format!("br label %{}", usai));
+        };
+        self.start_block(ya);
+        simpan(self, "true", &usai);
+        self.start_block(tidak);
+        simpan(self, "false", &usai);
+        for (blok, muat, banding) in [(bool_, "i8", "icmp ne i8 {}, 0"), (bulat, "i64", "icmp ne i64 {}, 0"),
+                                      (pecah, "double", "fcmp one double {}, 0.0")] {
+            self.start_block(blok);
+            let x = self.fresh("anybx.");
+            self.emit(format!("{} = load {}, ptr {}", x, muat, mp));
+            let c = self.fresh("anybc.");
+            self.emit(format!("{} = {}", c, banding.replace("{}", &x)));
+            simpan(self, &c, &usai);
+        }
+        self.start_block(panjang);
+        let np = self.fresh("anybn.");
+        self.emit(format!("{} = getelementptr i64, ptr {}, i64 1", np, mp));
+        let n = self.fresh("anybx.");
+        self.emit(format!("{} = load i64, ptr {}", n, np));
+        let c = self.fresh("anybc.");
+        self.emit(format!("{} = icmp ne i64 {}, 0", c, n));
+        simpan(self, &c, &usai);
+        self.start_block(usai);
+        let r = self.fresh("anybr.");
+        self.emit(format!("{} = load i1, ptr {}", r, hasil));
+        self.from_i1(&r)
     }
 }
 

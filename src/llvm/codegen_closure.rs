@@ -49,6 +49,10 @@ impl Codegen {
     ) -> Result<Val, String> {
         let harap_fn = match harap {
             Some(JrgType::Fn(ps, r)) if ps.len() == params.len() => Some((ps.clone(), (**r).clone())),
+            // Closure tanpa anotasi yang masuk nilai bertag: bentuknya `fn(any×n) -> any`, bentuk yang dibuka
+            // pemanggilnya (C2). Dulu `|x| x > 1` dikotak sebagai `fn(any) -> bool` lalu gagal saat dibuka.
+            Some(JrgType::Any) if params.iter().all(|p| matches!(p.ty, TypeExpr::Inferred)) =>
+                Some((vec![JrgType::Any; params.len()], JrgType::Any)),
             _ => None,
         };
         self.closure_dgn(params, body, is_move, harap_fn.map(|(p, r)| (p, Some(r))), span)
@@ -296,6 +300,11 @@ impl Codegen {
             // Penduganya SELESAI tanpa galat dan tidak melihat nilai dikembalikan: badannya
             // memang tidak menghasilkan apa-apa (`|x| wok(x)`).
             if !self.galat_duga.contains_key(&nama) { return Ok(JrgType::Unit); }
+        }
+        // Literal yang tidak muat 64 bit ditolak di posisi mana pun: itu sebabnya, bukan closure-nya.
+        if let Some(g) = self.galat_duga.get(&nama) {
+            let m = super::galat::GalatLlvm::dari_pesan(g).msg;
+            if m.starts_with("literal `") && m.contains("tidak muat di bilangan bulat 64 bit") { return Err(g.clone()); }
         }
         // Yang menghentikan penduga ikut disebut: tanpa itu pemakai cuma tahu "tidak bisa".
         let sebab = self.galat_duga.get(&nama).map(|g| {

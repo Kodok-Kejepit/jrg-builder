@@ -111,8 +111,11 @@ impl Codegen {
         // Posisi kembali cuma diteruskan ke cabang (`if`/`match`/ternary/blok) dan konstruktor `Ok`/`Err`.
         let kembali = self.di_kembali;
         if kembali && !meneruskan_kembali(expr) { self.di_kembali = false; }
+        // Panggilan di posisi kembali tidak dicatat di `jrg_rekursi`: tulisan sesudahnya menghalangi eliminasi tail call.
+        let ekor = if kembali && matches!(expr, Expr::Call { .. }) { Some(self.span_ekor.replace(expr.span())) } else { None };
         let hasil = self.codegen_expr_dalam(expr, expected)
             .map_err(|e| crate::llvm::galat::beri_span_bila_kosong(e, expr.span()));
+        if let Some(l) = ekor { self.span_ekor = l; }
         self.di_kembali = kembali;
         self.pulih_span(lama);
         hasil
@@ -319,7 +322,8 @@ impl Codegen {
                     }
                     return Err(crate::interpreter::pesan_op_unary("!", &v.ty.nama_typeof()));
                 }
-                let v = self.coerce_longgar(&v, &JrgType::Bool);
+                // Nilai bertag dibuka ketat: acuan menolak `!` atas yang bukan bool, jadi truthiness tidak berlaku di sini.
+                let v = if v.ty == JrgType::Any { self.coerce(&v, &JrgType::Bool) } else { self.coerce_longgar(&v, &JrgType::Bool) };
                 let i1 = self.to_i1(&v);
                 let r = self.fresh("not.");
                 self.emit(format!("{} = xor i1 {}, true", r, i1));
@@ -365,7 +369,7 @@ impl Codegen {
         }
         // String, pegangan (`Atomic`, `Mutex`, channel) dan fungsi tidak memaksa tipe sisi lain: `f == 1` adalah
         // `false` seperti acuan, bukan literal `1` yang dipaksa jadi fungsi lalu ditolak.
-        if *ty == JrgType::Str || matches!(ty, JrgType::Sinkron(_) | JrgType::Chan(_) | JrgType::Fn(..)) {
+        if *ty == JrgType::Str || matches!(ty, JrgType::Sinkron(_) | JrgType::Chan(_) | JrgType::Fn(..) | JrgType::Alamat) {
             None
         } else {
             Some(ty.clone())
@@ -1466,15 +1470,15 @@ runtime:\n  %r = call i64 @jrg_upow_u64(i64 %b, i64 %e) cold\n  ret i64 %r\n}\n"
             self.emit(format!("{} = icmp {} {} {}, {}", r, pred, lv.ty.llvm_ty(), lv.text, rv.text));
             return Ok(self.from_i1(&r));
         }
-        // Pegangan (`Atomic`, `Mutex`, channel) sama kalau menunjuk keadaan yang sama.
-        if matches!(lv.ty, JrgType::Sinkron(_) | JrgType::Chan(_)) {
+        // Pegangan (`Atomic`, `Mutex`, channel) sama kalau menunjuk keadaan yang sama; pointer mentah kalau alamatnya sama.
+        if matches!(lv.ty, JrgType::Sinkron(_) | JrgType::Chan(_) | JrgType::Alamat) {
             let pred = match op {
                 BinaryOp::Eq => "eq", BinaryOp::Ne => "ne",
                 _ => return Err(super::galat::tandai(_span, crate::interpreter::pesan_banding(
                     &lv.ty.nama_typeof(), &rv.ty.nama_typeof()))),
             };
             let r = self.fresh("pc.");
-            self.emit(format!("{} = icmp {} ptr {}, {}", r, pred, lv.text, rv.text));
+            self.emit(format!("{} = icmp {} {} {}, {}", r, pred, lv.ty.llvm_ty(), lv.text, rv.text));
             return Ok(self.from_i1(&r));
         }
         if Self::butuh_eq_struktural(&lv.ty) {
@@ -1711,6 +1715,7 @@ runtime:\n  %r = call i64 @jrg_upow_u64(i64 %b, i64 %e) cold\n  ret i64 %r\n}\n"
             JrgType::Dict(_) | JrgType::DictCampur(_) => Some(11),
             JrgType::Fn(..) => Some(12),
             JrgType::Masa(..) => Some(13),
+            JrgType::Alamat => Some(14),
             _ => None,
         };
         let (a, b) = (golongan(l)?, golongan(r)?);
@@ -2131,13 +2136,7 @@ runtime:\n  %r = call i64 @jrg_upow_u64(i64 %b, i64 %e) cold\n  ret i64 %r\n}\n"
     // ── casts ────────────────────────────────────────────────────────────
 
     fn codegen_cast(&mut self, e: &Expr, ty: &TypeExpr, span: Span) -> Result<Val, String> {
-        // Pointer di backend ini cuma bilangan bulat tipe tujuannya, jadi `(-1) as *const int`
-        // menjawab -1 dan `x as *const int` menjawab x — ditolak sampai pointer benar-benar ada.
-        if matches!(ty, TypeExpr::Pointer(_)) {
-            return Err(super::galat::tandai(span,
-                "cast ke tipe pointer belum didukung backend LLVM v1 — di sini pointer cuma \
-                 bilangan bulat, jadi hasilnya akan berbeda dari acuan. Jalankan tanpa `--emit-llvm`"));
-        }
+        if super::codegen_konversi::sasaran_alamat(ty) { return self.cast_alamat(e, span); }
         // Sasaran angka dan rune lewat aturan acuan; `bool`/`string` tetap
         // truthiness dan tampilan biasa.
         if let Some(s) = super::codegen_konversi::Sasaran::dari_tipe(ty) {
@@ -2171,7 +2170,7 @@ runtime:\n  %r = call i64 @jrg_upow_u64(i64 %b, i64 %e) cold\n  ret i64 %r\n}\n"
         // `str(x)` atas agregat adalah tampilannya — sama dengan yang dicetak `wok`.
         if *target == JrgType::Str && matches!(v.ty, JrgType::Array(..) | JrgType::Slice(_) | JrgType::Tuple(_)
             | JrgType::Struct(_) | JrgType::Enum(_) | JrgType::Dict(_) | JrgType::DictCampur(_) | JrgType::Unit | JrgType::Nil
-            | JrgType::Sinkron(_) | JrgType::Chan(_) | JrgType::Masa(..)) {
+            | JrgType::Sinkron(_) | JrgType::Chan(_) | JrgType::Masa(..) | JrgType::Alamat) {
             return self.build_display_str(v);
         }
         if v.ty == *target { return Ok(v.clone()); }

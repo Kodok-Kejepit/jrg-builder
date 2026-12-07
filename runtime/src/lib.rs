@@ -951,6 +951,39 @@ pub unsafe extern "C" fn jrg_situs_pasang(isi: *const [u32; 3], n: *const i32, t
     SITUS = (isi, *n, teks);
 }
 
+/// Rekaman konstan per panggilan rekursif langsung di IR: situs panggilan dan nama fungsinya.
+#[repr(C)]
+pub struct JrgRekursi { situs: i32, nama: *const u8, panjang: i64 }
+
+/// Ditulis IR (volatile) tepat sebelum fungsi memanggil dirinya sendiri, dinolkan sesudah kembali; korutin
+/// menyimpannya per korutin. Bukan nol = panggilan itu masih hidup, jadi stack yang habis menyebutnya.
+#[no_mangle]
+pub static mut jrg_rekursi: *const JrgRekursi = core::ptr::null();
+
+/// Stack habis (penjaga sinyal, WebAssembly, `--bebas`): kalimat acuan kalau panggilan rekursif yang hidup diketahui.
+#[no_mangle]
+pub extern "C" fn jrg_panic_stack_habis() -> ! {
+    let r = unsafe { core::ptr::read_volatile(core::ptr::addr_of!(jrg_rekursi)) };
+    let s = if r.is_null() {
+        unsafe { jrg_situs = 0 };
+        String::from("rekursi terlalu dalam — stack program habis sebelum rekursinya berhenti.\n  \
+            bantuan: pastikan ada kondisi berhenti (base case) yang PASTI tercapai, \
+            dan tiap panggilan rekursif bergerak mendekatinya\n  \
+            catatan: kalau memang butuh kedalaman sebesar ini, ubah jadi perulangan \
+            (`while`/`for`), atau perbesar stack (`ulimit -s`)")
+    } else {
+        let r = unsafe { &*r };
+        unsafe { jrg_situs = r.situs };
+        let nama = unsafe { core::slice::from_raw_parts(r.nama, r.panjang as usize) };
+        format!("rekursi terlalu dalam di fungsi `{}` — stack habis sebelum rekursinya berhenti.\n  \
+            bantuan: pastikan ada kondisi berhenti (base case) yang PASTI tercapai, \
+            dan tiap panggilan rekursif bergerak mendekatinya\n  \
+            catatan: kalau memang butuh kedalaman sebesar ini, ubah jadi perulangan \
+            (`while`/`for`) — itu tidak memakai stack per iterasi", core::str::from_utf8(nama).unwrap_or("?"))
+    };
+    jrg_panic(s.as_ptr(), s.len() as i64)
+}
+
 /// Bentuk galat acuan: `error: kalimat`, blok lokasi kalau situsnya diketahui, lalu `= bantuan:`/`= catatan:`.
 fn bentuk_galat(s: &str, situs: i32) -> String {
     let mut baris = s.lines();
@@ -1847,6 +1880,37 @@ pub unsafe extern "C" fn jrg_panic_kunci_hilang(ptr: *const u8, len: i64, stride
         else if ada.len() <= 12 { format!(" — key yang ada: {}", nama.join(", ")) }
         else { format!(" — key yang ada: {}, dan {} lagi", nama.join(", "), ada.len() - 12) };
     eprint_line(format_args!("key `{}` tidak ada di dict ini{}", kunci, ekor));
+    mati()
+}
+
+/// `m[k]` atas struct hasil `json::merge` tanpa field itu: `galat_index::field_hilang`, field-nya baru diketahui saat jalan.
+#[no_mangle]
+pub unsafe extern "C" fn jrg_panic_field_hilang(ptr: *const u8, len: i64, stride: i64, kp: *const u8, kl: i64,
+    np: *const u8, nl: i64) -> ! {
+    flush_stdout();
+    let mut ada: Vec<&[u8]> = (0..len.max(0)).map(|i| kunci_di(ptr, i, stride)).collect();
+    ada.sort_unstable();
+    let nama: Vec<String> = ada.iter().take(12).map(|k| String::from_utf8_lossy(k).into_owned()).collect();
+    let ekor = if ada.is_empty() { " — belum ada field sama sekali di sini".to_string() }
+        else if ada.len() <= 12 { format!(" — field yang ada: {}", nama.join(", ")) }
+        else { format!(" — field yang ada: {}, dan {} lagi", nama.join(", "), ada.len() - 12) };
+    eprint_line(format_args!("field `{}` tidak ditemukan di struct `{}`{}", String::from_utf8_lossy(borrow_bytes(kp, kl)),
+        String::from_utf8_lossy(borrow_bytes(np, nl)), ekor));
+    mati()
+}
+
+/// Menulis field yang tidak ada lewat struct hasil `json::merge`: templat `galat_index::field_tak_dideklarasikan` dari
+/// kompilator (`\0` = nama field, `\u{2}` = saran), saran dari field yang ada saat jalan.
+#[no_mangle]
+pub unsafe extern "C" fn jrg_panic_field_tulis(ptr: *const u8, len: i64, stride: i64, kp: *const u8, kl: i64,
+    tp: *const u8, tl: i64, sp: *const u8, sl: i64) -> ! {
+    flush_stdout();
+    let ada: Vec<String> = (0..len.max(0)).map(|i| String::from_utf8_lossy(kunci_di(ptr, i, stride)).into_owned()).collect();
+    let kunci = String::from_utf8_lossy(borrow_bytes(kp, kl));
+    let saran = saran_inti::saran_nama_terdekat(&kunci, ada.iter().map(|s| s.as_str()));
+    let templat = String::from_utf8_lossy(borrow_bytes(if saran.is_some() { sp } else { tp }, if saran.is_some() { sl } else { tl }));
+    let pesan = templat.replace('\u{0}', &kunci).replace('\u{2}', saran.as_deref().unwrap_or(""));
+    eprint_line(format_args!("{}", pesan));
     mati()
 }
 
@@ -3065,7 +3129,7 @@ pub extern "C" fn jrg_acak63() -> i64 {
 }
 
 // ── `json::` untuk backend LLVM: pengurai/penyandi bersama atas nilai bertag ──
-// `Canvas::` tanpa jembatan: `kompres.rs`, `saran_inti.rs` dan `canvas/` selain `mod.rs`/`matek.rs` SALINAN PERSIS milik `jrgc`.
+// `Canvas::` tanpa jembatan (dan saran field `json::merge`): `kompres.rs`, `saran_inti.rs` dan `canvas/` selain `mod.rs`/`matek.rs` SALINAN PERSIS milik `jrgc`.
 #[allow(dead_code)]
 mod kompres;
 #[allow(dead_code)]

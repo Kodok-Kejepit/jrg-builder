@@ -259,7 +259,8 @@ impl Codegen {
                 self.emit(format!("call void @jrg_print_str(ptr {}, i64 {}, i32 {})", p, l, se));
             }
             JrgType::Array(_, _) | JrgType::Slice(_) | JrgType::Tuple(_) | JrgType::Struct(_) | JrgType::Enum(_) | JrgType::Dict(_)
-            | JrgType::Any | JrgType::DictCampur(_) | JrgType::Fn(..) | JrgType::Chan(_) | JrgType::Masa(..) | JrgType::Sinkron(_) => {
+            | JrgType::Any | JrgType::DictCampur(_) | JrgType::Fn(..) | JrgType::Chan(_) | JrgType::Masa(..) | JrgType::Sinkron(_)
+            | JrgType::Alamat => {
                 let s = self.build_display_str(v)?;
                 self.ensure_extern("declare void @jrg_print_str(ptr, i64, i32)", "jrg_print_str");
                 let (p, l) = self.split_str(&s);
@@ -283,6 +284,18 @@ impl Codegen {
             JrgType::Str => Ok(v.clone()),
             JrgType::Fn(..) => Ok(self.tampilan_fungsi(v)),
             JrgType::Sinkron(k) => Ok(self.intern_string(if *k { "<mutex>" } else { "<atomic>" })),
+            JrgType::Alamat => {
+                self.ensure_extern("declare void @jrg_tampil_alamat(i64, ptr, ptr)", "jrg_tampil_alamat");
+                let (op, ol) = (self.alloca_raw("alop.", "ptr", Some(8)), self.alloca_raw("alol.", "i64", Some(8)));
+                self.emit(format!("call void @jrg_tampil_alamat(i64 {}, ptr {}, ptr {})", v.text, op, ol));
+                let (sp, sl) = (self.fresh("alsp."), self.fresh("alsl."));
+                self.emit(format!("{} = load ptr, ptr {}", sp, op));
+                self.emit(format!("{} = load i64, ptr {}", sl, ol));
+                let (t0, t1) = (self.fresh("als0."), self.fresh("als1."));
+                self.emit(format!("{} = insertvalue %JrgStr undef, ptr {}, 0", t0, sp));
+                self.emit(format!("{} = insertvalue %JrgStr {}, i64 {}, 1", t1, t0, sl));
+                Ok(Val { text: t1, ty: JrgType::Str })
+            }
             JrgType::Masa(_, tugas) => Ok(self.intern_string(&format!(
                 "{} {{_ch: <handle>, _serah: <handle>}}", if *tugas { "Task" } else { "Future" }))),
             JrgType::Chan(_) => {
@@ -338,6 +351,12 @@ impl Codegen {
                 }
                 let close = self.intern_string(")");
                 self.str_concat(&result, &close)
+            }
+            // Struct hasil `json::merge`: isinya dict bertag, urut kunci seperti struct acuan.
+            JrgType::Struct(_) if self.asal_lebih(&v.ty).is_some() => {
+                let p = self.asal_lebih(&v.ty).unwrap_or_default();
+                let d = self.isi_lebih(v);
+                self.tampilan_dict_awal(&d, &JrgType::Any, &format!("{} {{", super::generik::dasar(&p)))
             }
             JrgType::Struct(name) => {
                 let layout = self.types.structs.get(name).cloned().ok_or_else(|| format!("struct `{}` tidak dikenal", name))?;
@@ -606,7 +625,8 @@ impl Codegen {
             JrgType::Str => Ok(v.clone()),
             JrgType::Fn(..) => Ok(self.tampilan_fungsi(v)),
             JrgType::Array(_, _) | JrgType::Slice(_) | JrgType::Tuple(_) | JrgType::Struct(_) | JrgType::Enum(_) | JrgType::Unit | JrgType::Dict(_)
-            | JrgType::Any | JrgType::DictCampur(_) | JrgType::Sinkron(_) | JrgType::Chan(_) | JrgType::Masa(..) => self.build_display_str(v),
+            | JrgType::Any | JrgType::DictCampur(_) | JrgType::Sinkron(_) | JrgType::Chan(_) | JrgType::Masa(..)
+            | JrgType::Alamat => self.build_display_str(v),
             other => Err(format!("konversi `{}` ke string belum didukung", other.display_name())),
         }
     }
@@ -1529,6 +1549,7 @@ impl Codegen {
             JrgType::Sinkron(k) => Some((if *k { "mutex" } else { "atomic" }, crate::json_inti::JALAN_PEGANGAN)),
             JrgType::Chan(_) => Some(("channel", crate::json_inti::JALAN_CHANNEL)),
             JrgType::Fn(..) => Some(("fungsi", crate::json_inti::JALAN_FUNGSI)),
+            JrgType::Alamat => Some(("ptr", crate::stdlib::json::JALAN_PTR)),
             _ => None,
         };
         if let Some((apa, jalan)) = tak_ada {

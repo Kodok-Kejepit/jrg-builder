@@ -176,6 +176,37 @@ pub fn main() {
     wok(json::merge(P { x: 1, y: 0 }, dict {}))
 }
 "#),
+    // 655: struct dari `json::merge` membawa field tambahan dan berganti jenis — di LLVM struct lebih (dict bertag
+    // berlabel struct-nya); tulis, baca lewat kunci variabel, salinan, `json::`, method bila muat, `dict { ...m }`.
+    ("json::merge struct berfield tambahan", r#"package main
+struct P { pub x: int, pub y: int }
+struct Q { pub w: string }
+impl P { pub fn jum(self) -> int { self.x + self.y } }
+fn f(p: P) -> int { p.x * 10 }
+pub fn main() {
+    var d = dict::new()
+    for i in 0..30 { d = dict::set(d, «k${i}», i) }
+    let m = json::merge(d, P { x: 1, y: 2 })
+    var t = 0
+    for i in 0..30 { t = t + m[«k${i}»] }
+    wok(typeof(m), len(json::keys(m)), t, m.x, m.y)
+    var e = json::merge(dict { z: 2, a: [1, 2] }, P { x: 1, y: 0 })
+    e.x = "s"
+    e.z = 9
+    e["y"] = e["y"] + 5
+    e["a"][0] = 7
+    var k = e
+    k.z = 100
+    wok(e, [e, k], typeof([e][0]), e.z, k.z, str(e))
+    let n = json::merge(dict { y: 7 }, P { x: 1, y: 3 })
+    wok(n.jum(), f(n), n == n, n.x + n.y)
+    let c = json::merge(P { x: 1, y: 0 }, dict { y: 5 })
+    wok(c, f(c), json::merge(c, dict { w: 1 }), typeof(json::merge(c, P { x: 9, y: 9 })))
+    wok(json::merge(P { x: 1, y: 2 }, Q { w: "a" }), typeof(json::merge(Q { w: "a" }, P { x: 1, y: 2 })))
+    wok(json::get(e, "z"), json::has(e, "q"), json::keys(e), json::values(c), json::stringify(e))
+    wok(dict { ...e }, dict { b: 1, ...c }, d["k3"])
+}
+"#),
     // K5 (2026-11-18): nilai fungsi yang baru diketahui saat jalan — urutan argumen bernama dari nama parameter
     // fungsi DI BALIK nilainya, juga sesudah `var` ditugasi closure lain bernama parameter lain.
     ("argumen bernama dan spread ke nilai fungsi dari var dan parameter", r#"package main
@@ -5586,6 +5617,137 @@ pub fn main() {
     wok(lewat(terap1))
     wok(pakai(m, [1.5, 2.25]))
     wok(m([3, 4], d))
+}
+"#),
+    ("truthiness nilai bertag, bawaan HOF dan `terap` sebagai nilai, var berganti jenis di closure (fase 9)", r#"
+package main
+fn f(x) { if x { return "y" } return "n" }
+fn pakai(h, xs) { return h(xs, |x| x * 10) }
+fn tambah(a, b) { return a + b }
+fn g(h, v) { return h(...v) }
+pub fn main() {
+    for _, v in [1, "x", 0, "", 0.0, nil, [1]] { wok(f(v), v && true) }
+    wok(pakai(arr::map, [1, 2]), pakai(arr::filter, [1, 0, 2]))
+    let c = arr::count
+    wok(c([1, 2, 3], |x| x > 1))
+    let t = terap
+    wok(t(tambah, [1, 1]), terap(|x| x * 3, [7]), g(tambah, [2, 3]))
+    var b = [1, 2, 3]
+    let r = tangkap(|| { b = b.reverse()[99] })
+    var e = [1, 2, 3]
+    e = e.reverse()[0]
+    var m = [[1], [1]]
+    m[1] = m[1].push([5])
+    wok(b, e, m, r.is_err())
+}
+"#),
+    ("anotasi yang diisi golongan lain jadi bertag: parameter dan field struct (fase 9)", r#"
+package main
+struct P { pub xs: []int, pub s: string }
+fn cek(b: bool) -> string { return b $ "T" : "F" }
+fn tiga(k: []bool) { return len(k) }
+pub fn main() {
+    var n: f64 = math::NAN
+    wok(cek(true), cek(0), cek(-1), cek(0.0), cek(n), cek(""), cek("0"))
+    wok(tiga([1, 2, 3]), tiga([true]))
+    var p = P { xs: [1], s: "a" }
+    p.s = p.s + 5
+    p.xs = p.xs + [1.5] + [2]
+    wok(p, typeof(p.xs[1]))
+}
+"#),
+    ("literal struct yang mengisi field beranotasi dengan golongan lain (fase 9)", r#"
+package main
+struct T { pub a: int, pub b: string, pub c: []int }
+fn buat(x) { return T { a: x, b: "b", c: [1] } }
+fn ubah(t: T) -> T { return T { a: t.a, b: 5, c: ["x"] } }
+pub fn main() {
+    let u = ubah(buat(1))
+    wok(u, typeof(u.b), u.c[0] + "y")
+    wok([T { a: true, b: "q", c: [] }][0].a)
+}
+"#),
+    ("sebar membawa field berjenis lain dari sasarannya (fase 9, dulu BELUM_DIDUKUNG_LLVM)", r#"
+package main
+struct A { pub x: int, pub y: string }
+struct B { pub x: int, pub y: int }
+pub fn main() {
+    let b = B { x: 1, y: 2 }
+    let a = A { x: 5, ...b }
+    wok(a.y)
+    wok(typeof(a.y))
+}
+"#),
+    ("cast ke pointer mentah: alamat, `nil` untuk nol, tampil, typeof, ==, field (fase 9)", r#"
+package main
+struct K { pub p: *const int, n: int }
+fn alamat(n: int) { return n as *const int }
+pub fn main() {
+    wok(5 as *const int, 0 as *mut int, typeof(5 as raw<int>), 18446744073709551615 as *const int)
+    let p = 255 as *const int
+    let q = alamat(255)
+    let z = alamat(0)
+    wok(p, q, z, typeof(q), typeof(z))
+    wok(p == q, p == 5 as *const int, p == 1, z == nil, q != p)
+    wok(p as int, q as int + 1, p as u16, [p, 16 as *mut u8], str(p), «${p}»)
+    if q { wok("q truthy") }
+    if z { wok("z?") } else { wok("z falsy") }
+    wok(K { p: 8 as *const int, n: 1 })
+}
+"#),
+    ("sebar dari parameter: field default basis berjenis lain jadi bertag di sasaran (fase 9)", r#"
+package main
+struct A { pub x: int, pub y: string }
+struct B { pub x: int, pub y: int = 9 }
+struct C { pub y: float }
+fn buat(b: B) -> A { return A { x: 5, ...b } }
+fn buat2(c: C) = A { x: 7, ...c }
+pub fn main() {
+    let a = buat(B { x: 1 })
+    wok(a.y, typeof(a.y))
+    let c = buat2(C { y: 1.5 })
+    wok(c.y, typeof(c.y), A { x: 1, y: "s" }.y)
+}
+"#),
+    ("cast nilai bertag ke pointer mentah dipilih dari tagnya (fase 9)", r#"
+package main
+pub fn main() {
+    let xs = [0, 4096, nil, 5 as *const int]
+    for _, x in xs {
+        let p = x as *const int
+        wok(p, typeof(p), p == nil)
+    }
+}
+"#),
+    ("sebar dict berjenis lain ke field struct (fase 9, dulu BELUM_DIDUKUNG_LLVM)", r#"
+package main
+struct P { pub a: int, pub b: int = 2 }
+pub fn main() {
+    let d = {"a": "x"}
+    wok(P { ...d })
+    let e = {"a": 1, "b": "t"}
+    let q = P { ...e }
+    wok(q, typeof(q.b))
+}
+"#),
+    ("dict campur: kunci yang ditimpa jenis lain dibaca lewat indeks, field dan variabel (fase 9, dulu BELUM_DIDUKUNG_LLVM)", r#"
+package main
+pub fn main() {
+    var d = {"a": 1, "b": "teks"}
+    d["a"] = "rahasia"
+    wok(d["a"], d.b)
+    var g = {"a": "hello", "b": 1}
+    g.a = [65, 66]
+    wok(g.a, g["b"] + 1)
+    var e = {"a": 1, "b": "x"}
+    let k = "b"
+    e[k] = 3
+    e = dict::set(e, "a", 2.5)
+    wok(e, e["b"], e.a)
+    var h = {"a": 1, "b": "teks"}
+    h["a"] = 5
+    let n: int = h["a"]
+    wok(n + 1, h)
 }
 "#),
     ("`Ok`/`Err` di luar posisi kembali fungsi tanpa anotasi", r#"

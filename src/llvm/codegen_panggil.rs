@@ -58,6 +58,13 @@ impl Codegen {
                     }
                 }
                 if let Some(r) = self.terap_statis(name, args, expected, span) { return r; }
+                // `terap(..)` ditulis langsung (bukan lewat gula `f(...v)`): jalur dinamis yang sama dengan `::terap`.
+                if name == "terap" {
+                    if let Some(r) = self.terap_sebar_dinamis(args, span) { return r; }
+                }
+                if name == "terap_bernama" {
+                    if let Some(r) = self.terap_bernama_dinamis(args, span) { return r; }
+                }
                 if let Some(g) = Self::aritas_bawaan(name, args.len(), span) { return Err(g); }
                 if let Some(r) = self.try_builtin_call(name, args, expected, span) { return r; }
                 // Nama kedua sebuah bawaan (`cetak`, `baca`, `teks`, `sleep`): tabel yang sama dengan VM.
@@ -349,8 +356,7 @@ impl Codegen {
                 let isi = self.lokal_sementara(ptr, v.ty, span);
                 if let Some(kunci) = kunci { return self.call_named_function(&kunci, &[isi], expected, span); }
             }
-            // Acuan menjawab STRUCT yang boleh membawa field tambahan dari dict; tata letak struct di sini
-            // tetap, jadi ditolak di situs panggil pemakai, bukan dari dalam lapis dengan tipe yang salah.
+            // Acuan menjawab STRUCT yang boleh membawa field tambahan dari dict: di sini struct lebih (`codegen_gabung`).
             if ns == "json" && item == "merge" && args.len() == 2 {
                 for a in args {
                     let n = match (a, self.peek_expr_type(a)) {
@@ -359,12 +365,8 @@ impl Codegen {
                             if nt.package.is_none() && self.tables.structs.contains_key(&nt.name) => Some(nt.name.clone()),
                         _ => None,
                     };
-                    if let Some(n) = n {
+                    if n.is_some() {
                         if let Some(r) = self.gabung_json_struct(args, span) { return r; }
-                        return Err(crate::llvm::galat::tandai(span, format!(
-                            "`json::merge` atas struct `{0}` belum bisa di backend LLVM: hasilnya struct `{0}` yang bisa \
-                             membawa field tambahan, dan tata letak struct di sini tetap — ubah dulu jadi dict, \
-                             mis. `dict {{ ...p }}`", crate::ruang_tipe::bersih(&n))));
                     }
                 }
             }
@@ -752,6 +754,16 @@ impl Codegen {
                     concrete_tys[i] = Some(at);
                     continue;
                 }
+                // Anotasi yang diisi golongan lain (`fn cek(b: bool)` lewat `cek(0)`): parameternya bertag di salinan ini.
+                // Tidak di lapis: anotasinya kontrak builtin, yang salah jenis ditolak dengan kalimat acuan.
+                let di_lapis = self.unit_lapis.is_some_and(|u| super::modul::unit_dari(name) == u);
+                if let Some(buka) = self.peek_expr_type(&args[i])
+                    .or_else(|| tipe_literal_dalam(&args[i]))
+                    .and_then(|at| Self::tempat_dibuka(&at, &t)).filter(|_| !di_lapis) {
+                    subst.insert(format!("$turunan{}", i), buka.clone());
+                    concrete_tys[i] = Some(buka);
+                    continue;
+                }
                 concrete_tys[i] = Some(t);
             }
         }
@@ -1037,6 +1049,15 @@ impl Codegen {
             self.emit(format!("store {} {}, ptr {}", oty.llvm_ty(), salinan.text, slot));
             (slot, oty)
         } else { (optr, oty) };
+        // Struct hasil `json::merge`: method-nya milik struct asalnya, `self` diubah ke sana (field tambahan gagal).
+        if let Some(p) = self.asal_lebih(&oty) {
+            if self.tables.find_method(&p, method).is_none() { return self.metode_tak_ada_lebih(&optr, &oty, method, args); }
+            let v = self.load_place(&optr, &oty);
+            let s = self.lebih_ke_struct(&v, &p);
+            let tempat = self.spill_to_place(&s);
+            let penerima = self.lokal_sementara(tempat, s.ty, span);
+            return self.codegen_method(&penerima, method, args, _expected, span);
+        }
         // Pegangan `Canvas::`: method-nya milik `canvas::layan` di runtime (`codegen_kanvas`).
         if oty == self.tipe_kanvas() {
             let penerima = self.load_place(&optr, &oty);
@@ -1490,6 +1511,45 @@ impl Codegen {
             argstr.push(format!("{} {}", t.llvm_ty(), v.text));
         }
         let qname = llvm_quoted_ident(mangled);
+        let rekursi = self.rekaman_rekursi(mangled);
+        if let Some(g) = &rekursi { self.emit(format!("store volatile ptr {}, ptr @jrg_rekursi", g)); }
+        let hasil = self.emit_call_inti(mangled, &qname, &argstr, ret_ty);
+        if rekursi.is_some() { self.emit("store volatile ptr null, ptr @jrg_rekursi".to_string()); }
+        hasil
+    }
+
+    /// Panggilan fungsi ke dirinya sendiri dari situs yang berlokasi: rekaman konstan `{situs, nama}` yang ditulis ke
+    /// `jrg_rekursi` selama panggilannya hidup, supaya stack yang habis menyebut fungsi dan tempatnya seperti acuan.
+    fn rekaman_rekursi(&mut self, mangled: &str) -> Option<String> {
+        let nama = match &self.rekursi_kini { Some((m, n)) if m == mangled => n.clone(), _ => return None };
+        if self.span_ekor.is_some() && self.span_ekor == self.span_kini { return None; }
+        let situs = self.nomor_situs()?;
+        if let Some(i) = self.rekursi_nomor.get(&situs) { return Some(format!("@jrg.rek.{}", i)); }
+        let gname = match self.string_dedup.get(nama.as_str()) {
+            Some(g) => g.clone(),
+            None => {
+                let g = format!("@.str.{}", self.string_globals.len());
+                self.string_globals.push((g.clone(), nama.as_bytes().to_vec()));
+                self.string_dedup.insert(nama.clone(), g.clone());
+                g
+            }
+        };
+        let i = self.rekursi_rekaman.len();
+        self.rekursi_rekaman.push((situs, gname, nama.len()));
+        self.rekursi_nomor.insert(situs, i);
+        Some(format!("@jrg.rek.{}", i))
+    }
+
+    pub(crate) fn definisi_rekursi(&self) -> String {
+        let mut out = String::from("@jrg_rekursi = external global ptr\n");
+        for (i, (situs, g, n)) in self.rekursi_rekaman.iter().enumerate() {
+            out.push_str(&format!("@jrg.rek.{} = private unnamed_addr constant {{ i32, ptr, i64 }} {{ i32 {}, ptr {}, i64 {} }}\n",
+                i, situs, g, n));
+        }
+        out
+    }
+
+    fn emit_call_inti(&mut self, mangled: &str, qname: &str, argstr: &[String], ret_ty: &JrgType) -> Result<Val, String> {
         if *ret_ty == JrgType::Unit {
             self.emit(format!("call void @{}({})", qname, argstr.join(", ")));
             // Instans yang tidak pernah kembali: sisa blok pemanggil tidak tercapai (dan tidak diturunkan).
@@ -1509,4 +1569,14 @@ impl Codegen {
 pub(crate) fn alias_bawaan(nama: &str) -> Option<&'static str> {
     if nama == "sleep" { return Some("time::sleep"); }
     crate::vm::bawaan::ALIAS_TELANJANG.iter().find(|(t, _)| *t == nama).map(|(_, p)| *p)
+}
+
+/// Tipe literal angka/teks/bool, juga larik literal yang elemennya literal sejenis (`[1, 2, 3]`).
+fn tipe_literal_dalam(e: &Expr) -> Option<JrgType> {
+    if let Expr::Array { elems, .. } = e {
+        let t = tipe_literal_dalam(elems.first()?)?;
+        return elems[1..].iter().all(|x| tipe_literal_dalam(x).as_ref() == Some(&t))
+            .then(|| JrgType::Slice(Box::new(t)));
+    }
+    super::codegen_expr::tipe_bawaan_ekspresi(e)
 }

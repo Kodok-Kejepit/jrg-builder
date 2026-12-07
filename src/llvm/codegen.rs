@@ -191,6 +191,13 @@ pub struct Codegen {
     pub(crate) ret_ditebak: bool,
     pub(crate) cur_fn_generics: TypeSubst,
     pub(crate) is_main_fn: bool,
+    /// Fungsi yang sedang diturunkan (simbol, nama tampil): panggilan ke dirinya sendiri dicatat di `jrg_rekursi`.
+    pub(crate) rekursi_kini: Option<(String, String)>,
+    /// Rekaman `@jrg.rek.N` per situs panggilan rekursif: (situs, global nama, panjang nama).
+    pub(crate) rekursi_rekaman: Vec<(usize, String, usize)>,
+    pub(crate) rekursi_nomor: HashMap<usize, usize>,
+    /// Span panggilan yang sedang diturunkan di posisi kembali (`return f(..)`, ekor badan).
+    pub(crate) span_ekor: Option<Span>,
     /// Closure badan `spawn` (hasilnya dibuang): `?` yang gagal di dalamnya mengakhiri goroutine-nya.
     pub(crate) spawn_berikut: bool,
     pub(crate) closure_spawn: std::collections::HashSet<String>,
@@ -466,6 +473,10 @@ impl Codegen {
             ret_ditebak: false,
             cur_fn_generics: TypeSubst::new(),
             is_main_fn: false,
+            rekursi_kini: None,
+            rekursi_rekaman: Vec::new(),
+            rekursi_nomor: HashMap::new(),
+            span_ekor: None,
             spawn_berikut: false,
             closure_spawn: std::collections::HashSet::new(),
             badan_spawn: false,
@@ -919,6 +930,8 @@ impl Codegen {
     pub fn register_all_struct_enum_layouts(&mut self) {
         let mut structs: Vec<StructDecl> = self.tables.structs.values().cloned().collect();
         structs.sort_by(|a, b| a.name.cmp(&b.name));
+        // Field beranotasi yang ditulis golongan lain jadi bertag (acuan tidak menegakkan anotasi).
+        let ditulis = self.field_ditulis();
         for s in &structs {
             if !s.generics.params.is_empty() { continue; } // rejected lazily at first use
             // Leluhur generik (dulu ditolak di sini): parameternya tidak disebut, jadi field
@@ -938,7 +951,11 @@ impl Codegen {
                     continue;
                 }
                 match self.resolve_type_with_subst(&f.ty, &subst) {
-                    Ok(t) => fields.push((f.name.clone(), t)),
+                    Ok(t) => {
+                        let buka = ditulis.get(&f.name).into_iter().flatten()
+                            .find_map(|w| Self::tempat_dibuka(w, &t));
+                        fields.push((f.name.clone(), buka.unwrap_or(t)))
+                    }
                     Err(e) => {
                         // Konteksnya ditambahkan sebagai `catatan:`, bukan ditempelkan di DEPAN
                         // pesan: `e` bisa sudah membawa penanda `[lo:hi]`, dan menempel di depan …
@@ -1098,6 +1115,7 @@ impl Codegen {
         self.loop_stack.clear();
         self.cur_fn_generics = TypeSubst::new();
         self.is_main_fn = false;
+        self.rekursi_kini = None;
         self.cur_self_ty = None;
         self.cur_ret_ty = ret;
         self.tunda = None;
@@ -1293,6 +1311,7 @@ impl Codegen {
         out.push_str(&self.definisi_metode_dinamis());
         out.push_str(&self.definisi_keluarga());
         out.push_str(&super::situs::definisi(&self.situs));
+        out.push_str(&self.definisi_rekursi());
         out.push_str(&super::terjemah::definisi(&self.string_globals, self.declared_externs.contains("jrg_jembatan")));
         if self.pakai_uji { out.push_str(&super::situs::definisi_baris(self.situs.len())); }
         out.push_str("!0 = !{!\"branch_weights\", i32 1, i32 2000}\n");
