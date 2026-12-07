@@ -293,7 +293,7 @@ impl Codegen {
     /// `x = K(..)` dengan `K` konstruktor (varian, `Some`/`Ok`/`Err`, literal struct atau varian ber-field) dan `x` di
     /// dalamnya: penanda untuk konstruktor teratas. Tiap konstruktor di jalurnya memindahkan `x` (`ktor_mode`); yang
     /// bukan konstruktor tidak memakai penandanya, jadi hasilnya tetap disalin. Dulu `d = L::Isi(i, d)` kuadrat.
-    pub(crate) fn ktor_dipindahkan(&self, a: &AssignStmt) -> Option<(String, crate::lexer::Span)> {
+    pub(crate) fn ktor_dipindahkan(&self, a: &AssignStmt) -> Option<(String, [crate::lexer::Span; 2])> {
         let ([t @ Expr::Ident(nama, _)], AssignOp::Eq, [v]) = (a.targets.as_slice(), &a.op, a.values.as_slice()) else { return None };
         match v {
             Expr::Call { func, .. } if !crate::interpreter::capture::names_mentioned(func).contains(nama.as_str()) => {}
@@ -301,14 +301,20 @@ impl Codegen {
             _ => return None,
         }
         if nama == "self" || !self.akar_lokal_polos(t) { return None; }
-        Some((nama.clone(), v.span()))
+        Some((nama.clone(), Self::rentang_ktor(v)))
+    }
+
+    /// Span yang mungkin diterima konstruktor ekspresi ini: ekspresinya, dan fungsinya (`codegen_path_call` menerima
+    /// span jalur `E::V`, bukan span panggilannya).
+    fn rentang_ktor(e: &Expr) -> [crate::lexer::Span; 2] {
+        match e { Expr::Call { func, span, .. } => [*span, func.span()], lain => [lain.span(), lain.span()] }
     }
 
     /// Konstruktor di `span` memakai penanda pindah kalau penanda menunjuk ke sini dan TEPAT satu argumennya menyebut
     /// namanya; selain itu penandanya dibuang (konstruktor ini menyalin seperti biasa).
     pub(crate) fn ktor_mode(&mut self, span: crate::lexer::Span, args: &[&Expr]) -> Option<String> {
         let (n, s) = self.ktor_pindah.take()?;
-        if s != span { return None; }
+        if !s.contains(&span) { return None; }
         let disebut = args.iter().filter(|a| crate::interpreter::capture::names_mentioned(a).contains(n.as_str())).count();
         (disebut == 1).then_some(n)
     }
@@ -321,7 +327,7 @@ impl Codegen {
         if matches!(a, Expr::Ident(m, _) if m == n) { return Ok((turun(self)?, true)); }
         let teruskan = crate::interpreter::capture::names_mentioned(a).contains(n);
         if teruskan {
-            self.ktor_pindah = Some((n.to_string(), a.span()));
+            self.ktor_pindah = Some((n.to_string(), Self::rentang_ktor(a)));
             self.ktor_terpakai = false;
         }
         let v = turun(self);

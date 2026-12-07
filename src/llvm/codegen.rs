@@ -377,8 +377,8 @@ pub struct Codegen {
     pub(crate) ditangkap_closure: std::collections::HashSet<String>,
     pub(crate) lit_milik: bool,
     /// `x = E::V(.., x, ..)` (juga lewat `Some(..)`, literal struct, varian ber-field): nama yang dipindahkan dan span
-    /// konstruktor yang boleh memakainya; `ktor_terpakai` dinyalakan konstruktor yang memakainya (#1386).
-    pub(crate) ktor_pindah: Option<(String, Span)>,
+    /// konstruktor yang boleh memakainya (ekspresi dan fungsinya: jalur `E::V(..)` diturunkan dengan span JALURNYA); `ktor_terpakai` dinyalakan konstruktor yang memakainya (#1386).
+    pub(crate) ktor_pindah: Option<(String, [Span; 2])>,
     pub(crate) ktor_terpakai: bool,
     /// `banding_ke` sedang menurunkan pembanding pengurutan (kalimat galat `arr::sort`), bukan operator `<`.
     pub(crate) urut_untuk_sort: Option<String>,
