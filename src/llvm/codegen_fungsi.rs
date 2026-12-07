@@ -761,9 +761,11 @@ impl Codegen {
     fn warisan_atas_bayang(&self, decl: &FnDecl, self_ty: Option<&JrgType>) -> bool {
         if decl.ret_type.is_none() { return false; }
         let Some(JrgType::Struct(n)) = self_ty else { return false };
+        // Identitas lewat badan (`Arc` bersama), bukan alamat `FnDecl`: pemanggil dan badan memegang salinan berbeda,
+        // dan jawaban yang berbeda di antara keduanya membaca kotak `any` sebagai `int` (terukur: `2`, tag `int`).
         let nama = super::generik::dasar(n).to_string();
         let milik_sendiri = self.tables.impls.get(&nama)
-            .is_some_and(|m| m.values().any(|f| std::ptr::eq(&**f, decl)));
+            .is_some_and(|m| m.values().any(|f| std::sync::Arc::ptr_eq(&f.body, &decl.body)));
         !milik_sendiri && self.catatan_bayang_untuk(&nama).is_some()
     }
 

@@ -7293,4 +7293,30 @@ pub fn main() {
     wok(i.baca(), i.dua(), typeof(i.baca()))
 }
 "#),
+    // #1384: registri `jawa::` bertag per program — `alloc()` tanpa nilai, elemen `jawa::array(n)` yang belum diisi
+    // (`nil`), rune/teks/larik/bool sebagai isi; dulu tiga entri `BELUM_DIDUKUNG_LLVM`.
+    ("jawa:: menyimpan nilai apa pun", r#"package main
+pub fn main() {
+    let p = jawa::alloc()
+    wok(jawa::get(p), typeof(jawa::get(p)))
+    jawa::set(p, 'a')
+    wok(jawa::get(p), typeof(jawa::get(p)))
+    jawa::set(p, [1, 2])
+    wok(jawa::get(p))
+    let q = jawa::alloc("teks")
+    wok(jawa::get(q) + "!")
+    let a = jawa::array(3)
+    wok(jawa::array_get(a, 1))
+    jawa::array_set(a, 0, 5)
+    jawa::array_set(a, 2, true)
+    jawa::array_push(a, "x")
+    wok(jawa::array_to_list(a), jawa::array_len(a))
+    wok(jawa::array_pop(a), jawa::array_len(a))
+    let b = jawa::array(2, 7)
+    wok(jawa::array_get(b, 0) + 1)
+    jawir::free(p)
+    wok(jawa::is_valid(p), jawa::is_valid(q))
+    wok(jawa::stats())
+}
+"#),
 ];

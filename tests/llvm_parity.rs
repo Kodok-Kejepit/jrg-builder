@@ -886,12 +886,9 @@ include!("bersama/paritas_llvm.rs");
 // ───────────────────────────────────────────
 
 const BELUM_DIDUKUNG_LLVM: &[(&str, &str, &str)] = &[
-    // #1364: `jawa::alloc()` sah di acuan (isinya `nil`); registri LLVM cuma bilangan bulat — dulu kalimat aritas sendiri.
     // Keputusan Agus 2026-12-05: isi dalam `Task`/`Future` (`t._ch`) bukan bagian bahasa, sengaja tidak ditiru.
     ("isi dalam Task", "package main\npub fn main() {\n let t = Task::spawn(|| 5)\n wok(typeof(t._ch))\n}",
      "backend LLVM sengaja tidak menirunya"), // SENGAJA: `t._ch` bukan bagian bahasa (keputusan Agus 2026-12-05)
-    ("jawa::alloc tanpa nilai awal", "package main\npub fn main() {\n let p = jawa::alloc()\n wok(jawa::get(p))\n}",
-     "tanpa nilai awal belum didukung backend `--emit-llvm`"), // CELAH: registri `jawa::` LLVM cuma bilangan bulat
     // #1300: fungsi di parameter tanpa anotasi dipanggil — dulu "nilai bertipe `<any: ...>` bukan fungsi".
     // AGI-20261120-05 (#1110): argumen bulat `u64`/`i128` di luar 64 bit bertanda — dulu dibaca -1/0 diam-diam.
     // AGI-20261119-49 (#1106): `**` yang hasilnya tidak muat tipe sempitnya, dan operand di luar 64 bit — dulu dipotong diam-diam.
@@ -911,10 +908,6 @@ const BELUM_DIDUKUNG_LLVM: &[(&str, &str, &str)] = &[
      "nilai 18446744073709551616 tidak muat di `int`"), // SENGAJA: `int` 64 bit berperiksa (arahan int bawaan), luapan dilaporkan bukan dilebarkan
     ("u128 di atas i128::MAX masuk wadah campur", "package main\npub fn main() {\n let b: u128 = 170141183460469231731687303715884105727\n let xs = [b + 1, \"x\"]\n wok(xs)\n}",
      "tidak muat di nilai bertag"), // SENGAJA: tak punya padanan nilai JRG (acuan juga gagal)
-    // AGI-20261120-21 (#1089): method warisan atas field yang dibayangi anak dengan tipe lain — sejak #1383 hasil instans
-    // warisannya bertag dan pindah ke `PARITAS_LLVM`.
-    // AGI-20261120-06 (#1083): `?` dulu menulis bit `Err` bertipe lain ke tempat `Err` kembalian (SIGSEGV); sejak #1383
-    // sisi `Err` kembaliannya bertag dan pindah ke `PARITAS_LLVM`.
     // 655: hasil `json::merge` atas struct adalah struct lebih (dict bertag berlabel `P`); yang membawa field tambahan
     // tidak bisa masuk tempat bertipe `P` (parameter, `self`), acuan menjawab.
     ("json::merge berfield tambahan ke tempat bertipe struct",
@@ -934,12 +927,6 @@ const BELUM_DIDUKUNG_LLVM: &[(&str, &str, &str)] = &[
      "package main\npub fn main() { let n = -1\n wok(2 ** n) }",
      "`2 ** -1`: pangkat negatif menjawab pecahan"), // SENGAJA: `int ** int` bertipe `int`, jalan keluarnya `(x as float) ** n`
     // Fase SAPU-29: acuan menjawab `nil`; LLVM dulu menjawab `0`, sekarang menolak saat jalan.
-    ("jawa::array: elemen yang belum pernah diisi",
-     "package main\npub fn main() { let a = jawa::array(3)\n wok(jawa::array_get(a, 1)) }",
-     "belum pernah diisi"), // CELAH: registri `jawa::` LLVM cuma bilangan bulat
-    ("jawa::set: rune disimpan sebagai bilangan",
-     "package main\npub fn main() { let p = jawa::alloc(1)\n jawa::set(p, 'a')\n wok(jawa::get(p)) }",
-     "cuma menyimpan bilangan bulat, diberi `rune`"), // CELAH: registri `jawa::` LLVM cuma bilangan bulat
     // Fase UMUM: struct di dalam nilai bertag dibuka sebagai struct LAIN — gagal saat jalan,
     // menyebut kedua tipenya (acuan mengganti tipe variabelnya).
     ("nilai bertag: struct dibuka sebagai struct lain",
