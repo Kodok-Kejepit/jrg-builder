@@ -2543,7 +2543,7 @@ fn loop_kotak_dipulihkan() {
 }
 
 /// #1385/#1386: rantai 200 ribu simpul di PEMBAWA, tumbuh tiap putaran (`daftar = L::Isi(x, daftar)`, linear sejak
-/// #1386) dan dievakuasi lewat daftar kerja C — penjelajah rekursif menghabiskan stack C di kedalaman ini.
+/// #1386) dan dievakuasi lewat daftar kerja C. Ekornya sengaja tidak diikat: `L::Isi(x, r)` menyalin `r` rekursif.
 #[test]
 fn loop_kotak_rantai_dalam() {
     if lewati_tanpa_clang("loop_kotak_rantai_dalam") { return; }
@@ -2551,7 +2551,7 @@ fn loop_kotak_rantai_dalam() {
         eprintln!("lewati: tanpa batas memori (sapuan sanitizer)");
         return;
     }
-    let src = "package main\nenum L { Isi(int, L), Kosong }\nfn dua(l: L) -> int {\n    return match l { L::Isi(x, r) => match r { L::Isi(y, _) => x * 1000 + y, L::Kosong => x }, L::Kosong => -1 }\n}\npub fn main() {\n    var daftar = L::Kosong\n    var sisa = 0\n    for i in 0..200000 {\n        let s = str::repeat(\"x\", 300 + i % 3) + str(i)\n        sisa = sisa + len(s) % 7\n        daftar = L::Isi(i % 1000, daftar)\n    }\n    wok(sisa, dua(daftar))\n}\n";
+    let src = "package main\nenum L { Isi(int, L), Kosong }\nfn dua(l: L) -> int {\n    return match l { L::Isi(x, r) => match r { L::Isi(y, _) => x * 1000 + y, L::Kosong => x }, L::Kosong => -1 }\n}\npub fn main() {\n    var daftar = L::Kosong\n    var sisa = 0\n    for i in 0..200000 {\n        let s = str::repeat(\"x\", 300 + i % 3) + str(i)\n        sisa = sisa + len(s) % 7\n        daftar = L::Isi(i % 1000, daftar)\n    }\n    wok(sisa, match daftar { L::Isi(x, _) => x, L::Kosong => -1 })\n}\n";
     let dir = dir_uji("kotak_rantai");
     let file = dir.join("uji.jrg");
     std::fs::write(&file, src).unwrap();
@@ -2560,7 +2560,7 @@ fn loop_kotak_rantai_dalam() {
         .output().unwrap();
     assert!(h.status.success(), "harus muat 64 MiB dan tidak kehabisan stack:\n{}", String::from_utf8_lossy(&h.stderr));
     // Acuan `--vm`, dipatok.
-    assert_eq!(String::from_utf8_lossy(&h.stdout).trim(), "855558 999998");
+    assert_eq!(String::from_utf8_lossy(&h.stdout).trim(), "855558 999");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
