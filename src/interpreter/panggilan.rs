@@ -198,6 +198,8 @@ impl Interpreter {
         } else { None };
         let mut args_it = args.into_iter();
         let mut bind_err: Option<Signal> = None;
+        // Dibaca SEKALI per panggilan (N3/N4 rencana pecahan; `None` untuk fungsi tanpa anotasi `f32`).
+        let bentuk = func.bentuk_f32.as_deref();
         for (i, name) in func.params.iter().enumerate() {
             let val = if func.variadic && i + 1 == n {
                 pengumpul.take().unwrap_or_else(|| Value::Array(Vec::new().into()))
@@ -218,7 +220,7 @@ impl Interpreter {
             };
             // N3 (rencana pecahan): parameter beranotasi `f32` menyempit sesudah argumennya dievaluasi; fungsi tanpa
             // anotasi `f32` (`bentuk_f32` kosong) tidak menyentuh nilainya.
-            if let Some(b) = func.bentuk_f32.as_deref() {
+            if let Some(b) = bentuk {
                 if let Some(Some(t)) = b.0.get(i) {
                     let v = crate::interpreter::konversi::sempitkan(val, t);
                     ce.define(name, v);
@@ -237,7 +239,7 @@ impl Interpreter {
         };
         let r = self.run_defers(r);
         // N4: kembalian beranotasi `f32` — dipindah cuma kalau fungsinya punya anotasi itu.
-        let r = if let Some(t) = func.bentuk_f32.as_deref().and_then(|b| b.1.as_ref()) {
+        let r = if let Some(t) = bentuk.and_then(|b| b.1.as_ref()) {
             r.map(|v| crate::interpreter::konversi::sempitkan(v, t))
         } else { r };
         ce.pop_scope();
