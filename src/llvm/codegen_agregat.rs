@@ -417,7 +417,13 @@ impl Codegen {
 
     // ── enum construction ────────────────────────────────────────────────
 
-    pub fn build_enum_value(&mut self, enum_name: &str, _layout: &EnumLayout, variant: &EnumVariantLayout, field_vals: &[Val]) -> Result<Val, String> {
+    pub fn build_enum_value(&mut self, enum_name: &str, layout: &EnumLayout, variant: &EnumVariantLayout, field_vals: &[Val]) -> Result<Val, String> {
+        self.build_enum_value_dgn(enum_name, layout, variant, field_vals, None)
+    }
+
+    /// `mentah`: nomor field yang nilainya DIPINDAHKAN ke kotaknya tanpa salinan (`ktor_pindah`).
+    fn build_enum_value_dgn(&mut self, enum_name: &str, _layout: &EnumLayout, variant: &EnumVariantLayout, field_vals: &[Val],
+                            mentah: Option<usize>) -> Result<Val, String> {
         let ety = JrgType::Enum(enum_name.to_string());
         let slot = self.alloca_typed("elit.", &ety);
         let tagptr = self.fresh("etag.");
@@ -432,6 +438,7 @@ impl Codegen {
                 let fp = self.fresh("epf.");
                 self.emit(format!("{} = getelementptr {}, ptr {}, i32 0, i32 {}", fp, payload_struct, blobptr, i));
                 match tipe.get(i) {
+                    Some(t @ JrgType::Kotak(_)) if mentah == Some(i) => self.simpan_slot_mentah(&fp, t, v),
                     Some(t @ JrgType::Kotak(_)) => self.simpan_slot(&fp, t, v),
                     _ => self.emit(format!("store {} {}, ptr {}", v.ty.llvm_ty(), v.text, fp)),
                 }
@@ -766,6 +773,8 @@ impl Codegen {
     }
 
     pub(crate) fn construct_user_enum_variant(&mut self, enum_name: &str, variant_name: &str, args: &[Expr], span: Span) -> Result<Val, String> {
+        // Diambil SEKARANG: konstruktor di dalam argumennya tidak boleh ikut memakainya.
+        let pindah = self.ktor_pindah.take().filter(|n| args.iter().any(|a| matches!(a, Expr::Ident(m, _) if m == n)));
         let harap = self.harapan_ktor.take();
         if self.param_enum(enum_name).is_some() {
             return self.ktor_enum_generik(enum_name, variant_name, args, harap.as_ref(), span);
@@ -784,12 +793,23 @@ impl Codegen {
             return Err(format!("[{}:{}] {}", span.lo.0, span.hi.0, pesan));
         }
         let mut vals = Vec::with_capacity(args.len());
-        for (a, fty) in args.iter().zip(field_tys.iter()) {
-            let fty = &fty.tanpa_kotak();
+        let mut mentah = None;
+        for (i, (a, fty_asli)) in args.iter().zip(field_tys.iter()).enumerate() {
+            let fty = &fty_asli.tanpa_kotak();
             let v = self.codegen_expr(a, Some(fty))?;
-            vals.push(self.coerce(&v, fty));
+            let v = self.coerce(&v, fty);
+            // `x = E::V(.., x, ..)`: `x` pindah ke kotaknya; yang lain disalin di sini (kotak lewat `simpan_slot`),
+            // karena penugasannya tidak menyalin hasil ini lagi (`lit_milik`).
+            let v = match &pindah {
+                Some(n) if matches!(a, Expr::Ident(m, _) if m == n) => { mentah = Some(i); v }
+                Some(_) if !matches!(fty_asli, JrgType::Kotak(_)) => self.ambil_milik(a, v)?,
+                _ => v,
+            };
+            vals.push(v);
         }
-        self.build_enum_value(enum_name, &layout, &variant, &vals)
+        let hasil = self.build_enum_value_dgn(enum_name, &layout, &variant, &vals, mentah)?;
+        self.lit_milik = pindah.is_some();
+        Ok(hasil)
     }
 
     /// `E::V(args)` atas enum generik: argumen dievaluasi SEKALI urut tulis, instansnya dari

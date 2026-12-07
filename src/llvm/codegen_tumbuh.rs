@@ -290,6 +290,18 @@ impl Codegen {
         Some(nama.clone())
     }
 
+    /// `x = f(.., x, ..)` dengan `x` telanjang tepat sekali di argumen langsung: kalau `f` ternyata konstruktor varian,
+    /// argumen itu dipindahkan (`construct_user_enum_variant`) — dulu `d = L::Isi(i, d)` menyalin rantai utuh, kuadrat.
+    pub(crate) fn ktor_dipindahkan(&self, a: &AssignStmt) -> Option<String> {
+        let ([t @ Expr::Ident(nama, _)], AssignOp::Eq, [Expr::Call { func, args, .. }]) =
+            (a.targets.as_slice(), &a.op, a.values.as_slice()) else { return None };
+        let telanjang = args.iter().filter(|e| matches!(e, Expr::Ident(n, _) if n == nama)).count();
+        let disebut = args.iter().filter(|e| crate::interpreter::capture::names_mentioned(e).contains(nama.as_str())).count();
+        if telanjang != 1 || disebut != 1 || nama == "self" || !self.akar_lokal_polos(t) { return None; }
+        if crate::interpreter::capture::names_mentioned(func).contains(nama.as_str()) { return None; }
+        Some(nama.clone())
+    }
+
     /// `a, b = e`: tuple di sisi kanan dibongkar ke sasarannya. Bentuk `x, v = x.m(..)` atas
     /// method yang selalu `return (self, ..)` berjalan di tempat `x` (varian milik): elemen
     /// pertamanya sudah ada di sana, jadi cuma sisanya yang ditugaskan.

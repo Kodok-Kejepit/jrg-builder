@@ -376,6 +376,8 @@ pub struct Codegen {
     /// Nama yang disebut di dalam closure fungsi ini (bagian `tangkapan` yang bisa ditulis lewat panggilan).
     pub(crate) ditangkap_closure: std::collections::HashSet<String>,
     pub(crate) lit_milik: bool,
+    /// `x = E::V(.., x, ..)`: argumen `x` konstruktor varian berikutnya dipindahkan, tidak disalin (#1386).
+    pub(crate) ktor_pindah: Option<String>,
     /// `banding_ke` sedang menurunkan pembanding pengurutan (kalimat galat `arr::sort`), bukan operator `<`.
     pub(crate) urut_untuk_sort: Option<String>,
     /// Penduga tipe lengan `match`: kedalaman match yang sedang diturunkan, kedalaman yang
@@ -550,6 +552,7 @@ impl Codegen {
             elemen_pindah: None,
             ditangkap_closure: std::collections::HashSet::new(),
             lit_milik: false,
+            ktor_pindah: None,
             urut_untuk_sort: None,
             kedalaman_match: 0,
             rekam_lengan: None,

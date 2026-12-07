@@ -7319,4 +7319,23 @@ pub fn main() {
     wok(jawa::stats())
 }
 "#),
+    // #1386: `x = E::V(.., x, ..)` memindahkan `x` — salinan yang dibuat SEBELUMNYA tidak ikut berubah, argumen lain
+    // tetap disalin (larik yang ditulis sesudahnya tidak terlihat dari dalam).
+    ("konstruktor varian memindahkan argumennya sendiri", r#"package main
+enum L { Isi(int, L), Kosong }
+enum T { Daun([]int), Simpul(T, []int, T) }
+fn jumlah(l: L) -> int { return match l { L::Isi(x, r) => x + jumlah(r), L::Kosong => 0 } }
+pub fn main() {
+    var d = L::Kosong
+    for i in 0..5 { d = L::Isi(i, d) }
+    let salinan = d
+    d = L::Isi(100, d)
+    wok(jumlah(salinan), jumlah(d))
+    var xs = [1, 2]
+    var t = T::Daun(xs)
+    t = T::Simpul(t, xs, T::Daun([7]))
+    xs[0] = 50
+    wok(t, xs)
+}
+"#),
 ];
