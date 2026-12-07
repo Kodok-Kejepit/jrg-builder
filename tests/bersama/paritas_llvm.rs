@@ -7261,4 +7261,36 @@ pub fn main() {
     wok(t, [3, -4], 5 as i32, -6 as i8)
 }
 "#),
+    // #1383: `?` meneruskan `Err` berjenis lain dari sisi `Err` anotasi — anotasi cuma dokumentasi, jadi sisi `Err`
+    // kembaliannya bertag (dulu ditolak saat kompilasi, sebelum #1083 SIGSEGV).
+    ("? meneruskan Err berjenis lain dari anotasinya", r#"package main
+fn a(n: int) -> Result<int, int> { if n > 2 { return Err(n * 10) } return Ok(n) }
+fn b(n: int) -> Result<int, string> {
+    if n == 0 { return Err("nol") }
+    let v = a(n)?
+    return Ok(v + 1)
+}
+pub fn main() {
+    wok(b(1), b(0), b(5))
+    match b(7) { Ok(v) => wok("ok", v), Err(e) => wok("err", e, typeof(e)) }
+    match b(0) { Ok(v) => wok("ok", v), Err(e) => wok("err", e + "!", typeof(e)) }
+}
+"#),
+    // #1383: method warisan beranotasi kembalian induk atas field yang dibayangi anak dengan tipe lain — hasil instans
+    // warisannya bertag (dulu ditolak saat kompilasi). Method milik anak dan instans induk tetap bertipe anotasinya.
+    ("method warisan atas field yang dibayangi tipe lain", r#"package main
+struct Induk { pub x: int }
+impl Induk {
+    pub fn baca(self) -> int { self.x + 1 }
+    pub fn dua(self) -> int { self.baca() }
+}
+struct Anak : Induk { pub x: string }
+impl Anak { pub fn panjang(self) -> int { len(self.x) } }
+pub fn main() {
+    let a = Anak { x: "halo" }
+    wok(a.baca(), a.dua(), a.panjang(), typeof(a.baca()))
+    let i = Induk { x: 4 }
+    wok(i.baca(), i.dua(), typeof(i.baca()))
+}
+"#),
 ];

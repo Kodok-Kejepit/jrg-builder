@@ -911,12 +911,10 @@ const BELUM_DIDUKUNG_LLVM: &[(&str, &str, &str)] = &[
      "nilai 18446744073709551616 tidak muat di `int`"), // SENGAJA: `int` 64 bit berperiksa (arahan int bawaan), luapan dilaporkan bukan dilebarkan
     ("u128 di atas i128::MAX masuk wadah campur", "package main\npub fn main() {\n let b: u128 = 170141183460469231731687303715884105727\n let xs = [b + 1, \"x\"]\n wok(xs)\n}",
      "tidak muat di nilai bertag"), // SENGAJA: tak punya padanan nilai JRG (acuan juga gagal)
-    // AGI-20261120-21 (#1089): method warisan atas field yang dibayangi anak dengan tipe lain — celah, disebut sebabnya.
-    ("method warisan atas field induk yang dibayangi tipe lain", "package main\nstruct Induk { pub x: int }\nimpl Induk { pub fn baca(self) -> int { self.x + 1 } }\nstruct Anak : Induk { pub x: string }\npub fn main() { wok(Anak { x: \"halo\" }.baca()) }",
-     "membayangi field induknya dengan tipe lain"), // CELAH: method warisan diturunkan per penerima dengan anotasi kembalian induk
-    // AGI-20261120-06 (#1083): `?` dulu menulis bit `Err` bertipe lain ke tempat `Err` kembalian (SIGSEGV).
-    ("? meneruskan Err berjenis lain", "package main\nfn a() -> Result<int, int> { return Err(42) }\nfn b() -> Result<int, string> { let v = a()?\n return Ok(v) }\npub fn main() { wok(b()) }",
-     "meneruskan `Err` bertipe `int`, sedangkan fungsi ini mengembalikan `Err` bertipe `string`"), // CELAH: sisi `Err` kembalian bertipe tetap
+    // AGI-20261120-21 (#1089): method warisan atas field yang dibayangi anak dengan tipe lain — sejak #1383 hasil instans
+    // warisannya bertag dan pindah ke `PARITAS_LLVM`.
+    // AGI-20261120-06 (#1083): `?` dulu menulis bit `Err` bertipe lain ke tempat `Err` kembalian (SIGSEGV); sejak #1383
+    // sisi `Err` kembaliannya bertag dan pindah ke `PARITAS_LLVM`.
     // 655: hasil `json::merge` atas struct adalah struct lebih (dict bertag berlabel `P`); yang membawa field tambahan
     // tidak bisa masuk tempat bertipe `P` (parameter, `self`), acuan menjawab.
     ("json::merge berfield tambahan ke tempat bertipe struct",
