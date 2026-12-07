@@ -919,11 +919,12 @@ const BELUM_DIDUKUNG_LLVM: &[(&str, &str, &str)] = &[
      "nilai 18446744073709551616 tidak muat di `int`"), // SENGAJA: `int` 64 bit berperiksa (arahan int bawaan), luapan dilaporkan bukan dilebarkan
     ("u128 di atas i128::MAX masuk wadah campur", "package main\npub fn main() {\n let b: u128 = 170141183460469231731687303715884105727\n let xs = [b + 1, \"x\"]\n wok(xs)\n}",
      "tidak muat di nilai bertag"), // SENGAJA: tak punya padanan nilai JRG (acuan juga gagal)
-    // 655: hasil `json::merge` atas struct adalah struct lebih (dict bertag berlabel `P`); yang membawa field tambahan
-    // tidak bisa masuk tempat bertipe `P` (parameter, `self`), acuan menjawab.
-    ("json::merge berfield tambahan ke tempat bertipe struct",
-     "package main\nstruct P { pub x: int, pub y: int }\nfn f(p: P) -> int { p.x }\npub fn main() { wok(f(json::merge(dict { z: 2 }, P { x: 1, y: 0 }))) }",
-     "membawa field selain milik `P`"), // CELAH: tata letak struct tetap, field tambahan cuma hidup di struct lebih
+    // 655: struct lebih (`json::merge`) berfield tambahan masuk parameter, `self`, kembalian, `let`/`var` beranotasi
+    // `P`/`[]P` sejak 2026-12-07 (diturunkan per tipe); field struct, `Option<P>` dan wadah `P` yang ditulisi struct
+    // lebih sesudahnya bertata letak tetap.
+    ("json::merge berfield tambahan ke field bertipe struct",
+     "package main\nstruct P { pub x: int, pub y: int }\nstruct K { pub p: P }\npub fn main() { let m = json::merge(dict { z: 2 }, P { x: 1, y: 3 })\n wok(K { p: m }) }",
+     "membawa field selain milik `P`"), // CELAH: tata letak field/`Option`/elemen `P` tetap, field tambahan cuma hidup di struct lebih
     // Fase KEPUTUSAN-1: dulu literalnya diam-diam jadi `2.0` (dua mesin lain menyimpan `2`).
     ("literal bulat di let beranotasi float",
      "package main\npub fn main() { let x: float = 7\n wok(x / 2) }",
@@ -947,11 +948,6 @@ const BELUM_DIDUKUNG_LLVM: &[(&str, &str, &str)] = &[
     // tanpa pesan (pemeriksaan tagnya cuma tahu "ini array").
     ("nilai bertag: array<int> dibuka sebagai []string", "package main\npub fn main() {\n    var x = nil\n    x = [1, 2, 3]\n    let a: []string = x\n    wok(len(a))\n    wok(a[0])\n}\n",
      "nilai bertipe `array<int>` tidak bisa mengisi tempat yang bertipe `array<string>`"), // SENGAJA: tempat bertipe tetap, isi bertag yang lain gagal keras menyebut tipe aslinya
-    // AGI-20261118-02: kunci dict campur yang ditimpa jenis lain DARI CLOSURE (tak terlihat penyimpul) — tipe per kunci
-    // cuma petunjuk, dibuka lewat `buka_terperiksa`: gagal keras bernama tipe asli, bukan membaca memori mentah. Tulisan
-    // di badan fungsinya sendiri membuang petunjuknya sejak fase 9 (`PARITAS_LLVM`). CELAH.
-    ("dict campur: kunci int ditimpa string dari closure", "package main\npub fn main() {\n    var d = {\"a\": 1, \"b\": \"teks\"}\n    let f = || { d[\"a\"] = \"rahasia\" }\n    f()\n    wok(\"mulai\")\n    let x = d[\"a\"]\n    wok(x)\n}\n",
-     "tidak bisa mengisi tempat yang bertipe `int`"), // CELAH: tulisan dari closure tak terlihat penyimpul
     ("nilai bertag: isi dict campur dibuka sebagai []float", "package main\npub fn main() {\n    var d = {\"a\": 1, \"b\": \"teks\"}\n    d[\"c\"] = [1, 2, 3]\n    let a: []float = d[\"c\"]\n    wok(a)\n    let k = \"c\"\n    let b: [][]int = d[k]\n    wok(len(b))\n    wok(b)\n}\n",
      "nilai bertipe `array<int>` tidak bisa mengisi tempat yang bertipe `array<float>`"), // SENGAJA: tempat bertipe tetap, isi bertag yang lain gagal keras menyebut tipe aslinya
     // Fase BUNGKUS: nilai bertag yang tagnya tidak cocok dengan tipe variabelnya gagal saat
@@ -1037,6 +1033,14 @@ const BELUM_DIDUKUNG_LLVM: &[(&str, &str, &str)] = &[
 
 /// `(nama, program, kata-kunci-interpreter, kata-kunci-llvm)`
 const DITOLAK_INTERP_DAN_LLVM: &[(&str, &str, &str, &str)] = &[
+    // Rencana pecahan P0 (keputusan pemilik 2026-12-07): `f128` ditolak PARSER sampai pecahan 128 bit dipasang — dulu
+    // ketiga mesin menghitungnya diam-diam sebagai `float` 64 bit.
+    ("f128 di anotasi ditolak, bukan dipersempit diam-diam",
+     "package main\npub fn main() { let c: f128 = 1.0 / 3.0\n wok(c) }",
+     "tipe `f128` belum ada", "tipe `f128` belum ada"),
+    ("f128 sebagai sasaran as dan parameter ditolak",
+     "package main\nfn f(x: f128) { wok(x) }\npub fn main() { wok(2 as f128) }",
+     "tipe `f128` belum ada", "tipe `f128` belum ada"),
     // #1368: `task::cancel`/`task::id` ditolak semua mesin dengan satu kalimat — LLVM dulu "belum mengimplementasikannya".
     ("task::cancel dengan kalimat bersama", "package main\npub fn main() {\n let t = Task::spawn(|| 1)\n task::cancel(t)\n}\n",
      "tidak pernah benar-benar membatalkan", "tidak pernah benar-benar membatalkan"),

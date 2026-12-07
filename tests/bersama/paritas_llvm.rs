@@ -207,6 +207,75 @@ pub fn main() {
     wok(dict { ...e }, dict { b: 1, ...c }, d["k3"])
 }
 "#),
+    // Runtime ringan R1: baris `wok` berisi bulat sampai 64 bit, `bool` dan literal teks dirakit di satu penyangga IR
+    // lalu dicetak sekali — tepi `i64`, `i32` negatif, UTF-8, teks kosong, `wok_`, `wok()` kosong.
+    ("wok dirakit satu penyangga", r#"package main
+pub fn main() {
+    let b = 3 > 2
+    var n: i32 = -7
+    wok(1, -9223372036854775807 - 1, 9223372036854775807, 0, "teks é", b, !b, n, "")
+    wok_("tanpa baris", 5)
+    wok()
+    wok("x", 10, "y")
+    for i in 0..3 { wok(i, i * i, i > 1) }
+}
+"#),
+    // Dict campur yang kuncinya ditulisi jenis lain dari CLOSURE (menangkap pengikatan): petunjuk tipe per kunci dibuang
+    // seperti tulisan di badan fungsinya sendiri (`infer_bentrok::tulisan_dict`).
+    ("dict campur ditulisi jenis lain dari closure", r#"package main
+pub fn main() {
+    var d = {"a": 1, "b": "teks"}
+    let f = || { d["a"] = "rahasia" }
+    f()
+    wok("mulai")
+    let x = d["a"]
+    wok(x)
+    var e = {"n": 1, "s": "x"}
+    let g = |v| { e["n"] = v }
+    g([1, 2])
+    wok(e["n"], e)
+    arr::each([1], |_| { e["s"] = 2.5 })
+    wok(e, typeof(e["s"]))
+}
+"#),
+    // Struct lebih berfield tambahan ke tempat bertipe struct asalnya: fungsi dan method diturunkan untuk struct lebih
+    // itu (`$turunan`/`$pada`), kembalian bertipe `P` ikut membawa field tambahannya.
+    ("json::merge berfield tambahan ke parameter, self, kembalian dan larik bertipe struct", r#"package main
+struct P { pub x: int, pub y: int }
+impl P {
+    fn jum(self) -> int { self.x + self.y }
+    fn geser(self, d: int) -> P { var s = self
+ s.x = s.x + d
+ return s }
+    fn tampil(self) -> string { "P(" + str(self.x) + ")" }
+}
+fn f(p: P) -> int { p.x }
+fn g(p: P) -> P { p }
+fn h(p: P) { wok(p.z, typeof(p)) }
+fn jumlah(ps: []P) -> int { var t = 0
+ for _, p in ps { t = t + p.x }
+ return t }
+pub fn main() {
+    let m = json::merge(dict { z: 2 }, P { x: 1, y: 3 })
+    wok(f(m), f(json::merge(dict { z: 2 }, P { x: 5, y: 0 })))
+    wok(g(m))
+    h(m)
+    wok(m.jum(), m.tampil())
+    wok(m.geser(10))
+    let t = json::merge(P { x: 1, y: 0 }, dict { y: "teks" })
+    wok(f(t), g(t))
+    let q: P = m
+    var r: P = json::merge(dict { w: 1 }, P { x: 2, y: 2 })
+    r.x = 9
+    wok(q, q.z, r, r.w)
+    let a: []P = [m, json::merge(dict { w: 5 }, P { x: 2, y: 0 })]
+    wok(a, len(a), a[0].z, typeof(a[1]))
+    var b: []P = [m]
+    b = arr::push(b, m)
+    b[0].x = 7
+    wok(b, jumlah(b), jumlah([m, m]))
+}
+"#),
     // K5 (2026-11-18): nilai fungsi yang baru diketahui saat jalan — urutan argumen bernama dari nama parameter
     // fungsi DI BALIK nilainya, juga sesudah `var` ditugasi closure lain bernama parameter lain.
     ("argumen bernama dan spread ke nilai fungsi dari var dan parameter", r#"package main

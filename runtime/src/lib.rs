@@ -1094,11 +1094,6 @@ pub extern "C" fn jrg_set_stdout_buffering(mode: i32) {
 // ─────────────────────────────────────────────────────────────────────────
 
 #[no_mangle]
-pub extern "C" fn jrg_print_i64(v: i64, to_stderr: i32) {
-    write_fmt_out(format_args!("{}", v), to_stderr);
-}
-
-#[no_mangle]
 pub extern "C" fn jrg_print_u64(v: u64, to_stderr: i32) {
     write_fmt_out(format_args!("{}", v), to_stderr);
 }
@@ -1174,11 +1169,6 @@ pub extern "C" fn jrg_flush(to_stderr: i32) {
 // ─────────────────────────────────────────────────────────────────────────
 // to-string conversions (out-param pair)
 // ─────────────────────────────────────────────────────────────────────────
-
-#[no_mangle]
-pub extern "C" fn jrg_i64_to_str(v: i64, out_ptr: *mut *const u8, out_len: *mut i64) {
-    unsafe { emit_string(v.to_string(), out_ptr, out_len) };
-}
 
 #[no_mangle]
 pub extern "C" fn jrg_u64_to_str(v: u64, out_ptr: *mut *const u8, out_len: *mut i64) {

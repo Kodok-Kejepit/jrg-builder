@@ -130,6 +130,10 @@ impl Parser {
                 };
                 if let Some(p) = prim {
                     self.advance();
+                    if matches!(p, PrimTy::F128) {
+                        return Err(ParseError { msg: crate::interpreter::konversi::pesan_f128_belum_ada(),
+                                                span: self.merge_span(lo) });
+                    }
                     return Ok(TypeExpr::Primitive(p));
                 }
                 let _tak_terpakai = match "" {
@@ -170,7 +174,7 @@ pub fn nilai_nol(ty: &TypeExpr, span: Span) -> Option<Expr> {
             PrimTy::I8 | PrimTy::I16 | PrimTy::I32 | PrimTy::I64 | PrimTy::I128 | PrimTy::Isize
             | PrimTy::U8 | PrimTy::U16 | PrimTy::U32 | PrimTy::U64 | PrimTy::U128 | PrimTy::Usize
             | PrimTy::Int | PrimTy::Uint | PrimTy::Byte => lit(LitKind::bulat(0)),
-            PrimTy::F32 | PrimTy::F64 | PrimTy::F128 => lit(LitKind::Float(0.0)),
+            PrimTy::F32 | PrimTy::F64 | PrimTy::F128 => lit(LitKind::pecahan(0.0)),
             PrimTy::Bool => lit(LitKind::Bool(false)),
             PrimTy::Str | PrimTy::String_ => lit(LitKind::Str(String::new())),
             PrimTy::Rune => lit(LitKind::Rune('\0')),

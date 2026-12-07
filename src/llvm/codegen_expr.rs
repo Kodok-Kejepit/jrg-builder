@@ -14,11 +14,23 @@ pub fn fmt_hexfloat(v: f64) -> String {
     format!("0x{:016X}", v.to_bits())
 }
 
+/// Konstanta pecahan di IR teks menurut lebar tempatnya: `double` = bit `f64`; `float` = bit `f64` dari nilai yang SUDAH
+/// `f32` (llvm-as menolak yang tidak tepat), dibulatkan sekali dari teks literal kalau ada. `fp128` menyusul (P4).
+pub fn konstanta_pecahan(v: f64, teks: Option<&str>, ty: &JrgType) -> String {
+    match ty {
+        JrgType::F32 => {
+            let f = teks.and_then(crate::interpreter::konversi::pecahan32_dari_teks).unwrap_or(v as f32);
+            fmt_hexfloat(f as f64)
+        }
+        _ => fmt_hexfloat(v),
+    }
+}
+
 /// Tipe yang dipakai sebuah literal kalau TIDAK ada konteks yang memberinya.
 fn tipe_literal_tanpa_konteks(lit: &LitKind) -> Option<JrgType> {
     match lit {
         LitKind::Int(_, l) => Some(JrgType::dari_label(*l)),
-        LitKind::Float(_) => Some(JrgType::F64),
+        LitKind::Float(_, _) => Some(JrgType::pecahan_bawaan()),
         _ => None,
     }
 }
@@ -34,7 +46,7 @@ pub(crate) fn tipe_bawaan_ekspresi(e: &Expr) -> Option<JrgType> {
 
 fn is_malleable_literal(e: &Expr) -> bool {
     match e {
-        Expr::Literal(LitKind::Int(_, _), _) | Expr::Literal(LitKind::Float(_), _) => true,
+        Expr::Literal(LitKind::Int(_, _), _) | Expr::Literal(LitKind::Float(_, _), _) => true,
         Expr::Unary { op: UnaryOp::Neg, expr, .. } => is_malleable_literal(expr),
         // `[]` termasuk di sini karena sifatnya PERSIS sama dengan literal angka:
         // tipenya belum ditentukan sampai konteks memberinya.
@@ -211,12 +223,12 @@ impl Codegen {
                     Ok(Val { text: v.to_string(), ty })
                 }
             }
-            LitKind::Float(v) => {
+            LitKind::Float(v, label) => {
                 let ty = match expected {
                     Some(t) if t.is_float() => t.clone(),
                     _ => tipe_literal_tanpa_konteks(lit).expect("Float selalu punya bawaan"),
                 };
-                Ok(Val { text: fmt_hexfloat(*v), ty })
+                Ok(Val { text: konstanta_pecahan(*v, label.teks.as_deref(), &ty), ty })
             }
             LitKind::Imag(_) => Err("bilangan imajiner/kompleks belum didukung backend LLVM v1".into()),
             LitKind::Rune(c) => Ok(Val { text: (*c as u32).to_string(), ty: JrgType::Rune }),
@@ -408,7 +420,7 @@ impl Codegen {
             match (e, t) {
                 (Expr::Array { elems, .. }, JrgType::Array(el, _) | JrgType::Slice(el)) => elems.iter().any(|x| beda(x, el)),
                 (Expr::Literal(lit, _), t) => {
-                    let j = match lit { LitKind::Int(_, _) => 0, LitKind::Float(_) => 1, LitKind::Str(_) | LitKind::RawStr(_) => 2,
+                    let j = match lit { LitKind::Int(_, _) => 0, LitKind::Float(_, _) => 1, LitKind::Str(_) | LitKind::RawStr(_) => 2,
                                         LitKind::Bool(_) => 3, _ => return false };
                     let k = if t.is_int() { 0 } else { match t { JrgType::F64 => 1, JrgType::Str => 2, JrgType::Bool => 3, _ => return false } };
                     j != k
@@ -838,6 +850,11 @@ impl Codegen {
                 (self.coerce_longgar(&lv, &t), self.coerce_longgar(&rv, &t)),
             _ => (lv, rv),
         };
+        // Rencana pecahan (aturan A): dua lebar pecahan dihitung dan dibandingkan di yang LEBIH lebar — `f32` → `f64`
+        // tepat, jadi tidak ada pembulatan diam-diam.
+        let (lv, rv) = if lv.ty.is_float() && rv.ty.is_float() && lv.ty != rv.ty {
+            (self.coerce_longgar(&lv, &JrgType::F64), self.coerce_longgar(&rv, &JrgType::F64))
+        } else { (lv, rv) };
 
         if let Some(v) = Self::banding_beda_golongan(op, &lv.ty, &rv.ty) { return Ok(v); }
         // `<<`/`>>`: jumlah bulat bertipe apa pun — `geser_terperiksa` memeriksanya di tipenya sendiri (dulu `a >> n` atas
@@ -2141,8 +2158,16 @@ runtime:\n  %r = call i64 @jrg_upow_u64(i64 %b, i64 %e) cold\n  ret i64 %r\n}\n"
                     .filter(|t| matches!(t, JrgType::U64 | JrgType::U128 | JrgType::I128)),
                 _ => None,
             };
+            let sasaran = self.resolve_type_pub(ty).ok();
+            // Rencana pecahan N6: `x as f32` menyempit; literal pecahan dibulatkan SEKALI dari teksnya (aturan L).
+            if sasaran == Some(JrgType::F32) {
+                if let Expr::Literal(lit @ LitKind::Float(..), _) = e {
+                    return self.codegen_literal(lit, Some(&JrgType::F32), span);
+                }
+            }
             let v = self.codegen_expr(e, lebar.as_ref())?;
-            return self.cast_eksplisit(&v, &s, span);
+            let hasil = self.cast_eksplisit(&v, &s, span)?;
+            return Ok(if sasaran == Some(JrgType::F32) { self.coerce_longgar(&hasil, &JrgType::F32) } else { hasil });
         }
         let target = self.resolve_type_pub(ty)?;
         let v = self.codegen_expr(e, None)?;
@@ -2227,7 +2252,7 @@ usai:\n  ret void\n}}\n", TABEL_DIGIT));
     }
 
     /// `@jrg_i64_teks`: bulat bertanda ke teks desimal di IR — digit ditulis dari belakang ke penyangga 20 byte di stack,
-    /// lalu satu `jrg_alloc` seukuran hasil (padanan `jrg_i64_to_str` tanpa mesin `fmt`). Nama `jrg_` membuat `emit`
+    /// lalu satu `jrg_alloc` seukuran hasil (tanpa mesin `fmt`; padanan runtime-nya sudah dibuang, runtime ringan R1). Nama `jrg_` membuat `emit`
     /// tetap memasang situs sebelum panggilannya, seperti dulu.
     fn pastikan_i64_teks(&mut self) {
         if !self.declared_externs.insert("jrg_i64_teks".to_string()) { return; }

@@ -125,7 +125,7 @@ impl Codegen {
 
     fn expr_mengalokasi(&self, e: &Expr) -> bool {
         // Konversi tertulis ke tipe dasar (`x as uint`) skalar walau penebak tipe tidak menjawabnya.
-        let skalar = |x: &Expr| matches!(x, Expr::Literal(LitKind::Int(_, _) | LitKind::Float(_) | LitKind::Bool(_) | LitKind::Rune(_), _))
+        let skalar = |x: &Expr| matches!(x, Expr::Literal(LitKind::Int(_, _) | LitKind::Float(_, _) | LitKind::Bool(_) | LitKind::Rune(_), _))
             || matches!(x, Expr::Cast { ty, .. } if !super::codegen_konversi::sasaran_alamat(ty)
                 && self.tipe_dari_anotasi(ty, &Default::default()).is_some_and(|t| Self::skalar(&t)))
             || self.peek_expr_type(x).is_some_and(|t| Self::skalar(&t));

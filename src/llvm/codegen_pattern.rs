@@ -903,7 +903,7 @@ impl Codegen {
         self.emit(format!("store i1 false, ptr {}", hasil));
         let l_end = self.fresh_label("pany.end.");
         let golongan: Vec<(i32, JrgType, bool)> = match contoh {
-            LitKind::Int(_, _) | LitKind::Float(_) => vec![(TAG_INT, JrgType::int_bawaan(), !semua_bulat), (TAG_FLOAT, JrgType::F64, false)],
+            LitKind::Int(_, _) | LitKind::Float(_, _) => vec![(TAG_INT, JrgType::int_bawaan(), !semua_bulat), (TAG_FLOAT, JrgType::pecahan_bawaan(), false)],
             LitKind::Bool(_) => vec![(TAG_BOOL, JrgType::Bool, false)],
             LitKind::Str(_) | LitKind::RawStr(_) => vec![(TAG_STR, JrgType::Str, false)],
             LitKind::Rune(_) => vec![(TAG_RUNE, JrgType::Rune, false)],
@@ -941,7 +941,7 @@ impl Codegen {
             return self.kondisi_pola_any(&contoh, bulat, place, &|cg, p, t| cg.range_pattern_cond(lo, hi, inclusive, p, t));
         }
         // Bilangan bulat lawan batas PECAHAN: dibandingkan sebagai pecahan, seperti dua mesin lain.
-        let pecah = [lo, hi].iter().any(|b| b.as_ref().is_some_and(|p| matches!(extract_lit(p), Ok(LitKind::Float(_)))));
+        let pecah = [lo, hi].iter().any(|b| b.as_ref().is_some_and(|p| matches!(extract_lit(p), Ok(LitKind::Float(_, _)))));
         if ty.is_int() && pecah {
             let v = self.load_place(place, ty);
             let (d, tempat) = (self.fresh("rpf."), self.alloca_typed("rpfp.", &JrgType::F64));
@@ -1049,11 +1049,11 @@ impl Codegen {
             }
             match (segments[0].as_str(), segments[1].as_str()) {
                 // Daftarnya sengaja LENGKAP sesuai yang ada di dua backend lain.
-                ("math", "PI") => return Ok(Val { text: fmt_hexfloat(std::f64::consts::PI), ty: JrgType::F64 }),
-                ("math", "E") => return Ok(Val { text: fmt_hexfloat(std::f64::consts::E), ty: JrgType::F64 }),
-                ("math", "TAU") => return Ok(Val { text: fmt_hexfloat(std::f64::consts::TAU), ty: JrgType::F64 }),
-                ("math", "INF") => return Ok(Val { text: fmt_hexfloat(f64::INFINITY), ty: JrgType::F64 }),
-                ("math", "NAN") => return Ok(Val { text: fmt_hexfloat(f64::NAN), ty: JrgType::F64 }),
+                ("math", "PI") => return Ok(Val { text: fmt_hexfloat(std::f64::consts::PI), ty: JrgType::pecahan_bawaan() }),
+                ("math", "E") => return Ok(Val { text: fmt_hexfloat(std::f64::consts::E), ty: JrgType::pecahan_bawaan() }),
+                ("math", "TAU") => return Ok(Val { text: fmt_hexfloat(std::f64::consts::TAU), ty: JrgType::pecahan_bawaan() }),
+                ("math", "INF") => return Ok(Val { text: fmt_hexfloat(f64::INFINITY), ty: JrgType::pecahan_bawaan() }),
+                ("math", "NAN") => return Ok(Val { text: fmt_hexfloat(f64::NAN), ty: JrgType::pecahan_bawaan() }),
                 // `Option::None` berkualifikasi: aturan yang sama dengan `None` telanjang.
                 ("Option", "None") => {
                     let t = match _expected {
@@ -1222,7 +1222,7 @@ fn lit_operand(lit: &LitKind, ty: &JrgType) -> Result<String, String> {
         LitKind::Int(n, _) => {
             if ty.is_float() { Ok(fmt_hexfloat(*n as i128 as f64)) } else { Ok((*n as i128).to_string()) }
         }
-        LitKind::Float(f) => Ok(fmt_hexfloat(*f)),
+        LitKind::Float(f, _) => Ok(fmt_hexfloat(*f)),
         LitKind::Rune(c) => Ok((*c as u32).to_string()),
         _ => Err("batas pola range harus literal angka/rune".into()),
     }

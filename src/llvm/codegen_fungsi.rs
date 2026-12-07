@@ -58,6 +58,8 @@ impl Codegen {
         // Diisi di sini, bukan sesudah badannya diturunkan: lihat catatan di
         // deklarasi `cur_self_ty`.
         self.cur_self_ty = match &self_ty {
+            // Method yang diturunkan untuk struct lebih tetap milik struct asalnya (`Self`, privasi).
+            Some(t @ JrgType::Struct(_)) if self.asal_lebih(t).is_some() => self.asal_lebih(t),
             Some(JrgType::Struct(n)) => Some(super::generik::dasar(n).to_string()),
             _ => None,
         };
@@ -691,12 +693,23 @@ impl Codegen {
         }
     }
 
+    /// Instans untuk struct lebih (parameter `$turunan` atau penerima `$pada`): kembalian bertipe struct asalnya juga
+    /// struct lebih, supaya `fn g(p: P) -> P { p }` membawa field tambahannya keluar seperti acuan.
+    fn kembali_lebih(&mut self, t: JrgType, subst: &TypeSubst, self_ty: Option<&JrgType>) -> JrgType {
+        let JrgType::Struct(n) = &t else { return t };
+        let dasar = super::generik::dasar(n).to_string();
+        let lebih = self_ty.into_iter().chain(subst.iter().filter(|(k, _)| k.starts_with("$turunan")).map(|(_, v)| v))
+            .any(|x| self.asal_lebih(x).as_deref() == Some(dasar.as_str()));
+        if lebih { self.tipe_lebih(&dasar) } else { t }
+    }
+
     /// `tipe_return`, plus penduga untuk fungsi tanpa anotasi yang penyimpulnya menyerah:
     /// badannya diturunkan sekali di SALINAN terisolasi, dan tipe nilai yang pertama kali
     /// dikembalikan dibaca dari sana.
     pub(crate) fn tipe_return_duga(&mut self, decl: &FnDecl, subst: &TypeSubst, mangled: &str,
                                    self_ty: Option<&JrgType>, arity: usize) -> Result<JrgType, String> {
         let t = self.tipe_return(decl, subst)?;
+        let t = self.kembali_lebih(t, subst, self_ty);
         if let Some(t2) = self.err_campur_kembalian(decl, subst, mangled, self_ty, arity, &t) { return Ok(t2); }
         if self.warisan_atas_bayang(decl, self_ty) { return Ok(JrgType::Any); }
         let ditebak = decl.ret_type.is_none() && mangled != "main" && t == JrgType::Unit
