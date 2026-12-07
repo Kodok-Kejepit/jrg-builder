@@ -1061,7 +1061,7 @@ typedef struct {
     void (*luncur)(void (*)(void *), void *);
     uintptr_t (*id)(void);
     int64_t (*siap_lain)(void);
-    void (*catat)(void *);
+    void (*catat)(void *, int64_t);
 } JrgKait;
 void jrg_ko_serah(void);
 int64_t jrg_ko_lain(void);
@@ -1086,13 +1086,15 @@ __attribute__((weak)) void jrg_jembatan_lepas_titipan(const JrgAny *);
 // Kotak titipan (tag 9) dicatat saat lahir dengan cap satu bita di arena nilai (#1382). Pemulihan arena membebaskan
 // yang lahir sesudah titiknya kecuali ditemukan evakuasi di pembawa; yang ditemukan diberi cap baru di atas titik.
 // Cap 0: lahir selama evakuasi, tidak pernah dilepas di sini.
-typedef struct { void *kotak; uintptr_t cap; } JrgTitipanCatat;
+typedef struct { void *kotak; uintptr_t cap; int64_t bita; } JrgTitipanCatat;
 static JrgTitipanCatat *jrg_titipan_daftar;
 static int64_t jrg_titipan_n, jrg_titipan_kap, jrg_titipan_ulang;
+// Bita titipan yang bisa dilepas pemulihan berikutnya: ikut ambang `jrg_evak_perlu`, karena tinggal di `malloc`.
+int64_t jrg_titipan_bita;
 static void **jrg_titipan_tanda;
 static int64_t jrg_titipan_tanda_n, jrg_titipan_tanda_kap;
 
-static void jrg_titipan_tambah(void *kotak, uintptr_t cap) {
+static void jrg_titipan_tambah(void *kotak, uintptr_t cap, int64_t bita) {
     if (jrg_titipan_n == jrg_titipan_kap) {
         int64_t k = jrg_titipan_kap < 16 ? 16 : jrg_titipan_kap * 2;
         JrgTitipanCatat *b = realloc(jrg_titipan_daftar, (size_t)k * sizeof *b);
@@ -1102,12 +1104,14 @@ static void jrg_titipan_tambah(void *kotak, uintptr_t cap) {
     }
     jrg_titipan_daftar[jrg_titipan_n].kotak = kotak;
     jrg_titipan_daftar[jrg_titipan_n].cap = cap;
+    jrg_titipan_daftar[jrg_titipan_n].bita = bita;
     jrg_titipan_n++;
+    if (cap != 0) jrg_titipan_bita = jrg_tambah(jrg_titipan_bita, bita);
 }
 
-void jrg_titipan_catat(void *kotak) {
+void jrg_titipan_catat(void *kotak, int64_t bita) {
     if (kotak == 0) return;
-    jrg_titipan_tambah(kotak, jrg_arena_kursor_kini() == 0 ? 0 : (uintptr_t)jrg_alloc(1, 1));
+    jrg_titipan_tambah(kotak, jrg_arena_kursor_kini() == 0 ? 0 : (uintptr_t)jrg_alloc(1, 1), bita);
 }
 
 // Evakuasi fase 1 menemukan kotak ini di pembawa.
@@ -1154,6 +1158,8 @@ void jrg_titipan_pulih(uintptr_t kursor, uintptr_t chunk) {
     jrg_titipan_ulang = i;
     jrg_titipan_n = tulis;
     jrg_titipan_tanda_n = 0;
+    jrg_titipan_bita = 0;
+    for (int64_t j = i; j < tulis; j++) jrg_titipan_bita = jrg_tambah(jrg_titipan_bita, jrg_titipan_daftar[j].bita);
 }
 
 // Sesudah pemulihan: yang selamat diberi cap baru di atas titik, jadi dilepas begitu pembawanya membuangnya.

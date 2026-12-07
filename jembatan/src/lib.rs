@@ -30,8 +30,9 @@ pub struct Kait {
     id: extern "C" fn() -> usize,
     /// Masih ada korutin lain yang siap atau tidur (`jrg_ko_siap_lain`).
     siap_lain: extern "C" fn() -> i64,
-    /// Kotak titipan baru: dicatat biner supaya pemulihan arena bisa melepasnya (`jrg_titipan_catat`).
-    catat: extern "C" fn(*mut u8),
+    /// Kotak titipan baru dan perkiraan bitanya: dicatat biner supaya pemulihan arena bisa melepasnya
+    /// (`jrg_titipan_catat`), dan bitanya ikut ambang evakuasi.
+    catat: extern "C" fn(*mut u8, i64),
 }
 
 /// Korutin yang dibuat jembatan untuk menjalankan fungsi program atas nama aktor lain (callback `ptr::update`):
@@ -417,8 +418,9 @@ unsafe fn ke_any(akar: &VmValue, k: &Kait) -> KotakAny {
 }
 
 fn titip(v: &VmValue, k: &Kait) -> KotakAny {
+    let bita = match v { VmValue::Nd(a) => a.buf.len().saturating_mul(8).saturating_add(64), _ => 64 };
     let p = Box::into_raw(Box::new(v.clone()));
-    (k.catat)(p as *mut u8);
+    (k.catat)(p as *mut u8, bita as i64);
     kotak(TAG_TITIPAN, p as u64, 0)
 }
 

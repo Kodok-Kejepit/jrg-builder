@@ -167,6 +167,7 @@ extern "C" {
     fn jrg_titipan_pulih(kursor: usize, chunk: usize);
     fn jrg_titipan_sesudah_pulih();
     fn jrg_titipan_tanda_kosong();
+    static jrg_titipan_bita: i64;
 }
 
 /// Kursor arena nilai untuk catatan indeks dict (`primitif.c`); 0 = jangan pernah dilepas (selama evakuasi `ARENA`
@@ -215,7 +216,7 @@ pub unsafe extern "C" fn jrg_evak_perlu(titik: *const usize, ambang: *const i64)
     if CADANGAN_TERPAKAI || EVAK.fase != 0 { return false; }
     let a = &*core::ptr::addr_of!(ARENA);
     let n = byte_sejak(a, *titik, *titik.add(1));
-    n != usize::MAX && n as i64 > *ambang
+    n != usize::MAX && (n as i64).saturating_add(jrg_titipan_bita) > *ambang
 }
 
 /// Fase 1: alokasi berikutnya masuk arena samping (keadaan `ARENA` ditukar).
@@ -314,7 +315,8 @@ pub unsafe extern "C" fn jrg_evak_selesai(titik: *const usize, ambang: *mut i64)
     }
     e.samping = Arena { kursor: 0, ujung: 0, terakhir: 0, chunk: 0 };
     let sisa = byte_sejak(&*core::ptr::addr_of!(ARENA), *titik, *titik.add(1));
-    let empat = if sisa == usize::MAX { 0 } else { (sisa as i64).saturating_mul(4) };
+    // Titipan yang dibawa pembawa (`jrg_titipan_bita` sesudah pemulihan) ikut, supaya tidak memicu evakuasi tiap putaran.
+    let empat = if sisa == usize::MAX { 0 } else { (sisa as i64).saturating_add(jrg_titipan_bita).saturating_mul(4) };
     *ambang = if empat > (1 << 20) { empat } else { 1 << 20 };
     e.fase = 0;
 }
