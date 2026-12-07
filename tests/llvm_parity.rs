@@ -2517,6 +2517,33 @@ fn loop_nilai_bertag_dipulihkan() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// R4a (#1388): C runtime dikompilasi SEKALI per (sumber, clang, bendera) ke `$XDG_CACHE_HOME/jrgc/c-runtime/`; build
+/// kedua memakai objek yang sama, bendera lain membuat objek baru. Pembungkus `JRGC_CLANG` sengaja melewatinya.
+#[test]
+fn c_runtime_ditembolok() {
+    if lewati_tanpa_clang("c_runtime_ditembolok") { return; }
+    if std::env::var_os("JRGC_CLANG").is_some() { eprintln!("lewati: JRGC_CLANG mematikan tembolok"); return; }
+    let dir = dir_uji("c_runtime");
+    let file = dir.join("halo.jrg");
+    std::fs::write(&file, "package main\npub fn main() { wok(\"halo\") }\n").unwrap();
+    let tembolok = dir.join("cache");
+    let bangun = |o: &str| {
+        let h = Command::new(jrgc()).arg(&file).arg("--emit-llvm").arg(o).arg("-o").arg(dir.join("halo"))
+            .env("XDG_CACHE_HOME", &tembolok).env("JRG_SOPAN", "1").output().unwrap();
+        assert!(h.status.success() && String::from_utf8_lossy(&h.stdout).trim() == "halo",
+            "build {} gagal:\n{}", o, String::from_utf8_lossy(&h.stderr));
+    };
+    let objek = || std::fs::read_dir(tembolok.join("jrgc").join("c-runtime")).map(|d| d.filter_map(|e| e.ok())
+        .filter(|e| e.path().extension().is_some_and(|x| x == "o")).count()).unwrap_or(0);
+    bangun("-O2");
+    assert_eq!(objek(), 1, "build pertama tidak menembolok C runtime");
+    bangun("-O2");
+    assert_eq!(objek(), 1, "build kedua dengan bendera sama tidak memakai tembolok");
+    bangun("-O1");
+    assert_eq!(objek(), 2, "bendera lain harus objek lain");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// #1385: pembawa bertipe rekursif (`Kotak`) dievakuasi lewat daftar kerja C (`jrg_evak_tunda`), bukan rekursi. Dulu
 /// "pembawa tidak bisa dievakuasi", loopnya tidak dipulihkan, dan 200 ribu putaran ini "memori habis" di 64 MiB.
 #[test]
