@@ -216,11 +216,15 @@ impl Interpreter {
                     }
                 }
             };
-            // N3 (rencana pecahan): parameter beranotasi `f32` menyempit sesudah argumennya dievaluasi.
-            let val = match func.bentuk_f32.as_ref().and_then(|b| b.0.get(i)).and_then(|t| t.as_ref()) {
-                Some(t) => crate::interpreter::konversi::sempitkan(val, t),
-                None => val,
-            };
+            // N3 (rencana pecahan): parameter beranotasi `f32` menyempit sesudah argumennya dievaluasi; fungsi tanpa
+            // anotasi `f32` (`bentuk_f32` kosong) tidak menyentuh nilainya.
+            if let Some(b) = func.bentuk_f32.as_deref() {
+                if let Some(Some(t)) = b.0.get(i) {
+                    let v = crate::interpreter::konversi::sempitkan(val, t);
+                    ce.define(name, v);
+                    continue;
+                }
+            }
             ce.define(name, val);
         }
 
@@ -232,11 +236,10 @@ impl Interpreter {
             None    => self.exec_fn_body(&func.body, &mut ce),
         };
         let r = self.run_defers(r);
-        // N4: kembalian beranotasi `f32`.
-        let r = match (func.bentuk_f32.as_ref().and_then(|b| b.1.as_ref()), r) {
-            (Some(t), Ok(v)) => Ok(crate::interpreter::konversi::sempitkan(v, t)),
-            (_, r) => r,
-        };
+        // N4: kembalian beranotasi `f32` — dipindah cuma kalau fungsinya punya anotasi itu.
+        let r = if let Some(t) = func.bentuk_f32.as_deref().and_then(|b| b.1.as_ref()) {
+            r.map(|v| crate::interpreter::konversi::sempitkan(v, t))
+        } else { r };
         ce.pop_scope();
         // ── Profiler: catat keluar (selalu dipanggil, termasuk saat error) ─
         crate::profiler::exit();
