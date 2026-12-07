@@ -2517,6 +2517,14 @@ fn loop_nilai_bertag_dipulihkan() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// #1389: salin-dalam tipe rekursif iteratif — `let e = d` atas rantai 200 ribu simpul dan pola yang mengikat ekornya
+/// (`L::Isi(x, r)`) dulu "rekursi terlalu dalam": `@salin.tipe.L` memanggil dirinya per simpul.
+#[test]
+fn salin_rantai_dalam_tanpa_rekursi() {
+    let h = jalankan_llvm("package main\nenum L { Isi(int, L), Kosong }\npub fn main() {\n    var d = L::Kosong\n    for i in 0..200000 { d = L::Isi(i, d) }\n    let e = d\n    d = L::Isi(-1, d)\n    let dua = match e { L::Isi(x, r) => match r { L::Isi(y, _) => x * 1000000 + y, L::Kosong => x }, L::Kosong => -1 }\n    wok(dua, match d { L::Isi(x, _) => x, L::Kosong => 0 })\n}\n");
+    assert!(h.sukses && h.keluaran == "199999199998 -1", "{}\n{}", h.keluaran, h.galat);
+}
+
 /// R4a (#1388): C runtime dikompilasi SEKALI per (sumber, clang, bendera) ke `$XDG_CACHE_HOME/jrgc/c-runtime/`; build
 /// kedua memakai objek yang sama, bendera lain membuat objek baru. Pembungkus `JRGC_CLANG` sengaja melewatinya.
 #[test]
