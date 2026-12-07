@@ -212,6 +212,7 @@ pub(crate) fn penanda(f: &VmValue, no: usize) -> Value {
     let params = vec![PENANDA.to_string(), no.to_string()];
     match f {
             VmValue::Function(g) if !g.is_closure => Value::Function(crate::interpreter::JrgFunction {
+                bentuk_f32: None,
                 name: g.name.clone(),
                 params: params.into(),
                 defaults: Default::default(),

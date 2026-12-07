@@ -216,6 +216,11 @@ impl Interpreter {
                     }
                 }
             };
+            // N3 (rencana pecahan): parameter beranotasi `f32` menyempit sesudah argumennya dievaluasi.
+            let val = match func.bentuk_f32.as_ref().and_then(|b| b.0.get(i)).and_then(|t| t.as_ref()) {
+                Some(t) => crate::interpreter::konversi::sempitkan(val, t),
+                None => val,
+            };
             ce.define(name, val);
         }
 
@@ -227,6 +232,11 @@ impl Interpreter {
             None    => self.exec_fn_body(&func.body, &mut ce),
         };
         let r = self.run_defers(r);
+        // N4: kembalian beranotasi `f32`.
+        let r = match (func.bentuk_f32.as_ref().and_then(|b| b.1.as_ref()), r) {
+            (Some(t), Ok(v)) => Ok(crate::interpreter::konversi::sempitkan(v, t)),
+            (_, r) => r,
+        };
         ce.pop_scope();
         // ── Profiler: catat keluar (selalu dipanggil, termasuk saat error) ─
         crate::profiler::exit();

@@ -1769,6 +1769,9 @@ pub struct JrgFunction {
     /// Tipe yang "di dalamnya" badan ini berjalan, untuk aturan field privat — LEKSIKAL,
     /// sama dengan `Chunk::tipe_self` di VM. `None` untuk fungsi biasa.
     pub ruang: Option<std::sync::Arc<String>>,
+    /// Anotasi parameter dan kembalian yang memuat `f32` (titik N3/N4, rencana pecahan) — `None` untuk hampir semua
+    /// fungsi: diisi cuma di bawah `JRG_F32=1` kalau ada anotasi `f32`, jadi pemanggilan lain cuma memeriksa `None`.
+    pub bentuk_f32: Option<std::sync::Arc<(Vec<Option<crate::parser::TypeExpr>>, Option<crate::parser::TypeExpr>)>>,
 }
 
 

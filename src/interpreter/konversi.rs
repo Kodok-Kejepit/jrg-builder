@@ -106,6 +106,106 @@ pub fn teks_ke_f32(s: &str) -> Result<f32, String> {
     Ok(pecahan32_dari_teks(s.trim()).unwrap_or(f as f32))
 }
 
+/// Aturan L (P1.0): ekspresi ini literal pecahan (boleh bertanda `-`)? Nilainya sebagai `f32`, dibulatkan SEKALI dari
+/// teks yang ditulis (literal sintetis tanpa teks: dari nilainya). Satu definisi untuk interpreter dan kompilator VM.
+pub fn literal_f32(e: &crate::parser::Expr) -> Option<f32> {
+    use crate::parser::{Expr, LitKind, UnaryOp};
+    match e {
+        Expr::Literal(LitKind::Float(v, l), _) =>
+            Some(l.teks.as_deref().and_then(pecahan32_dari_teks).unwrap_or(*v as f32)),
+        Expr::Unary { op: UnaryOp::Neg, expr, .. } => literal_f32(expr).map(|f| -f),
+        _ => None,
+    }
+}
+
+/// Anotasi ini memuat `f32` di kedalaman mana pun? Penentu murah sebelum `sempitkan` (titik N, P1.0).
+pub fn memuat_f32(ty: &TypeExpr) -> bool {
+    match ty {
+        TypeExpr::Primitive(PrimTy::F32) => true,
+        TypeExpr::Named(n) => (n.name == "f32" && n.args.is_empty()) || n.args.iter().any(memuat_f32),
+        TypeExpr::Array(a) => memuat_f32(&a.elem),
+        TypeExpr::Slice(s) => memuat_f32(&s.elem),
+        TypeExpr::Tuple(ts) => ts.iter().any(memuat_f32),
+        _ => false,
+    }
+}
+
+pub fn anotasi_f32(ty: &TypeExpr) -> bool {
+    matches!(ty, TypeExpr::Primitive(PrimTy::F32)) || matches!(ty, TypeExpr::Named(n) if n.name == "f32" && n.args.is_empty())
+}
+
+/// Elemen anotasi larik/slice, kalau `ty` salah satunya.
+pub fn elemen_anotasi(ty: &TypeExpr) -> Option<&TypeExpr> {
+    match ty { TypeExpr::Array(a) => Some(&a.elem), TypeExpr::Slice(s) => Some(&s.elem), _ => None }
+}
+
+/// Titik N1–N5 (P1.0): nilai yang ditulis ke tempat beranotasi `ty` diubah ke bentuk anotasinya, per elemen
+/// (`[]f32`, `[N]f32`, tuple, `Option<f32>`). Pecahan dan bulat ke `f32` dibulatkan; jenis lain TIDAK disentuh.
+pub fn sempitkan(v: Value, ty: &TypeExpr) -> Value {
+    if anotasi_f32(ty) {
+        return match v { Value::Float(f) => Value::F32(f as f32), Value::Int(n) => Value::F32(bulat_ke_f32(n)), lain => lain };
+    }
+    if let Some(e) = elemen_anotasi(ty) {
+        return match v {
+            Value::Array(mut isi) if memuat_f32(e) => {
+                for x in isi.iter_mut() { *x = sempitkan(std::mem::replace(x, Value::Nil), e); }
+                Value::Array(isi)
+            }
+            lain => lain,
+        };
+    }
+    match (v, ty) {
+        (Value::Tuple(mut isi), TypeExpr::Tuple(ts)) if isi.len() == ts.len() => {
+            for (x, t) in isi.iter_mut().zip(ts) { *x = sempitkan(std::mem::replace(x, Value::Nil), t); }
+            Value::Tuple(isi)
+        }
+        (Value::Enum { type_name, variant, payload: Some(p) }, TypeExpr::Named(n))
+            if n.name == "Option" && n.args.len() == 1 && variant == "Some" =>
+            Value::Enum { type_name, variant, payload: Some(Box::new(sempitkan(*p, &n.args[0]))) },
+        (lain, _) => lain,
+    }
+}
+
+/// `sempitkan` atas nilai ekspresi `e`: literal pecahan (juga di dalam literal larik/tuple) dibulatkan dari TEKSNYA
+/// (aturan L), sisanya lewat `sempitkan`.
+pub fn sempitkan_ekspr(e: &crate::parser::Expr, v: Value, ty: &TypeExpr) -> Value {
+    use crate::parser::Expr;
+    if anotasi_f32(ty) {
+        if let Some(f) = literal_f32(e) { return Value::F32(f); }
+    }
+    match (e, v) {
+        (Expr::Array { elems, .. }, Value::Array(mut isi)) if elemen_anotasi(ty).is_some() && elems.len() == isi.len() => {
+            let t = elemen_anotasi(ty).unwrap();
+            for (x, ex) in isi.iter_mut().zip(elems) { *x = sempitkan_ekspr(ex, std::mem::replace(x, Value::Nil), t); }
+            Value::Array(isi)
+        }
+        (Expr::Tuple { elems, .. }, Value::Tuple(mut isi)) if matches!(ty, TypeExpr::Tuple(ts) if ts.len() == elems.len())
+            && elems.len() == isi.len() => {
+            let TypeExpr::Tuple(ts) = ty else { unreachable!() };
+            for ((x, ex), t) in isi.iter_mut().zip(elems).zip(ts) { *x = sempitkan_ekspr(ex, std::mem::replace(x, Value::Nil), t); }
+            Value::Tuple(isi)
+        }
+        (_, v) => sempitkan(v, ty),
+    }
+}
+
+/// N1–N5 di interpreter: disempitkan hanya kalau sakelar nyala DAN anotasinya memuat `f32` — selain itu nilai apa adanya.
+pub fn sempit_bila(e: &crate::parser::Expr, v: Value, ty: Option<&TypeExpr>) -> Value {
+    match ty {
+        Some(t) if f32_sungguhan() && memuat_f32(t) => sempitkan_ekspr(e, v, t),
+        _ => v,
+    }
+}
+
+/// Bentuk N3/N4 sebuah fungsi untuk `JrgFunction::bentuk_f32`: `None` kecuali sakelar nyala dan ada anotasi `f32`.
+pub fn bentuk_f32(fd: &crate::parser::FnDecl)
+    -> Option<std::sync::Arc<(Vec<Option<TypeExpr>>, Option<TypeExpr>)>> {
+    if !f32_sungguhan() { return None; }
+    let params: Vec<Option<TypeExpr>> = fd.params.iter().map(|p| memuat_f32(&p.ty).then(|| p.ty.clone())).collect();
+    let ret = fd.ret_type.as_ref().filter(|t| memuat_f32(t)).cloned();
+    (params.iter().any(|p| p.is_some()) || ret.is_some()).then(|| std::sync::Arc::new((params, ret)))
+}
+
 /// `f32` sebagai `float` bernilai tepat; nilai lain apa adanya (banding, kesamaan, urutan — nilai tepat, P1.0 M).
 pub fn f32_ke_float(v: &Value) -> Value {
     match v { Value::F32(f) => Value::Float(*f as f64), lain => lain.clone() }
