@@ -290,16 +290,47 @@ impl Codegen {
         Some(nama.clone())
     }
 
-    /// `x = f(.., x, ..)` dengan `x` telanjang tepat sekali di argumen langsung: kalau `f` ternyata konstruktor varian,
-    /// argumen itu dipindahkan (`construct_user_enum_variant`) — dulu `d = L::Isi(i, d)` menyalin rantai utuh, kuadrat.
-    pub(crate) fn ktor_dipindahkan(&self, a: &AssignStmt) -> Option<String> {
-        let ([t @ Expr::Ident(nama, _)], AssignOp::Eq, [Expr::Call { func, args, .. }]) =
-            (a.targets.as_slice(), &a.op, a.values.as_slice()) else { return None };
-        let telanjang = args.iter().filter(|e| matches!(e, Expr::Ident(n, _) if n == nama)).count();
-        let disebut = args.iter().filter(|e| crate::interpreter::capture::names_mentioned(e).contains(nama.as_str())).count();
-        if telanjang != 1 || disebut != 1 || nama == "self" || !self.akar_lokal_polos(t) { return None; }
-        if crate::interpreter::capture::names_mentioned(func).contains(nama.as_str()) { return None; }
-        Some(nama.clone())
+    /// `x = K(..)` dengan `K` konstruktor (varian, `Some`/`Ok`/`Err`, literal struct atau varian ber-field) dan `x` di
+    /// dalamnya: penanda untuk konstruktor teratas. Tiap konstruktor di jalurnya memindahkan `x` (`ktor_mode`); yang
+    /// bukan konstruktor tidak memakai penandanya, jadi hasilnya tetap disalin. Dulu `d = L::Isi(i, d)` kuadrat.
+    pub(crate) fn ktor_dipindahkan(&self, a: &AssignStmt) -> Option<(String, crate::lexer::Span)> {
+        let ([t @ Expr::Ident(nama, _)], AssignOp::Eq, [v]) = (a.targets.as_slice(), &a.op, a.values.as_slice()) else { return None };
+        match v {
+            Expr::Call { func, .. } if !crate::interpreter::capture::names_mentioned(func).contains(nama.as_str()) => {}
+            Expr::Struct { spread: None, .. } => {}
+            _ => return None,
+        }
+        if nama == "self" || !self.akar_lokal_polos(t) { return None; }
+        Some((nama.clone(), v.span()))
+    }
+
+    /// Konstruktor di `span` memakai penanda pindah kalau penanda menunjuk ke sini dan TEPAT satu argumennya menyebut
+    /// namanya; selain itu penandanya dibuang (konstruktor ini menyalin seperti biasa).
+    pub(crate) fn ktor_mode(&mut self, span: crate::lexer::Span, args: &[&Expr]) -> Option<String> {
+        let (n, s) = self.ktor_pindah.take()?;
+        if s != span { return None; }
+        let disebut = args.iter().filter(|a| crate::interpreter::capture::names_mentioned(a).contains(n.as_str())).count();
+        (disebut == 1).then_some(n)
+    }
+
+    /// Turunkan argumen `a` konstruktor yang sedang memindahkan `n`. Hasil kedua: nilainya MILIK konstruktor ini (tidak
+    /// perlu disalin lagi, juga tidak ke kotak) — `n` sendiri, atau konstruktor di dalamnya yang memakai penandanya.
+    /// Argumen lain disalin di sini kalau `salin` (yang ke kotak disalin `simpan_slot`).
+    pub(crate) fn ktor_arg(&mut self, n: &str, a: &Expr, salin: bool,
+                           turun: impl FnOnce(&mut Self) -> Result<Val, String>) -> Result<(Val, bool), String> {
+        if matches!(a, Expr::Ident(m, _) if m == n) { return Ok((turun(self)?, true)); }
+        let teruskan = crate::interpreter::capture::names_mentioned(a).contains(n);
+        if teruskan {
+            self.ktor_pindah = Some((n.to_string(), a.span()));
+            self.ktor_terpakai = false;
+        }
+        let v = turun(self);
+        let milik = teruskan && self.ktor_terpakai;
+        self.ktor_pindah = None;
+        self.ktor_terpakai = false;
+        let v = v?;
+        if milik { return Ok((v, true)); }
+        Ok((if salin { self.ambil_milik(a, v)? } else { v }, false))
     }
 
     /// `a, b = e`: tuple di sisi kanan dibongkar ke sasarannya. Bentuk `x, v = x.m(..)` atas

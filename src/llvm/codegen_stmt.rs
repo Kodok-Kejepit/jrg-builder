@@ -40,6 +40,7 @@ impl Codegen {
                 self.arg_pindah = None;
                 self.elemen_pindah = None;
                 self.ktor_pindah = None;
+                self.ktor_terpakai = false;
                 self.lit_milik = false;
                 self.hasil_pindah_milik = false;
                 hasil

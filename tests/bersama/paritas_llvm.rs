@@ -7338,4 +7338,26 @@ pub fn main() {
     wok(t, xs)
 }
 "#),
+    // #1386: pemindahan lewat `Some(..)` di literal struct dan varian ber-field; default bernilai konstanta modul dan
+    // larik yang ditulis sesudahnya tidak ikut berubah.
+    ("literal struct dan varian ber-field memindahkan argumennya sendiri", r#"package main
+const AWAL = [9, 9]
+struct S { pub v: int, pub xs: []int = AWAL, pub next: Option<S> }
+enum E { V { a: []int, b: E }, K }
+fn panjang(s: S) -> int { return match s.next { Some(t) => 1 + panjang(t), None => 1 } }
+pub fn main() {
+    var n = S { v: 0, next: None }
+    for i in 1..4 { n = S { v: i, next: Some(n) } }
+    let lama = n
+    n = S { v: 99, next: Some(n) }
+    n.xs[0] = 5
+    wok(panjang(lama), panjang(n), lama.v, n.v, n.xs, lama.xs, AWAL)
+    var ys = [1]
+    var d = E::K
+    d = E::V { a: ys, b: d }
+    d = E::V { a: [2], b: d }
+    ys[0] = 7
+    wok(d, ys)
+}
+"#),
 ];

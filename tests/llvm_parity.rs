@@ -708,6 +708,10 @@ const BIAYA_LLVM: &[(&str, &str, &str, usize, f64)] = &[
     // #1386: `d = L::Isi(i, d)` memindahkan `d` ke kotaknya — dulu dua salinan rantai utuh tiap langkah (8 000 simpul 3 s).
     ("d = L::Isi(i, d) membangun rantai", "enum L { Isi(int, L), Kosong }\n",
      "var d = L::Kosong\n var i = 0\n while i < N { d = L::Isi(i, d)\n i += 1 }\n match d { L::Isi(x, _) => wok(x), L::Kosong => wok(0) }", 50_000, 24.0),
+    ("n = S { v: i, next: Some(n) } membangun rantai", "struct S { pub v: int, pub next: Option<S> }\n",
+     "var n = S { v: 0, next: None }\n var i = 0\n while i < N { n = S { v: i, next: Some(n) }\n i += 1 }\n wok(n.v)", 50_000, 24.0),
+    ("d = E::V { a: i, b: d } membangun rantai", "enum E { V { a: int, b: E }, K }\n",
+     "var d = E::K\n var i = 0\n while i < N { d = E::V { a: i, b: d }\n i += 1 }\n match d { E::V { a, b: _ } => wok(a), E::K => wok(0) }", 50_000, 24.0),
     // Fase AMAN-35 (#922): rune ditempel lewat penyangga stack — dulu tiap rune teks arena baru, `s` disalin.
     ("s = s + rune", "", "let cs = str::chars(str::repeat(\"ab,\", N))\n var s = \"\"\n for _, c in cs { s = s + c }\n wok(len(s))", 50_000, 24.0),
     ("x = arr::pop(x)[0] di antara push", "", "var a: []string = []\n for _, i in range(N) { a = arr::push(a, \"a\")\n a = arr::pop(a)[0]\n a = arr::push(a, \"b\") }\n wok(len(a))", 50_000, 24.0),

@@ -168,17 +168,29 @@ impl Codegen {
             }
             }
         }
+        // `n = S { .., next: Some(n) }` (#1386): `n` pindah, field lain dan default disalin di sini.
+        let pindah = if spread.is_none() && siap.is_empty() {
+            self.ktor_mode(span, &fields.iter().map(|f| &f.value).collect::<Vec<_>>())
+        } else { None };
         for (k, fi) in fields.iter().enumerate() {
             let idx = layout.field_index(&fi.name).ok_or_else(|| format!("struct `{}` tidak punya field `{}`", sname, fi.name))?;
             let slot_ty = layout.fields[idx].1.clone();
             let fty = slot_ty.tanpa_kotak();
+            let dst = self.fresh("sfd.");
+            if let Some(n) = &pindah {
+                let kotak = matches!(slot_ty, JrgType::Kotak(_));
+                let (v, milik) = self.ktor_arg(n, &fi.value, !kotak, |cg| { let v = cg.codegen_expr(&fi.value, Some(&fty))?; Ok(cg.coerce(&v, &fty)) })?;
+                self.emit(format!("{} = getelementptr {}, ptr {}, i32 0, i32 {}", dst, sty.llvm_ty(), slot, idx));
+                if milik { self.simpan_slot_mentah(&dst, &slot_ty, &v) } else { self.simpan_slot(&dst, &slot_ty, &v) }
+                set_mask[idx] = true;
+                continue;
+            }
             let v = match siap.remove(&fi.name) {
                 Some(v) => v,
                 None => self.codegen_expr(&fi.value, Some(&fty))?,
             };
             let v = self.salin_bila_ditulis_sesudahnya(&fi.value, v, fields[k + 1..].iter().map(|f| &f.value));
             let v = self.coerce(&v, &fty);
-            let dst = self.fresh("sfd.");
             self.emit(format!("{} = getelementptr {}, ptr {}, i32 0, i32 {}", dst, sty.llvm_ty(), slot, idx));
             self.simpan_slot(&dst, &slot_ty, &v);
             set_mask[idx] = true;
@@ -192,13 +204,19 @@ impl Codegen {
             let fty = slot_ty.tanpa_kotak();
             let default_expr = raw.get(i).and_then(|(_, f)| f.default.clone());
             let v = match default_expr {
-                Some(e) => { let v = self.codegen_expr(&e, Some(&fty))?; self.coerce(&v, &fty) }
+                Some(e) => {
+                    let v = self.codegen_expr(&e, Some(&fty))?;
+                    let v = self.coerce(&v, &fty);
+                    // Hasilnya tidak disalin lagi oleh penugasan (`lit_milik`): default yang menunjuk konstanta disalin di sini.
+                    if pindah.is_some() && !matches!(slot_ty, JrgType::Kotak(_)) { self.ambil_milik(&e, v)? } else { v }
+                }
                 None => return Err(crate::interpreter::galat_index::field_wajib(&sname, &layout.fields[i].0)),
             };
             let dst = self.fresh("sfdflt.");
             self.emit(format!("{} = getelementptr {}, ptr {}, i32 0, i32 {}", dst, sty.llvm_ty(), slot, i));
             self.simpan_slot(&dst, &slot_ty, &v);
         }
+        if pindah.is_some() { self.lit_milik = true; self.ktor_terpakai = true; }
         Ok(self.load_place(&slot, &sty))
     }
 
@@ -418,12 +436,12 @@ impl Codegen {
     // ── enum construction ────────────────────────────────────────────────
 
     pub fn build_enum_value(&mut self, enum_name: &str, layout: &EnumLayout, variant: &EnumVariantLayout, field_vals: &[Val]) -> Result<Val, String> {
-        self.build_enum_value_dgn(enum_name, layout, variant, field_vals, None)
+        self.build_enum_value_dgn(enum_name, layout, variant, field_vals, &[])
     }
 
-    /// `mentah`: nomor field yang nilainya DIPINDAHKAN ke kotaknya tanpa salinan (`ktor_pindah`).
+    /// `mentah[i]`: nilai field `i` milik konstruktor ini dan masuk kotaknya tanpa salinan (`ktor_pindah`).
     fn build_enum_value_dgn(&mut self, enum_name: &str, _layout: &EnumLayout, variant: &EnumVariantLayout, field_vals: &[Val],
-                            mentah: Option<usize>) -> Result<Val, String> {
+                            mentah: &[bool]) -> Result<Val, String> {
         let ety = JrgType::Enum(enum_name.to_string());
         let slot = self.alloca_typed("elit.", &ety);
         let tagptr = self.fresh("etag.");
@@ -438,7 +456,7 @@ impl Codegen {
                 let fp = self.fresh("epf.");
                 self.emit(format!("{} = getelementptr {}, ptr {}, i32 0, i32 {}", fp, payload_struct, blobptr, i));
                 match tipe.get(i) {
-                    Some(t @ JrgType::Kotak(_)) if mentah == Some(i) => self.simpan_slot_mentah(&fp, t, v),
+                    Some(t @ JrgType::Kotak(_)) if mentah.get(i) == Some(&true) => self.simpan_slot_mentah(&fp, t, v),
                     Some(t @ JrgType::Kotak(_)) => self.simpan_slot(&fp, t, v),
                     _ => self.emit(format!("store {} {}, ptr {}", v.ty.llvm_ty(), v.text, fp)),
                 }
@@ -620,6 +638,31 @@ impl Codegen {
             return self.literal_varian_sebar(en, varian, fields, basis, span, en);
         }
         let tipe: Vec<JrgType> = v.payload.field_types().iter().map(|t| t.tanpa_kotak()).collect();
+        // `d = E::V { a: 1, b: d }` (#1386): `d` pindah ke kotaknya, field lain disalin di sini.
+        let pindah = if generik { None } else { self.ktor_mode(span, &fields.iter().map(|f| &f.value).collect::<Vec<_>>()) };
+        if let Some(n) = pindah {
+            let ftys = v.payload.field_types();
+            let mut vals: Vec<Option<Val>> = (0..nama.len()).map(|_| None).collect();
+            let mut mentah = vec![false; nama.len()];
+            for fi in fields {
+                let Some(i) = v.payload.field_index_by_name(&fi.name) else {
+                    return Err(tandai(format!("varian `{}::{}` tidak punya field `{}` (yang ada: {})", en, varian, fi.name, nama.join(", "))));
+                };
+                let t = tipe[i].clone();
+                let salin = !matches!(ftys[i], JrgType::Kotak(_));
+                let (x, milik) = self.ktor_arg(&n, &fi.value, salin, |cg| { let x = cg.codegen_expr(&fi.value, Some(&t))?; Ok(cg.coerce(&x, &t)) })?;
+                vals[i] = Some(x);
+                mentah[i] = milik;
+            }
+            let mut urut = Vec::with_capacity(nama.len());
+            for (i, x) in vals.into_iter().enumerate() {
+                urut.push(x.ok_or_else(|| tandai(crate::interpreter::galat_index::field_wajib_varian(&format!("{}::{}", en, varian), &nama[i])))?);
+            }
+            let hasil = self.build_enum_value_dgn(&en_layout, &layout, &v, &urut, &mentah)?;
+            self.lit_milik = true;
+            self.ktor_terpakai = true;
+            return Ok(hasil);
+        }
         let mut tempat: HashMap<String, Expr> = HashMap::new();
         for fi in fields {
             let Some(i) = v.payload.field_index_by_name(&fi.name) else {
@@ -774,7 +817,7 @@ impl Codegen {
 
     pub(crate) fn construct_user_enum_variant(&mut self, enum_name: &str, variant_name: &str, args: &[Expr], span: Span) -> Result<Val, String> {
         // Diambil SEKARANG: konstruktor di dalam argumennya tidak boleh ikut memakainya.
-        let pindah = self.ktor_pindah.take().filter(|n| args.iter().any(|a| matches!(a, Expr::Ident(m, _) if m == n)));
+        let pindah = self.ktor_mode(span, &args.iter().collect::<Vec<_>>());
         let harap = self.harapan_ktor.take();
         if self.param_enum(enum_name).is_some() {
             return self.ktor_enum_generik(enum_name, variant_name, args, harap.as_ref(), span);
@@ -793,22 +836,24 @@ impl Codegen {
             return Err(format!("[{}:{}] {}", span.lo.0, span.hi.0, pesan));
         }
         let mut vals = Vec::with_capacity(args.len());
-        let mut mentah = None;
+        let mut mentah = vec![false; args.len()];
         for (i, (a, fty_asli)) in args.iter().zip(field_tys.iter()).enumerate() {
-            let fty = &fty_asli.tanpa_kotak();
-            let v = self.codegen_expr(a, Some(fty))?;
-            let v = self.coerce(&v, fty);
+            let fty = fty_asli.tanpa_kotak();
             // `x = E::V(.., x, ..)`: `x` pindah ke kotaknya; yang lain disalin di sini (kotak lewat `simpan_slot`),
             // karena penugasannya tidak menyalin hasil ini lagi (`lit_milik`).
             let v = match &pindah {
-                Some(n) if matches!(a, Expr::Ident(m, _) if m == n) => { mentah = Some(i); v }
-                Some(_) if !matches!(fty_asli, JrgType::Kotak(_)) => self.ambil_milik(a, v)?,
-                _ => v,
+                Some(n) => {
+                    let salin = !matches!(fty_asli, JrgType::Kotak(_));
+                    let (v, milik) = self.ktor_arg(n, a, salin, |cg| { let v = cg.codegen_expr(a, Some(&fty))?; Ok(cg.coerce(&v, &fty)) })?;
+                    mentah[i] = milik;
+                    v
+                }
+                None => { let v = self.codegen_expr(a, Some(&fty))?; self.coerce(&v, &fty) }
             };
             vals.push(v);
         }
-        let hasil = self.build_enum_value_dgn(enum_name, &layout, &variant, &vals, mentah)?;
-        self.lit_milik = pindah.is_some();
+        let hasil = self.build_enum_value_dgn(enum_name, &layout, &variant, &vals, &mentah)?;
+        if pindah.is_some() { self.lit_milik = true; self.ktor_terpakai = true; }
         Ok(hasil)
     }
 
@@ -938,13 +983,24 @@ impl Codegen {
                 if args.len() != 1 { return Err(format!("[{}:{}] {}", span.lo.0, span.hi.0,
                     crate::interpreter::pesan_konstruktor_argumen("Option", "Some", 1, args.len()))); }
                 let t_hint = match expected { Some(JrgType::Enum(en)) => self.option_args.get(en).cloned(), _ => None };
-                let v = self.codegen_expr(&args[0], t_hint.as_ref())?;
+                // `n = S { .., next: Some(n) }` (#1386): `n` pindah lewat `Some` juga.
+                let pindah = self.ktor_mode(span, &[&args[0]]);
+                let (v, milik) = match &pindah {
+                    Some(n) => self.ktor_arg(n, &args[0], false, |cg| cg.codegen_expr(&args[0], t_hint.as_ref()))?,
+                    None => (self.codegen_expr(&args[0], t_hint.as_ref())?, false),
+                };
                 let t = t_hint.unwrap_or_else(|| v.ty.clone());
                 let v = self.coerce(&v, &t);
                 let en = self.instantiate_option(&t);
                 let layout = self.types.enums.get(&en).cloned().unwrap();
                 let variant = layout.variant("Some").cloned().unwrap();
-                self.build_enum_value(&en, &layout, &variant, &[v])
+                if pindah.is_none() { return self.build_enum_value(&en, &layout, &variant, &[v]); }
+                let kotak = matches!(variant.payload.field_types().first(), Some(JrgType::Kotak(_)));
+                let v = if !milik && !kotak { self.ambil_milik(&args[0], v)? } else { v };
+                let hasil = self.build_enum_value_dgn(&en, &layout, &variant, &[v], &[milik])?;
+                self.lit_milik = true;
+                self.ktor_terpakai = true;
+                Ok(hasil)
             }
             "None" => {
                 if !args.is_empty() { return Err(format!("[{}:{}] {}", span.lo.0, span.hi.0,
