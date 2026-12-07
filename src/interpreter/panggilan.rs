@@ -220,13 +220,7 @@ impl Interpreter {
             };
             // N3 (rencana pecahan): parameter beranotasi `f32` menyempit sesudah argumennya dievaluasi; fungsi tanpa
             // anotasi `f32` (`bentuk_f32` kosong) tidak menyentuh nilainya.
-            if let Some(b) = bentuk {
-                if let Some(Some(t)) = b.0.get(i) {
-                    let v = crate::interpreter::konversi::sempitkan(val, t);
-                    ce.define(name, v);
-                    continue;
-                }
-            }
+            let val = match bentuk { Some(b) => crate::interpreter::konversi::sempit_param(b, i, val), None => val };
             ce.define(name, val);
         }
 
@@ -240,10 +234,7 @@ impl Interpreter {
         let r = self.run_defers(r);
         // N4: kembalian beranotasi `f32` — dipindah cuma kalau fungsinya punya anotasi itu.
         let mut r = r;
-        // Diubah DI TEMPAT: memindah `EvalResult` (besar) di tiap panggilan terukur ±24 instruksi/panggilan.
-        if let (Some(t), Ok(v)) = (bentuk.and_then(|b| b.1.as_ref()), &mut r) {
-            *v = crate::interpreter::konversi::sempitkan(std::mem::replace(v, Value::Nil), t);
-        }
+        if let Some(b) = bentuk { crate::interpreter::konversi::sempit_kembali(b, &mut r); }
         ce.pop_scope();
         // ── Profiler: catat keluar (selalu dipanggil, termasuk saat error) ─
         crate::profiler::exit();

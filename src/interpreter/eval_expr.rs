@@ -370,14 +370,7 @@ impl Interpreter {
                 let mut rv = self.eval_expr(rhs, env)?;
                 // Aturan L pecahan: literal yang berpasangan dengan nilai `f32` dibulatkan dari teksnya ke `f32`.
                 // `lit_pecahan` dari pengurai: operator tanpa literal pecahan tidak membayar apa pun.
-                if !*lit_pecahan {
-                } else if let Value::F32(_) = lv {
-                    if !matches!(rv, Value::F32(_)) {
-                        if let Some(f) = crate::interpreter::konversi::literal_f32(rhs) { rv = Value::F32(f); }
-                    }
-                } else if let Value::F32(_) = rv {
-                    if let Some(f) = crate::interpreter::konversi::literal_f32(lhs) { lv = Value::F32(f); }
-                }
+                if *lit_pecahan { crate::interpreter::konversi::aturan_l(lhs, rhs, &mut lv, &mut rv); }
                 // Operator yang didefinisikan pengguna didahulukan atas aturan bawaan, dan
                 // diterapkan DI SINI karena `op_bin` bersifat `&self` sementara memanggil …
                 if let Some(h) = self.operator_biner_pengguna(op, &lv, &rv)? {

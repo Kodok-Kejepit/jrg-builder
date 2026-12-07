@@ -499,3 +499,36 @@ mod tes {
         }
     }
 }
+
+/// Aturan L di luar jalur panas (bingkai `eval_expr` tidak membesar): literal pecahan yang berpasangan dengan nilai
+/// `f32` dibulatkan dari teksnya ke `f32`. Cuma dipanggil untuk operator yang punya literal pecahan.
+#[cold]
+#[inline(never)]
+pub fn aturan_l(lhs: &crate::parser::Expr, rhs: &crate::parser::Expr, lv: &mut Value, rv: &mut Value) {
+    if let Value::F32(_) = lv {
+        if !matches!(rv, Value::F32(_)) {
+            if let Some(f) = literal_f32(rhs) { *rv = Value::F32(f); }
+        }
+    } else if let Value::F32(_) = rv {
+        if let Some(f) = literal_f32(lhs) { *lv = Value::F32(f); }
+    }
+}
+
+/// N3 di luar jalur panas: parameter ke-`i` beranotasi `f32` menyempit.
+#[cold]
+#[inline(never)]
+pub fn sempit_param(b: &(Vec<Option<TypeExpr>>, Option<TypeExpr>), i: usize, v: Value) -> Value {
+    match b.0.get(i) {
+        Some(Some(t)) => sempitkan(v, t),
+        _ => v,
+    }
+}
+
+/// N4 di luar jalur panas: kembalian beranotasi `f32` menyempit di tempat.
+#[cold]
+#[inline(never)]
+pub fn sempit_kembali(b: &(Vec<Option<TypeExpr>>, Option<TypeExpr>), r: &mut crate::interpreter::EvalResult) {
+    if let (Some(t), Ok(v)) = (b.1.as_ref(), r) {
+        *v = sempitkan(std::mem::replace(v, Value::Nil), t);
+    }
+}
