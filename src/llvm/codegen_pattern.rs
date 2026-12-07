@@ -243,7 +243,8 @@ impl Codegen {
                 } else {
                     // Dipulihkan sesudah lengan, bukan dinolkan: `match` bersarang di lengan luar tidak boleh menghapus
                     // penanda luar sebelum `c = r`-nya tercapai.
-                    lama_pindah = Some(std::mem::replace(&mut self.pola_pindah, self.pola_pindah_lengan(scrutinee, arm)));
+                    let baru = self.pola_pindah_lengan(scrutinee, arm);
+                    lama_pindah = Some(std::mem::replace(&mut self.pola_pindah, baru));
                     let r = self.try_arm(arm, &splace, &sty, &next_lbl);
                     if r.is_err() { self.pola_pindah = lama_pindah.take().flatten(); }
                     r?;
