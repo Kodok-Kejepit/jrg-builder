@@ -84,6 +84,8 @@ pub unsafe extern "C" fn jrg_arena_pulih_ke(kursor: usize, chunk: usize) {
     if CADANGAN_TERPAKAI { return; }
     let a = &mut *core::ptr::addr_of_mut!(ARENA);
     if a.chunk == t.chunk && a.kursor == t.kursor { return; }
+    jrg_peta_indeks_pulih(kursor, chunk);
+    jrg_titipan_pulih(kursor, chunk);
     let racun = racun_arena();
     if a.chunk == t.chunk {
         if racun && t.kursor < a.kursor { core::ptr::write_bytes(t.kursor as *mut u8, 0xDB, a.kursor - t.kursor); }
@@ -99,7 +101,7 @@ pub unsafe extern "C" fn jrg_arena_pulih_ke(kursor: usize, chunk: usize) {
             c = *(lama as *const usize);
             free(lama as *mut u8);
         }
-        if c != t.chunk { return; }
+        if c != t.chunk { jrg_titipan_sesudah_pulih(); return; }
         *(terbaru as *mut usize) = t.chunk;
         let awal = terbaru + 16;
         if racun {
@@ -108,6 +110,7 @@ pub unsafe extern "C" fn jrg_arena_pulih_ke(kursor: usize, chunk: usize) {
         a.kursor = awal;
         a.terakhir = awal;
     }
+    jrg_titipan_sesudah_pulih();
     jrg_arena_gen += 1;
     jrg_teks_memo_p = core::ptr::null();
     jrg_teks_memo_l = 0;
@@ -159,6 +162,26 @@ unsafe fn di_atas_titik(p: usize, a: &Arena, kursor: usize, chunk: usize) -> boo
     false
 }
 
+extern "C" {
+    fn jrg_peta_indeks_pulih(kursor: usize, chunk: usize);
+    fn jrg_titipan_pulih(kursor: usize, chunk: usize);
+    fn jrg_titipan_sesudah_pulih();
+    fn jrg_titipan_tanda_kosong();
+}
+
+/// Kursor arena nilai untuk catatan indeks dict (`primitif.c`); 0 = jangan pernah dilepas (selama evakuasi `ARENA`
+/// adalah arena samping).
+#[no_mangle]
+pub unsafe extern "C" fn jrg_arena_kursor_kini() -> usize {
+    if EVAK.fase != 0 { 0 } else { (*core::ptr::addr_of!(ARENA)).kursor }
+}
+
+/// `p` lahir sesudah titik `kursor`/`chunk` di arena nilai?
+#[no_mangle]
+pub unsafe extern "C" fn jrg_arena_di_atas(p: usize, kursor: usize, chunk: usize) -> bool {
+    di_atas_titik(p, &*core::ptr::addr_of!(ARENA), kursor, chunk)
+}
+
 /// `p` milik rantai arena samping?
 unsafe fn di_samping(p: usize, a: &Arena) -> bool {
     let mut c = a.chunk;
@@ -201,6 +224,7 @@ pub unsafe extern "C" fn jrg_evak_mulai(titik: *const usize) {
     let e = &mut *core::ptr::addr_of_mut!(EVAK);
     e.fase = 1;
     e.gagal = false;
+    jrg_titipan_tanda_kosong();
     e.titik_kursor = *titik;
     e.titik_chunk = *titik.add(1);
     e.utama = ARENA;

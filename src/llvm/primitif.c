@@ -200,14 +200,54 @@ static void jrg_peta_catat(JrgPetaKepala *h, const void *p, int64_t i, int64_t l
     h->indeks[s] = (int32_t)(i + 1);
 }
 
+// Indeks hash lahir di `calloc` (kepalanya bisa di luar loop berarena, AGI-20261119-28) dan dicatat di sini urut
+// lahir, dengan kursor arena saat itu; `jrg_arena_pulih_ke` membebaskan yang kepalanya ikut dibuang (#1382).
+typedef struct { uintptr_t kepala; int32_t *indeks; uintptr_t pos; } JrgIndeksCatat;
+static JrgIndeksCatat *jrg_indeks_daftar;
+static int64_t jrg_indeks_n, jrg_indeks_kap;
+uintptr_t jrg_arena_kursor_kini(void);
+_Bool jrg_arena_di_atas(uintptr_t p, uintptr_t kursor, uintptr_t chunk);
+
+static void jrg_indeks_catat(const JrgPetaKepala *h, int32_t *indeks) {
+    if (jrg_indeks_n == jrg_indeks_kap) {
+        int64_t k = jrg_indeks_kap < 16 ? 16 : jrg_indeks_kap * 2;
+        JrgIndeksCatat *b = realloc(jrg_indeks_daftar, (size_t)k * sizeof *b);
+        if (b == 0) return;
+        jrg_indeks_daftar = b;
+        jrg_indeks_kap = k;
+    }
+    JrgIndeksCatat *c = &jrg_indeks_daftar[jrg_indeks_n++];
+    c->kepala = (uintptr_t)h;
+    c->indeks = indeks;
+    c->pos = jrg_arena_kursor_kini();
+}
+
+// Dipanggil sebelum arena dipulihkan ke titik ini. Catatan yang lahir sesudah titik berderet di ujung (yang tetap
+// hidup diberi pos 0), jadi cukup dari belakang sampai catatan pertama yang lahir sebelumnya.
+void jrg_peta_indeks_pulih(uintptr_t kursor, uintptr_t chunk) {
+    int64_t i = jrg_indeks_n, tulis;
+    while (i > 0 && jrg_indeks_daftar[i - 1].pos != 0 && jrg_arena_di_atas(jrg_indeks_daftar[i - 1].pos, kursor, chunk)) i--;
+    tulis = i;
+    for (int64_t j = i; j < jrg_indeks_n; j++) {
+        JrgIndeksCatat c = jrg_indeks_daftar[j];
+        if (jrg_arena_di_atas(c.kepala, kursor, chunk)) { free(c.indeks); continue; }
+        c.pos = 0;
+        jrg_indeks_daftar[tulis++] = c;
+    }
+    jrg_indeks_n = tulis;
+}
+
 // Indeks mencakup tepat `len` pasangan pertama; disusul sedikit demi sedikit kalau bisa.
 static void jrg_peta_indeks(JrgPetaKepala *h, const void *p, int64_t len, int64_t langkah) {
-    if (h->indeks == 0 || h->terindeks > len || h->n_indeks < 2 * len) {
+    if (h->indeks != 0 && h->terindeks > len && h->n_indeks >= 2 * len) {
+        memset(h->indeks, 0, (size_t)h->n_indeks * sizeof(int32_t));
+        h->terindeks = 0;
+    }
+    if (h->indeks == 0 || h->n_indeks < 2 * len) {
         int64_t n = 16;
         int64_t sasaran = 2 * (h->kap > len ? h->kap : len);
         while (n < sasaran) n *= 2;
-        // Di luar arena: indeks lahir malas, sering di putaran loop berarena yang pemulihannya melepasnya padahal
-        // dict-nya hidup di luar loop (AGI-20261119-28). Tidak dibebaskan: kepala yang memegangnya tidak punya pemilik.
+        // Di luar arena (lihat `jrg_indeks_catat`); yang lama tetap tercatat dan dilepas bersama kepalanya.
         h->indeks = calloc((size_t)n, sizeof(int32_t));
         if (h->indeks == 0) {
             static const char pesan[] = "memori habis";
@@ -215,6 +255,7 @@ static void jrg_peta_indeks(JrgPetaKepala *h, const void *p, int64_t len, int64_
         }
         h->n_indeks = n;
         h->terindeks = 0;
+        jrg_indeks_catat(h, h->indeks);
     }
     for (int64_t i = h->terindeks; i < len; i++) jrg_peta_catat(h, p, i, langkah);
     h->terindeks = len;
@@ -279,8 +320,8 @@ void jrg_dict_rapikan(void *p, int64_t len, int64_t langkah) {
     if (h->terurut) return;
     qsort(p, (size_t)len, (size_t)langkah, jrg_peta_banding_pasangan);
     h->terurut = 1;
-    h->terindeks = 0;
-    h->indeks = 0;
+    // Indeksnya dipakai ulang: diisi lagi dari awal oleh `jrg_peta_indeks` (terindeks > len).
+    if (h->indeks != 0) { memset(h->indeks, 0, (size_t)h->n_indeks * sizeof(int32_t)); h->terindeks = 0; }
 }
 
 // ── nilai bertag: pengurutan ──
@@ -615,6 +656,7 @@ void jrg_any_salin(JrgAny *a) { jrg_lukis_salin(a, JRG_L_ANY); }
 // isi tipe buram lewat pemilih IR per nomor tipe. Yang tak dikenal (titipan, kotak fungsi jembatan) cuma diperiksa
 // `jrg_evak_cek`: lahir sesudah titik = evakuasi putaran itu batal.
 void jrg_evak_cek(const void *p);
+void jrg_titipan_tandai(void *kotak);
 void jrg_evak_any(JrgAny *a0, void (*buram)(int32_t, void *)) {
     JrgLukisDaftar kerja = { 0, 0, 0 };
     jrg_lukis_dorong(&kerja, 0, JRG_L_ANY, a0, 0);
@@ -629,6 +671,7 @@ void jrg_evak_any(JrgAny *a0, void (*buram)(int32_t, void *)) {
                 case 5: k->isi.s.ptr = (const char *)jrg_evak_salin(k->isi.s.ptr, k->isi.s.len); break;
                 case 6: case 7: jrg_lukis_dorong(&kerja, 0, jrg_any_lukis(k), &k->isi, 0); break;
                 case 10: buram(k->tag, &k->isi); break;
+                case 9: jrg_titipan_tandai((void *)k->isi.s.ptr); break;
                 default: jrg_evak_cek(k->isi.s.ptr); break;
             }
             continue;
@@ -1018,6 +1061,7 @@ typedef struct {
     void (*luncur)(void (*)(void *), void *);
     uintptr_t (*id)(void);
     int64_t (*siap_lain)(void);
+    void (*catat)(void *);
 } JrgKait;
 void jrg_ko_serah(void);
 int64_t jrg_ko_lain(void);
@@ -1039,8 +1083,93 @@ __attribute__((weak)) int32_t jrg_jembatan_panggil(const char *, int64_t, const 
 
 __attribute__((weak)) void jrg_jembatan_lepas_titipan(const JrgAny *);
 
+// Kotak titipan (tag 9) dicatat saat lahir dengan cap satu bita di arena nilai (#1382). Pemulihan arena membebaskan
+// yang lahir sesudah titiknya kecuali ditemukan evakuasi di pembawa; yang ditemukan diberi cap baru di atas titik.
+// Cap 0: lahir selama evakuasi, tidak pernah dilepas di sini.
+typedef struct { void *kotak; uintptr_t cap; } JrgTitipanCatat;
+static JrgTitipanCatat *jrg_titipan_daftar;
+static int64_t jrg_titipan_n, jrg_titipan_kap, jrg_titipan_ulang;
+static void **jrg_titipan_tanda;
+static int64_t jrg_titipan_tanda_n, jrg_titipan_tanda_kap;
+
+static void jrg_titipan_tambah(void *kotak, uintptr_t cap) {
+    if (jrg_titipan_n == jrg_titipan_kap) {
+        int64_t k = jrg_titipan_kap < 16 ? 16 : jrg_titipan_kap * 2;
+        JrgTitipanCatat *b = realloc(jrg_titipan_daftar, (size_t)k * sizeof *b);
+        if (b == 0) return;
+        jrg_titipan_daftar = b;
+        jrg_titipan_kap = k;
+    }
+    jrg_titipan_daftar[jrg_titipan_n].kotak = kotak;
+    jrg_titipan_daftar[jrg_titipan_n].cap = cap;
+    jrg_titipan_n++;
+}
+
+void jrg_titipan_catat(void *kotak) {
+    if (kotak == 0) return;
+    jrg_titipan_tambah(kotak, jrg_arena_kursor_kini() == 0 ? 0 : (uintptr_t)jrg_alloc(1, 1));
+}
+
+// Evakuasi fase 1 menemukan kotak ini di pembawa.
+void jrg_titipan_tandai(void *kotak) {
+    if (jrg_titipan_tanda_n == jrg_titipan_tanda_kap) {
+        int64_t k = jrg_titipan_tanda_kap < 16 ? 16 : jrg_titipan_tanda_kap * 2;
+        void **b = realloc(jrg_titipan_tanda, (size_t)k * sizeof *b);
+        if (b == 0) { jrg_titipan_tanda_n = -1; return; }
+        jrg_titipan_tanda = b;
+        jrg_titipan_tanda_kap = k;
+    }
+    if (jrg_titipan_tanda_n >= 0) jrg_titipan_tanda[jrg_titipan_tanda_n++] = kotak;
+}
+
+void jrg_titipan_tanda_kosong(void) { jrg_titipan_tanda_n = 0; }
+
+static int jrg_banding_ptr(const void *a, const void *b) {
+    uintptr_t x = (uintptr_t)*(void *const *)a, y = (uintptr_t)*(void *const *)b;
+    return x < y ? -1 : x > y;
+}
+
+// Sebelum arena dipulihkan ke titik ini (catatan yang lahir sesudahnya berderet di ujung).
+void jrg_titipan_pulih(uintptr_t kursor, uintptr_t chunk) {
+    int64_t i = jrg_titipan_n, tulis;
+    while (i > 0 && jrg_titipan_daftar[i - 1].cap != 0 && jrg_arena_di_atas(jrg_titipan_daftar[i - 1].cap, kursor, chunk)) i--;
+    _Bool tanda_utuh = jrg_titipan_tanda_n >= 0;
+    if (jrg_titipan_tanda_n > 1) qsort(jrg_titipan_tanda, (size_t)jrg_titipan_tanda_n, sizeof(void *), jrg_banding_ptr);
+    tulis = i;
+    for (int64_t j = i; j < jrg_titipan_n; j++) {
+        JrgTitipanCatat c = jrg_titipan_daftar[j];
+        if (c.kotak == 0) continue;
+        // Daftar tanda gagal tumbuh: tidak ada yang dilepas (bocor, tidak pernah gantung).
+        if (!tanda_utuh || (jrg_titipan_tanda_n > 0
+                && bsearch(&c.kotak, jrg_titipan_tanda, (size_t)jrg_titipan_tanda_n, sizeof(void *), jrg_banding_ptr))) {
+            jrg_titipan_daftar[tulis++] = c;
+            continue;
+        }
+        if (jrg_jembatan_lepas_titipan != 0) {
+            JrgAny a = { .tag = 9 };
+            a.isi.s.ptr = c.kotak;
+            jrg_jembatan_lepas_titipan(&a);
+        }
+    }
+    jrg_titipan_ulang = i;
+    jrg_titipan_n = tulis;
+    jrg_titipan_tanda_n = 0;
+}
+
+// Sesudah pemulihan: yang selamat diberi cap baru di atas titik, jadi dilepas begitu pembawanya membuangnya.
+void jrg_titipan_sesudah_pulih(void) {
+    for (int64_t j = jrg_titipan_ulang; j < jrg_titipan_n; j++) jrg_titipan_daftar[j].cap = (uintptr_t)jrg_alloc(1, 1);
+    jrg_titipan_ulang = jrg_titipan_n;
+}
+
 // Handle FFI yang terbukti tidak keluar dari bloknya (`codegen_lepas`): kotak titipannya dibebaskan jembatan.
 void jrg_jembatan_lepas(const JrgAny *v) {
+    if (v->tag == 9) {
+        for (int64_t j = jrg_titipan_n - 1; j >= 0; j--)
+            if (jrg_titipan_daftar[j].kotak == (void *)v->isi.s.ptr) { jrg_titipan_daftar[j].kotak = 0; break; }
+        while (jrg_titipan_n > 0 && jrg_titipan_daftar[jrg_titipan_n - 1].kotak == 0) jrg_titipan_n--;
+        if (jrg_titipan_ulang > jrg_titipan_n) jrg_titipan_ulang = jrg_titipan_n;
+    }
     if (jrg_jembatan_lepas_titipan != 0) jrg_jembatan_lepas_titipan(v);
 }
 
@@ -1052,7 +1181,7 @@ int32_t jrg_jembatan(const char *nama, int64_t nl, const JrgAny *args, int64_t n
     int32_t m = jrg_jembatan_mini(nama, nl, args, n, out);
     if (m == -1) jrg_panic((const unsigned char *)out->isi.s.ptr, out->isi.s.len);
     if (m != -100) return m;
-    static const JrgKait kait = { jrg_alloc, jrg_dict_tempat, jrg_any_ubah, jrg_buram_jembatan_isi, jrg_ko_serah, jrg_ko_lain, jrg_ko_spawn, jrg_ko_aktor, jrg_ko_siap_lain };
+    static const JrgKait kait = { jrg_alloc, jrg_dict_tempat, jrg_any_ubah, jrg_buram_jembatan_isi, jrg_ko_serah, jrg_ko_lain, jrg_ko_spawn, jrg_ko_aktor, jrg_ko_siap_lain, jrg_titipan_catat };
     // Pustakanya tidak ditautkan: cuma kernel `--bebas` yang sampai di sini, lewat jembatan CADANGAN (mis.
     // `json::stringify` atas wadah berisi `any` yang ternyata memuat struct) — biner biasa selalu menautkannya.
     if (jrg_jembatan_panggil == 0) {

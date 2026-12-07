@@ -2530,6 +2530,29 @@ fn loop_nilai_bertag_dipulihkan() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// #1382: di loop yang dipulihkan, indeks hash dict (>8 kunci, lahir di `calloc`) dan kotak titipan dari jembatan
+/// (`wokwok::`) dilepas bersama putarannya; titipan yang dibawa pembawa (`simpan`) tetap hidup. Dulu keduanya bocor:
+/// 3 juta dict 12 kunci "memori habis" di 64 MiB, 40 ribu `wokwok::full([4000], ..)` gagal di jembatan.
+#[test]
+fn loop_indeks_dict_dan_titipan_dilepas() {
+    if lewati_tanpa_clang("loop_indeks_dict_dan_titipan_dilepas") { return; }
+    if std::env::var("JRGC_BATAS_MEMORI").is_ok_and(|v| v.trim().is_empty()) {
+        eprintln!("lewati: tanpa batas memori (sapuan sanitizer)");
+        return;
+    }
+    let src = "package main\npub fn main() {\n    var simpan = wokwok::zeros([3])\n    var total = 0\n    for i in 0..40000 {\n        var d = dict::new()\n        for j in 0..12 { d = dict::set(d, \"k\" + str(j), i + j) }\n        total = total + d[\"k11\"] % 5\n        let z = wokwok::full([4000], i % 3)\n        total = total + int(wokwok::sum(z)) % 7\n        if i % 997 == 5 { simpan = wokwok::add(wokwok::arange(3), i) }\n    }\n    wok(total, simpan, wokwok::sum(simpan))\n}\n";
+    let dir = dir_uji("titipan_arena");
+    let file = dir.join("uji.jrg");
+    std::fs::write(&file, src).unwrap();
+    let h = Command::new(jrgc()).arg(&file).arg("--emit-llvm").arg("-o").arg(dir.join("uji.bin"))
+        .env("JRG_SOPAN", "1").env("JRGC_BATAS_MEMORI", "64").env("JRG_ARENA_RACUN", "1").env("JRGC_LOG_PULIH", "1")
+        .output().unwrap();
+    assert!(h.status.success(), "harus muat 64 MiB:\n{}", String::from_utf8_lossy(&h.stderr));
+    // Acuan `--vm`, dipatok.
+    assert_eq!(String::from_utf8_lossy(&h.stdout).trim(), "199997 [39885, 39886, 39887] 119658");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// AGI-20261202-03 (#1347): bulat lawan pecahan dibandingkan TEPAT di atas 2^53. Di luar tabel bersama sampai jalur
 /// native JIT ikut (surat Agus 20261202-1300); jawabannya dipatok, bukan cuma disamakan antarmesin.
 const BANDING_BULAT_PECAHAN: &str = r#"package main
