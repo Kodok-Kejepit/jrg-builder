@@ -2509,8 +2509,8 @@ fn loop_nilai_bertag_dipulihkan() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// #1385: pembawa bertipe rekursif (`Kotak`) dievakuasi lewat daftar kerja C, bukan rekursi — 200 ribu simpul di
-/// pembawa tidak menghabiskan stack. Dulu "pembawa tidak bisa dievakuasi" dan loopnya tidak dipulihkan.
+/// #1385: pembawa bertipe rekursif (`Kotak`) dievakuasi lewat daftar kerja C (`jrg_evak_tunda`), bukan rekursi. Dulu
+/// "pembawa tidak bisa dievakuasi", loopnya tidak dipulihkan, dan 200 ribu putaran ini "memori habis" di 64 MiB.
 #[test]
 fn loop_kotak_dipulihkan() {
     if lewati_tanpa_clang("loop_kotak_dipulihkan") { return; }
@@ -2518,7 +2518,7 @@ fn loop_kotak_dipulihkan() {
         eprintln!("lewati: tanpa batas memori (sapuan sanitizer)");
         return;
     }
-    let src = "package main\nenum L { Isi(int, L), Kosong }\nstruct K { pub l: L, pub n: int, pub t: string }\nfn tambah(k: K, i: int) -> K {\n    var b = k\n    b.l = L::Isi(i, L::Isi(i * 2, L::Kosong))\n    b.n = b.n + 1\n    b.t = \"t\" + str(i % 97)\n    return b\n}\nfn hitung(l: L) -> int {\n    var n = 0\n    var c = l\n    var jalan = true\n    while jalan {\n        match c {\n            L::Isi(x, r) => { n = n + x\n                c = r }\n            L::Kosong => { jalan = false }\n        }\n    }\n    return n\n}\npub fn main() {\n    var k = K { l: L::Kosong, n: 0, t: \"\" }\n    var daftar = L::Kosong\n    for i in 0..200000 {\n        k = tambah(k, i)\n        let s = str::repeat(\"x\", 300 + i % 3) + str(i)\n        daftar = L::Isi(len(s) % 3, daftar)\n    }\n    wok(k.n, hitung(k.l), k.t, hitung(daftar))\n}\n";
+    let src = "package main\nenum L { Isi(int, L), Kosong }\nstruct K { pub l: L, pub n: int, pub t: string }\nfn tambah(k: K, i: int) -> K {\n    var b = k\n    b.l = L::Isi(i, L::Isi(i * 2, L::Isi(len(b.t), L::Kosong)))\n    b.n = b.n + 1\n    b.t = \"t\" + str(i % 97)\n    return b\n}\nfn hitung(l: L) -> int {\n    var n = 0\n    var c = l\n    var jalan = true\n    while jalan {\n        match c {\n            L::Isi(x, r) => { n = n + x\n                c = r }\n            L::Kosong => { jalan = false }\n        }\n    }\n    return n\n}\npub fn main() {\n    var k = K { l: L::Kosong, n: 0, t: \"\" }\n    var sisa = 0\n    for i in 0..200000 {\n        k = tambah(k, i)\n        let s = str::repeat(\"x\", 300 + i % 3) + str(i)\n        sisa = sisa + len(s) % 7\n    }\n    wok(k.n, hitung(k.l), k.t, sisa)\n}\n";
     let dir = dir_uji("kotak_arena");
     let file = dir.join("uji.jrg");
     std::fs::write(&file, src).unwrap();
@@ -2532,7 +2532,7 @@ fn loop_kotak_dipulihkan() {
     let baru = jalan(false);
     assert!(baru.status.success(), "dengan evakuasi Kotak harus muat 64 MiB:\n{}", String::from_utf8_lossy(&baru.stderr));
     // Acuan `--vm`, dipatok.
-    assert_eq!(String::from_utf8_lossy(&baru.stdout).trim(), "200000 599997 t82 200000");
+    assert_eq!(String::from_utf8_lossy(&baru.stdout).trim(), "200000 600000 t82 855558");
     let mati = jalan(true);
     assert!(!mati.status.success() && String::from_utf8_lossy(&mati.stderr).contains("memori habis"),
         "tanpa evakuasi pembawa program ini seharusnya melewati 64 MiB:\n{}", String::from_utf8_lossy(&mati.stderr));
