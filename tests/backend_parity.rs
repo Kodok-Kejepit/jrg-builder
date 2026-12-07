@@ -2088,6 +2088,43 @@ pub fn main() { wok(dok::cookie_set(dok::text("a"), "s", "x", {"same_site": "Lax
 
 ];
 
+/// Rencana pecahan P2b-1: `f32` sungguhan di interpreter dan VM di bawah `JRG_F32=1` — `as f32` (N6), aritmetika (A),
+/// `math::` (M), banding, tampil terpendek, JSON. Tanpa sakelar perilaku lama tetap. Dua mesin, jawaban dipatok.
+#[test]
+fn f32_sungguhan_di_interpreter_dan_vm() {
+    const SRC: &str = r#"package main
+pub fn main() {
+    let a = 0.1 as f32
+    let b = 16777216 as f32
+    wok(a, typeof(a), b + (1 as f32), b + 1, a + (0.2 as f32), typeof(a + (0.2 as f32)))
+    wok(a * 3, typeof(a * 3), a == (0.1 as f32), a < 0.2, -a, a as int, a as float)
+    wok(math::sqrt(2 as f32), typeof(math::sqrt(2 as f32)), math::sqrt(2.0))
+    wok([a, 1.5, 0], [3 as f32, 1 as f32, 2 as f32].sort(), "x" + str(a))
+    wok(json::stringify([a, 2 as f32]), a > 0.0, (0 as f32) == 0, typeof(0.0 as f32))
+    wok("1e40" as f32, (16777217 as f32) as int, 2.5 as f32 % 2)
+}
+"#;
+    const NYALA: &str = "0.1 f32 16777216.0 16777216.0 0.3 f32\n0.3 f32 true true -0.1 0 0.10000000149011612\n1.4142135 f32 1.4142135623730951\n[0.1, 1.5, 0] [1.0, 2.0, 3.0] x0.1\n[0.1,2.0] true true f32\ninf 16777216 0.5";
+    const MATI: &str = "0.1 float 16777217.0 16777217.0 0.30000000000000004 float\n0.30000000000000004 float true true -0.1 0 0.1\n1.4142135623730951 float 1.4142135623730951\n[0.1, 1.5, 0] [1.0, 2.0, 3.0] x0.1\n[0.1,2.0] true true float\n10000000000000000303786028427003666890752.0 16777217 0.5";
+    let jalan = |vm: bool, nyala: bool| {
+        let dir = crate::bersama::dir_unik("jrg-f32");
+        std::fs::create_dir_all(&dir).expect("bikin dir sementara");
+        let file = dir.join("uji.jrg");
+        std::fs::write(&file, SRC).expect("tulis sumber");
+        let mut cmd = Command::new(jrgc());
+        cmd.arg(&file);
+        if vm { cmd.arg("--vm"); }
+        if nyala { cmd.env("JRG_F32", "1"); } else { cmd.env_remove("JRG_F32"); }
+        let out = jalankan_berbatas(cmd);
+        let _ = std::fs::remove_dir_all(&dir);
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    for vm in [false, true] {
+        assert_eq!(jalan(vm, true), NYALA, "JRG_F32=1, vm={}", vm);
+        assert_eq!(jalan(vm, false), MATI, "tanpa sakelar, vm={}", vm);
+    }
+}
+
 #[test]
 fn program_tak_sah_ditolak_dua_backend() {
     let mut gagal = Vec::new();

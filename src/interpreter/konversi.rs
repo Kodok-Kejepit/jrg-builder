@@ -82,6 +82,35 @@ pub fn f32_sungguhan() -> bool {
     *S.get_or_init(|| std::env::var("JRG_F32").is_ok_and(|v| v == "1"))
 }
 
+/// `int` ke `f32`, dibulatkan ke terdekat (Prinsip 5) — sama dengan `sitofp … to float` di LLVM.
+pub fn bulat_ke_f32(n: i128) -> f32 { n as f32 }
+
+/// Aturan A (P1.0): pasangan bilangan yang memuat `f32`, sebagai `float` bernilai tepat, dan apakah hasil
+/// aritmetikanya disempitkan lagi (`f32 op f32/int` → `f32`; `f32 op float` → `float`). `None` = bukan pasangan itu.
+pub fn lebarkan_f32(a: &Value, b: &Value) -> Option<(Value, Value, bool)> {
+    use Value::{F32, Float, Int};
+    Some(match (a, b) {
+        (F32(x), F32(y)) => (Float(*x as f64), Float(*y as f64), true),
+        (F32(x), Int(n)) => (Float(*x as f64), Float(bulat_ke_f32(*n) as f64), true),
+        (Int(n), F32(y)) => (Float(bulat_ke_f32(*n) as f64), Float(*y as f64), true),
+        (F32(x), Float(y)) => (Float(*x as f64), Float(*y), false),
+        (Float(x), F32(y)) => (Float(*x), Float(*y as f64), false),
+        _ => return None,
+    })
+}
+
+/// Teks ke `f32` (`"0.1" as f32`): aturan dan kalimat teks yang sah dari `teks_ke_float`, nilainya dibulatkan SEKALI
+/// dari teks desimalnya (bukan lewat `f64`).
+pub fn teks_ke_f32(s: &str) -> Result<f32, String> {
+    let f = teks_ke_float(s)?;
+    Ok(pecahan32_dari_teks(s.trim()).unwrap_or(f as f32))
+}
+
+/// `f32` sebagai `float` bernilai tepat; nilai lain apa adanya (banding, kesamaan, urutan — nilai tepat, P1.0 M).
+pub fn f32_ke_float(v: &Value) -> Value {
+    match v { Value::F32(f) => Value::Float(*f as f64), lain => lain.clone() }
+}
+
 /// Literal pecahan ke `f32`, dibulatkan SEKALI dari teks desimalnya (`parse::<f32>` membulatkan tepat ke terdekat).
 /// Lewat `f64` dulu kadang beda satu ulp — tes `f32_dari_teks_bukan_lewat_f64`. Satu definisi untuk tiga mesin.
 pub fn pecahan32_dari_teks(teks: &str) -> Option<f32> { teks.parse::<f32>().ok() }

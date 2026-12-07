@@ -1622,6 +1622,7 @@ pub(crate) fn sasaran_cast(ty: &TypeExpr) -> Option<SasaranCast> {
                 });
             }
             Some(SasaranCast::Builtin(match p {
+                PrimTy::F32 if k::f32_sungguhan() => "__jadi_f32",
                 PrimTy::F32 | PrimTy::F64 | PrimTy::F128 => "float",
                 PrimTy::Bool => "bool",
                 PrimTy::Str | PrimTy::String_ => "str",

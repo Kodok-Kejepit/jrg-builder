@@ -139,6 +139,8 @@ pub type Field = Bersama<HashMap<String, Value>>;
 pub enum Value {
     Int(i128),
     Float(f64),
+    /// Pecahan 32 bit (`f32` tertulis, rencana pecahan P2, hanya di bawah `JRG_F32=1`).
+    F32(f32),
     Bool(bool),
     Rune(char),
     Str(std::sync::Arc<String>),
@@ -255,6 +257,7 @@ impl Value {
         match self {
             Value::Int(_)                 => "int".to_string(),
             Value::Float(_)               => "float".to_string(),
+            Value::F32(_)                 => "f32".to_string(),
             Value::Bool(_)                => "bool".to_string(),
             Value::Rune(_)                => "rune".to_string(),
             Value::Str(_)                 => "string".to_string(),
@@ -301,6 +304,7 @@ impl fmt::Display for Value {
                 if n.fract() == 0.0 && n.is_finite() { write!(f, "{:.1}", n) }
                 else { write!(f, "{}", n) }
             }
+            Value::F32(n)    => f.write_str(&crate::json_inti::tampil_f32(*n)),
             Value::Bool(b)   => write!(f, "{}", b),
             Value::Nd(a)     => write!(f, "{}", a),
             Value::Rune(c)   => write!(f, "{}", c),

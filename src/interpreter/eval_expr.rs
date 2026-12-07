@@ -641,6 +641,7 @@ impl Interpreter {
             Value::Bool(b)  => *b,
             Value::Int(n)   => *n != 0,
             Value::Float(f) => crate::interpreter::float_truthy(*f),
+            Value::F32(f) => crate::interpreter::float_truthy(*f as f64),
             Value::Str(s)   => !s.is_empty(),
             Value::Nil      => false,
             Value::Unit     => false,
@@ -767,6 +768,9 @@ pub fn nilai_ke_i128(v: &Value) -> Result<i128, Signal> {
             "butuh bilangan bulat, dapat pecahan `{}` — kalau memang mau \
              dipotong, tulis eksplisit: `{} as int`",
             Value::Float(*f), Value::Float(*f)),
+        Value::F32(_) => runtime_err!(
+            "butuh bilangan bulat, dapat pecahan `{}` — kalau memang mau \
+             dipotong, tulis eksplisit: `{} as int`", v, v),
         // `bool` juga bukan angka (`true + 1` ditolak dua mesin); `true as int`
         // tetap sah, karena itu konversi yang DITULIS. Yang disebut TIPE-nya,
         // bukan isinya — satu definisi ini melayani `range`, `time::`, dan `arr::`.
@@ -778,6 +782,7 @@ pub fn nilai_ke_f64(v: &Value) -> Result<f64, Signal> {
     match v {
         Value::Float(f) => Ok(*f),
         Value::Int(n)   => Ok(*n as f64),
+        Value::F32(f)   => Ok(*f as f64),
         // Sama: dua puluh fungsi `math::` dulu menjawab `math::sqrt(true)`
         // dengan `1.0` di acuan dan ditolak `--vm`.
         _ => runtime_err!("butuh angka, dapat `{}`", v.type_name()),

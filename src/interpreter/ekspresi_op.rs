@@ -45,6 +45,7 @@ impl Interpreter {
                     .ok_or_else(|| Signal::RuntimeError(RuntimeError::new(
                         crate::interpreter::pesan_neg_min()))),
                 Value::Float(f) => Ok(Value::Float(-f)),
+                Value::F32(f) => Ok(Value::F32(-f)),
                 _ => runtime_err!("{}", crate::interpreter::pesan_op_unary("-", &v.type_name())),
             },
             // `!` adalah NEGASI LOGIKA, dan cuma untuk bool.
@@ -73,6 +74,18 @@ impl Interpreter {
     }
 
     pub(crate) fn op_bin_inner(&self, op: BinaryOp, a: Value, b: Value) -> EvalResult {
+        // Aturan A pecahan (P1.0): `f32` berpasangan bilangan dihitung lewat `float` bernilai tepat; hasil aritmetika
+        // `f32 op f32/int` disempitkan lagi. Nilai `F32` cuma lahir di bawah `JRG_F32=1`.
+        if matches!(a, Value::F32(_)) || matches!(b, Value::F32(_)) {
+            if let Some((x, y, sempit)) = crate::interpreter::konversi::lebarkan_f32(&a, &b) {
+                let aritmetika = matches!(op, BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div
+                    | BinaryOp::Rem | BinaryOp::Pow);
+                return Ok(match self.op_bin_inner(op, x, y)? {
+                    Value::Float(r) if aritmetika && sempit => Value::F32(r as f32),
+                    lain => lain,
+                });
+            }
+        }
         match op {
             BinaryOp::Add    => self.v_add(a, b),
             BinaryOp::Sub    => self.v_sub(a, b),
@@ -281,6 +294,10 @@ impl Interpreter {
         use std::cmp::Ordering;
         if crate::interpreter::stack_menipis() == Some(true) {
             return crate::interpreter::di_stack_lega(|| Self::cmp_values(a, b));
+        }
+        if matches!(a, Value::F32(_)) || matches!(b, Value::F32(_)) {
+            use crate::interpreter::konversi::f32_ke_float as ke;
+            return Self::cmp_values(&ke(a), &ke(b));
         }
         match (a, b) {
             (Value::Int(x),   Value::Int(y))   => Some(x.cmp(y)),
@@ -616,6 +633,10 @@ impl Interpreter {
         }
         if a.bisa_dipanggil() && b.bisa_dipanggil() {
             return Err(crate::interpreter::pesan_banding(&a.type_name(), &b.type_name()));
+        }
+        if matches!(a, Value::F32(_)) || matches!(b, Value::F32(_)) {
+            use crate::interpreter::konversi::f32_ke_float as ke;
+            return Self::nilai_sama(&ke(a), &ke(b));
         }
         Ok(match (a, b) {
             (Value::Int(x),   Value::Int(y))   => x == y,
