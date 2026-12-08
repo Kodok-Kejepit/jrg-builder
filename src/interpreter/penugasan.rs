@@ -53,9 +53,6 @@ fn akar_jalur(tgt: &Expr) -> Option<(&str, crate::lexer::Span)> {
 impl Interpreter {
     pub(crate) fn exec_assign(&mut self, s: &crate::parser::AssignStmt, env: &mut Env) -> EvalResult {
         // N2 rencana pecahan: sasaran beranotasi `f32` (ditandai pengurai di bawah `JRG_F32=1`) — jalur dingin sendiri.
-        if crate::interpreter::konversi::ada_tugas_f32() {
-            if let Some(t) = s.bentuk_f32.get() { return self.exec_assign_f32(s, t, env); }
-        }
         if let Some(v) = self.coba_tumbuh_di_tempat(s, env)? { return Ok(v); }
         if let Some(v) = self.coba_ubah_di_tempat(s, env)?   { return Ok(v); }
         if let Some(v) = self.coba_tumbuh_jalur(s, env)?     { return Ok(v); }
@@ -80,6 +77,15 @@ impl Interpreter {
 
     /// N2: `x = e` / `x op= e` atas tempat beranotasi `t` (memuat `f32`): nilai barunya disempitkan seperti N1 — literal
     /// dari teksnya, bulat tak tepat gagal keras di ekspresi nilainya.
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn exec_assign_dgn_f32(&mut self, s: &crate::parser::AssignStmt, env: &mut Env) -> EvalResult {
+        match s.bentuk_f32.get() {
+            Some(t) => self.exec_assign_f32(s, t, env),
+            None => self.exec_assign(s, env),
+        }
+    }
+
     #[cold]
     #[inline(never)]
     fn exec_assign_f32(&mut self, s: &crate::parser::AssignStmt, t: &crate::parser::TypeExpr, env: &mut Env) -> EvalResult {

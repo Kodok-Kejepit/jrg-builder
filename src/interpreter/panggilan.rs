@@ -287,9 +287,39 @@ impl Interpreter {
         ruang: Option<std::sync::Arc<String>>,
         args: Vec<Value>,
     ) -> EvalResult {
-        let bentuk = if crate::interpreter::konversi::ada_closure_f32() {
-            crate::interpreter::konversi::bentuk_closure_f32(&body)
-        } else { None };
+        // Dua salinan seperti `call_jrg`: kode N3/N4 closure `f32` tidak ikut membesarkan salinan biasa.
+        if crate::interpreter::konversi::ada_closure_f32() {
+            self.call_closure_f32(params, body, captures, globals, ruang, args)
+        } else {
+            self.call_closure_isi::<false>(params, body, captures, globals, ruang, args)
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn call_closure_f32(
+        &mut self,
+        params: std::sync::Arc<Vec<String>>,
+        body: std::sync::Arc<Expr>,
+        captures: Vec<(String, std::sync::Arc<std::sync::Mutex<Value>>)>,
+        globals: crate::interpreter::Globals,
+        ruang: Option<std::sync::Arc<String>>,
+        args: Vec<Value>,
+    ) -> EvalResult {
+        self.call_closure_isi::<true>(params, body, captures, globals, ruang, args)
+    }
+
+    #[inline(always)]
+    fn call_closure_isi<const F32: bool>(
+        &mut self,
+        params: std::sync::Arc<Vec<String>>,
+        body: std::sync::Arc<Expr>,
+        captures: Vec<(String, std::sync::Arc<std::sync::Mutex<Value>>)>,
+        globals: crate::interpreter::Globals,
+        ruang: Option<std::sync::Arc<String>>,
+        args: Vec<Value>,
+    ) -> EvalResult {
+        let bentuk = if F32 { crate::interpreter::konversi::bentuk_closure_f32(&body) } else { None };
         if params.len() != args.len() {
             // Diperiksa SEBELUM `enter`, jadi jalur gagal ini tidak pernah
             // meninggalkan frame yang tidak pernah ditutup.

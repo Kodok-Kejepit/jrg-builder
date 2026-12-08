@@ -57,6 +57,8 @@ impl Interpreter {
                 env.define(&cd.name, v);
                 Ok(Value::Unit)
             }
+            // N2 rencana pecahan: penugasan yang ditandai pengurai lewat jalur dingin sendiri.
+            Stmt::Assign(s) if crate::interpreter::konversi::ada_tugas_f32() => self.exec_assign_dgn_f32(s, env),
             Stmt::Assign(s)     => self.exec_assign(s, env),
             Stmt::ShortDecl(s)  => self.exec_short_decl(s, env),
             Stmt::If(s)         => self.exec_if(s, env),
