@@ -1155,9 +1155,11 @@ impl Compiler {
             for (i, p) in fd.params.iter().enumerate() {
                 if !memuat_f32(&p.ty) { continue; }
                 let b = c.chunk.add_bentuk_f32(&p.ty);
+                let lama = c.chunk.masuk_span(p.span);
                 c.chunk.emit_arg(OpCode::LoadLocal, i as u32);
                 c.chunk.emit_arg(OpCode::Sempit, b);
                 c.chunk.emit_arg(OpCode::SimpanBuang, i as u32);
+                c.chunk.pulih_span(lama);
             }
             c.ret_f32 = fd.ret_type.clone().filter(memuat_f32);
         }
@@ -1473,7 +1475,10 @@ impl Compiler {
         self.compile_value_expr(e)?;
         if k::memuat_f32(t) {
             let b = self.chunk.add_bentuk_f32(t);
+            // Galatnya (bulat tak tepat) menunjuk ekspresinya, sama dengan interpreter.
+            let lama = self.chunk.masuk_span(e.span());
             self.chunk.emit_arg(OpCode::Sempit, b);
+            self.chunk.pulih_span(lama);
         }
         Ok(())
     }

@@ -655,31 +655,35 @@ pub fn lebarkan_f32(a: &VmValue, b: &VmValue) -> Option<(VmValue, VmValue, bool)
 
 /// Padanan `konversi::sempitkan` atas nilai VM (titik N, rencana pecahan): per elemen, jenis lain tidak disentuh.
 /// Larik/tuple selalu penyimpanan BARU — penyimpanan lama bisa dipegang nama lain.
-pub fn sempitkan_vm(v: VmValue, ty: &crate::parser::TypeExpr) -> VmValue {
+pub fn sempitkan_vm(v: VmValue, ty: &crate::parser::TypeExpr) -> Result<VmValue, String> {
     use crate::interpreter::konversi as k;
     use crate::parser::TypeExpr;
     if k::anotasi_f32(ty) {
-        return match v { VmValue::Float(f) => VmValue::F32(f as f32), VmValue::Int(n) => VmValue::F32(k::bulat_ke_f32(n)), lain => lain };
+        return Ok(match v {
+            VmValue::Float(f) => VmValue::F32(f as f32),
+            VmValue::Int(n) => VmValue::F32(k::bulat_tepat_f32(n)?),
+            lain => lain,
+        });
     }
-    let baru = |isi: &Arc<Mutex<Larik>>, ts: &[&TypeExpr]| -> Arc<Mutex<Larik>> {
+    let baru = |isi: &Arc<Mutex<Larik>>, ts: &[&TypeExpr]| -> Result<Arc<Mutex<Larik>>, String> {
         let g = isi.lock().unwrap_or_else(|p| p.into_inner());
-        let isi: Vec<VmValue> = g.iter().enumerate()
+        let isi = g.iter().enumerate()
             .map(|(i, x)| match ts.get(i).or(ts.last().filter(|_| ts.len() == 1)) {
-                Some(t) => sempitkan_vm(x.clone(), t), None => x.clone() })
-            .collect();
-        Arc::new(Mutex::new(Larik::from(isi)))
+                Some(t) => sempitkan_vm(x.clone(), t), None => Ok(x.clone()) })
+            .collect::<Result<Vec<VmValue>, String>>()?;
+        Ok(Arc::new(Mutex::new(Larik::from(isi))))
     };
-    match (&v, ty) {
+    Ok(match (&v, ty) {
         (VmValue::Array(isi), _) if k::elemen_anotasi(ty).is_some_and(k::memuat_f32) =>
-            VmValue::Array(baru(isi, &[k::elemen_anotasi(ty).unwrap()])),
+            VmValue::Array(baru(isi, &[k::elemen_anotasi(ty).unwrap()])?),
         (VmValue::Tuple(isi), TypeExpr::Tuple(ts)) =>
-            VmValue::Tuple(baru(isi, &ts.iter().collect::<Vec<_>>())),
+            VmValue::Tuple(baru(isi, &ts.iter().collect::<Vec<_>>())?),
         (_, TypeExpr::Named(n)) if n.name == "Option" && n.args.len() == 1 => match v.bagian_enum() {
-            Some(("Option", "Some", Some(p))) => VmValue::some(sempitkan_vm(p.clone(), &n.args[0])),
+            Some(("Option", "Some", Some(p))) => VmValue::some(sempitkan_vm(p.clone(), &n.args[0])?),
             _ => v,
         },
         _ => v,
-    }
+    })
 }
 
 impl VmValue {

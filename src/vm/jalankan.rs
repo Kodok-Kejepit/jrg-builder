@@ -1449,7 +1449,10 @@ impl Vm {
                 OpCode::Sempit => {
                     let t = self.frames.last().unwrap().chunk().bentuk_f32[arg as usize].clone();
                     let v = self.pop(sp)?;
-                    self.push(crate::vm::value::sempitkan_vm(v, &t));
+                    match crate::vm::value::sempitkan_vm(v, &t) {
+                        Ok(v) => self.push(v),
+                        Err(m) => return Err(VmError::at(m, sp)),
+                    }
                 }
                 OpCode::LiteralF32 => {
                     let n = self.stack.len();

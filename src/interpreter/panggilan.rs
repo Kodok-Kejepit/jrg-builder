@@ -237,7 +237,11 @@ impl Interpreter {
         }
 
         // N3: parameter beranotasi `f32` menyempit sesudah semuanya terikat — satu cabang per panggilan.
-        if let (Some(b), None) = (bentuk, &bind_err) { crate::interpreter::konversi::sempit_param(b, &func.params, &mut ce); }
+        if let (Some(b), None) = (bentuk, &bind_err) {
+            if let Err(m) = crate::interpreter::konversi::sempit_param(b, &func.params, &mut ce) {
+                bind_err = Some(Signal::RuntimeError(RuntimeError::new(m)));
+            }
+        }
         // Frame `defer` dibuka SETELAH parameter terikat (sebuah default parameter
         // tidak bisa memuat `defer`) dan ditutup di jalur keluar yang sama untuk …
         self.defer_frames.push(Vec::new());

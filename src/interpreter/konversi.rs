@@ -141,59 +141,71 @@ pub fn elemen_anotasi(ty: &TypeExpr) -> Option<&TypeExpr> {
 
 /// Titik N1–N5 (P1.0): nilai yang ditulis ke tempat beranotasi `ty` diubah ke bentuk anotasinya, per elemen
 /// (`[]f32`, `[N]f32`, tuple, `Option<f32>`). Pecahan dan bulat ke `f32` dibulatkan; jenis lain TIDAK disentuh.
-pub fn sempitkan(v: Value, ty: &TypeExpr) -> Value {
+pub fn sempitkan(v: Value, ty: &TypeExpr) -> Result<Value, String> {
     if anotasi_f32(ty) {
-        return match v { Value::Float(f) => Value::F32(f as f32), Value::Int(n) => Value::F32(bulat_ke_f32(n)), lain => lain };
+        return Ok(match v {
+            Value::Float(f) => Value::F32(f as f32),
+            Value::Int(n) => Value::F32(bulat_tepat_f32(n)?),
+            lain => lain,
+        });
     }
     if let Some(e) = elemen_anotasi(ty) {
-        return match v {
+        return Ok(match v {
             Value::Array(mut isi) if memuat_f32(e) => {
-                for x in isi.iter_mut() { *x = sempitkan(std::mem::replace(x, Value::Nil), e); }
+                for x in isi.iter_mut() { *x = sempitkan(std::mem::replace(x, Value::Nil), e)?; }
                 Value::Array(isi)
             }
             lain => lain,
-        };
+        });
     }
-    match (v, ty) {
+    Ok(match (v, ty) {
         (Value::Tuple(mut isi), TypeExpr::Tuple(ts)) if isi.len() == ts.len() => {
-            for (x, t) in isi.iter_mut().zip(ts) { *x = sempitkan(std::mem::replace(x, Value::Nil), t); }
+            for (x, t) in isi.iter_mut().zip(ts) { *x = sempitkan(std::mem::replace(x, Value::Nil), t)?; }
             Value::Tuple(isi)
         }
         (Value::Enum { type_name, variant, payload: Some(p) }, TypeExpr::Named(n))
             if n.name == "Option" && n.args.len() == 1 && variant == "Some" =>
-            Value::Enum { type_name, variant, payload: Some(Box::new(sempitkan(*p, &n.args[0]))) },
+            Value::Enum { type_name, variant, payload: Some(Box::new(sempitkan(*p, &n.args[0])?)) },
         (lain, _) => lain,
-    }
+    })
+}
+
+/// Bulat di titik N bertipe `f32` (keputusan Agus 2026-12-08): diterima kalau TEPAT di `f32`, selain itu gagal keras
+/// dengan `pesan_bulat_tak_tepat_f32`. Satu definisi untuk interpreter dan VM.
+pub fn bulat_tepat_f32(n: i128) -> Result<f32, String> {
+    let f = bulat_ke_f32(n);
+    let tepat = f.is_finite() && f as i128 == n;
+    if tepat { Ok(f) } else { Err(pesan_bulat_tak_tepat_f32(&n.to_string(), &crate::json_inti::tampil_f32(f))) }
 }
 
 /// `sempitkan` atas nilai ekspresi `e`: literal pecahan (juga di dalam literal larik/tuple) dibulatkan dari TEKSNYA
 /// (aturan L), sisanya lewat `sempitkan`.
-pub fn sempitkan_ekspr(e: &crate::parser::Expr, v: Value, ty: &TypeExpr) -> Value {
+pub fn sempitkan_ekspr(e: &crate::parser::Expr, v: Value, ty: &TypeExpr) -> Result<Value, String> {
     use crate::parser::Expr;
     if anotasi_f32(ty) {
-        if let Some(f) = literal_f32(e) { return Value::F32(f); }
+        if let Some(f) = literal_f32(e) { return Ok(Value::F32(f)); }
     }
-    match (e, v) {
+    Ok(match (e, v) {
         (Expr::Array { elems, .. }, Value::Array(mut isi)) if elemen_anotasi(ty).is_some() && elems.len() == isi.len() => {
             let t = elemen_anotasi(ty).unwrap();
-            for (x, ex) in isi.iter_mut().zip(elems) { *x = sempitkan_ekspr(ex, std::mem::replace(x, Value::Nil), t); }
+            for (x, ex) in isi.iter_mut().zip(elems) { *x = sempitkan_ekspr(ex, std::mem::replace(x, Value::Nil), t)?; }
             Value::Array(isi)
         }
         (Expr::Tuple { elems, .. }, Value::Tuple(mut isi)) if matches!(ty, TypeExpr::Tuple(ts) if ts.len() == elems.len())
             && elems.len() == isi.len() => {
             let TypeExpr::Tuple(ts) = ty else { unreachable!() };
-            for ((x, ex), t) in isi.iter_mut().zip(elems).zip(ts) { *x = sempitkan_ekspr(ex, std::mem::replace(x, Value::Nil), t); }
+            for ((x, ex), t) in isi.iter_mut().zip(elems).zip(ts) { *x = sempitkan_ekspr(ex, std::mem::replace(x, Value::Nil), t)?; }
             Value::Tuple(isi)
         }
-        (_, v) => sempitkan(v, ty),
-    }
+        (_, v) => return sempitkan(v, ty),
+    })
 }
 
 /// N1–N5 di interpreter: disempitkan hanya kalau sakelar nyala DAN anotasinya memuat `f32` — selain itu nilai apa adanya.
-pub fn sempit_bila(e: &crate::parser::Expr, v: Value, ty: Option<&TypeExpr>) -> Value {
+pub fn sempit_bila(e: &crate::parser::Expr, v: Value, ty: Option<&TypeExpr>) -> Result<Value, String> {
     match ty {
         Some(t) if f32_sungguhan() && memuat_f32(t) => sempitkan_ekspr(e, v, t),
-        _ => v,
+        _ => Ok(v),
     }
 }
 
@@ -209,6 +221,13 @@ pub fn bentuk_f32(fd: &crate::parser::FnDecl)
 /// `f32` sebagai `float` bernilai tepat; nilai lain apa adanya (banding, kesamaan, urutan — nilai tepat, P1.0 M).
 pub fn f32_ke_float(v: &Value) -> Value {
     match v { Value::F32(f) => Value::Float(*f as f64), lain => lain.clone() }
+}
+
+/// Bilangan bulat di titik N bertipe `f32` yang tidak terwakili tepat (keputusan Agus 2026-12-08): gagal keras, satu
+/// kalimat untuk tiga mesin. `hasil` = tampilan `f32` terdekatnya (`16777216.0`).
+pub fn pesan_bulat_tak_tepat_f32(nilai: &str, hasil: &str) -> String {
+    format!("bilangan bulat `{}` tidak terwakili tepat di `f32` (terdekat `{}`) — tempat bertipe `f32` tidak \
+             membulatkan bilangan bulat diam-diam\n  bantuan: tulis `x as f32` kalau pembulatan memang dimaui", nilai, hasil)
 }
 
 /// Literal pecahan ke `f32`, dibulatkan SEKALI dari teks desimalnya (`parse::<f32>` membulatkan tepat ke terdekat).
@@ -517,19 +536,24 @@ pub fn aturan_l(lhs: &crate::parser::Expr, rhs: &crate::parser::Expr, lv: &mut V
 /// N3 di luar jalur panas: parameter beranotasi `f32` yang sudah terikat di scope teratas menyempit.
 #[cold]
 #[inline(never)]
-pub fn sempit_param(b: &(Vec<Option<TypeExpr>>, Option<TypeExpr>), params: &[String], env: &mut crate::interpreter::Env) {
+pub fn sempit_param(b: &(Vec<Option<TypeExpr>>, Option<TypeExpr>), params: &[String], env: &mut crate::interpreter::Env)
+    -> Result<(), String> {
     for (i, name) in params.iter().enumerate() {
         if let (Some(Some(t)), Some(v)) = (b.0.get(i), env.get(name)) {
-            env.define_ulang(name, sempitkan(v, t));
+            env.define_ulang(name, sempitkan(v, t)?);
         }
     }
+    Ok(())
 }
 
 /// N4 di luar jalur panas: kembalian beranotasi `f32` menyempit di tempat.
 #[cold]
 #[inline(never)]
 pub fn sempit_kembali(b: &(Vec<Option<TypeExpr>>, Option<TypeExpr>), r: &mut crate::interpreter::EvalResult) {
-    if let (Some(t), Ok(v)) = (b.1.as_ref(), r) {
-        *v = sempitkan(std::mem::replace(v, Value::Nil), t);
+    if let (Some(t), Ok(v)) = (b.1.as_ref(), &mut *r) {
+        match sempitkan(std::mem::replace(v, Value::Nil), t) {
+            Ok(x) => *v = x,
+            Err(m) => *r = Err(crate::interpreter::Signal::RuntimeError(crate::interpreter::RuntimeError::new(m))),
+        }
     }
 }
