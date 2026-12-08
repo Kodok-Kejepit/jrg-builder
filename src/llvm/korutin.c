@@ -360,6 +360,7 @@ void jrg_ko_serah(void) {
 
 // Tidur `mikro` mikrodetik; goroutine lain jalan selama itu.
 void jrg_ko_tidur(int64_t mikro) {
+    jrg_flush(0);  // pengaman stdout: `sleep` menguras penampung, seperti acuan
     if (mikro <= 0) return;
     if (jrg_ko_hidup == 0 && jrg_ko_kini == &jrg_ko_utama) {
         struct timespec ts = { (time_t)(mikro / 1000000), (long)(mikro % 1000000) * 1000 };

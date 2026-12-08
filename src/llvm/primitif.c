@@ -1165,6 +1165,7 @@ int32_t jrg_buram_ke_bertanda(const JrgAny *a, JrgAny *out) {
 }
 
 __attribute__((weak)) int32_t jrg_jembatan_panggil(const char *, int64_t, const JrgAny *, int64_t, JrgAny *, const JrgKait *);
+void jrg_flush(int32_t);
 
 __attribute__((weak)) void jrg_jembatan_lepas_titipan(const JrgAny *);
 
@@ -1286,6 +1287,7 @@ int32_t jrg_jembatan(const char *nama, int64_t nl, const JrgAny *args, int64_t n
         memcpy(pesan + n, akhir, sizeof akhir - 1); n += sizeof akhir - 1;
         jrg_panic((const unsigned char *)pesan, n);
     }
+    jrg_flush(0);  // builtin jembatan menulis lewat `host` milik `jrgc` (langsung): penampung runtime dikuras dulu
     int32_t r = jrg_jembatan_panggil(nama, nl, args, n, out, &kait);
     if (r < 0) jrg_panic((const unsigned char *)out->isi.s.ptr, out->isi.s.len);
     return r;
