@@ -2133,8 +2133,41 @@ pub fn main() {
         // Keputusan Agus 2026-12-08: bulat di titik N `f32` diterima kalau TEPAT (jadi `f32`), selain itu gagal keras
         // (`16777217`, baris terakhir tidak tercetak); literal argumen dibulatkan dari TEKSNYA, juga lewat nilai fungsi.
         assert_eq!(jalan(vm, BULAT_F32, true), "7.0 f32 [1.0, 2.5, 16777216.0] 3.0 f32\ntrue true", "bulat dan argumen, vm={}", vm);
+        // N2: penugasan ulang ke tempat beranotasi `f32` (nama, gabungan, elemen, field tuple, tangkapan closure,
+        // bayangan `for` tidak ikut), keluaran sama dengan LLVM.
+        assert_eq!(jalan(vm, N2_F32, true), "0.1 f32\n0.2 f32\n0.3 f32\n[0.1, 1.6] f32 f32\n(0.1, 2) f32\n0.2 f32\n0 int\n7.0 f32",
+            "N2, vm={}", vm);
     }
 }
+const N2_F32: &str = r#"package main
+pub fn main() {
+    var b: f32 = 1.0
+    let d = 0.1
+    b = d
+    wok(b, typeof(b))
+    b += d
+    wok(b, typeof(b))
+    b = 0.1
+    b *= 3.0
+    wok(b, typeof(b))
+    var xs: []f32 = [0.5, 1.5]
+    xs[0] = d
+    xs[1] += 0.1
+    wok(xs, typeof(xs[0]), typeof(xs[1]))
+    var t: (f32, int) = (1.0, 2)
+    t.0 = d
+    wok(t, typeof(t.0))
+    let tambah = || { b = 0.2 }
+    tambah()
+    wok(b, typeof(b))
+    for b in [0.3] { wok(b, typeof(b)) }
+    var n: f32 = 1.0
+    n = 7
+    wok(n, typeof(n))
+    n = 16777217
+    wok("tidak sampai")
+}
+"#;
 const BULAT_F32: &str = r#"package main
 fn f(x: f32) -> f32 { x }
 pub fn main() {

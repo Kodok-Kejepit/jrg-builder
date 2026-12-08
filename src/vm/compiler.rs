@@ -208,6 +208,8 @@ pub(crate) struct LoopCtx {
 pub struct Compiler {
     /// Anotasi kembalian fungsi ini kalau memuat `f32` dan `JRG_F32=1` (titik N4, rencana pecahan).
     pub(crate) ret_f32:     Option<TypeExpr>,
+    /// N2: `Sempit` (indeks bentuk, span nilai) sesudah operator gabungan penugasan yang sedang dikompilasi.
+    pub(crate) sempit_tugas: Option<(u32, crate::lexer::Span)>,
     pub(crate) chunk:       Chunk,
     pub(crate) locals:      Vec<Local>,
     pub(crate) scope_depth: usize,
@@ -641,7 +643,7 @@ pub(crate) fn is_hof_method(name: &str) -> bool {
 
 impl Compiler {
     pub(crate) fn new(name: impl Into<String>, arity: u8) -> Self {
-        Compiler { ret_f32: None, chunk: Chunk::new(name, arity), locals: Vec::new(), konsumsi_penerima: None, slot_tertangkap: Default::default(),
+        Compiler { ret_f32: None, sempit_tugas: None, chunk: Chunk::new(name, arity), locals: Vec::new(), konsumsi_penerima: None, slot_tertangkap: Default::default(),
                    scope_depth: 0, loops: Vec::new(), upvals: Vec::new(),
                    saudara: Vec::new(), temps: 0 }
     }
@@ -1446,7 +1448,7 @@ impl Compiler {
     pub(crate) fn compile_value_dgn_bentuk(&mut self, e: &Expr, ty: Option<&TypeExpr>) -> CR<()> {
         use crate::interpreter::konversi as k;
         match ty {
-            Some(t) if k::f32_sungguhan() && k::memuat_f32(t) => self.kompil_bentuk(e, t, 0),
+            Some(t) if k::f32_sungguhan() && k::memuat_f32(t) => self.kompil_bentuk(e, t, 0, None),
             _ => self.compile_value_expr(e),
         }
     }
@@ -1456,7 +1458,7 @@ impl Compiler {
     pub(crate) fn compile_kembali_bentuk(&mut self, e: &Expr) -> CR<()> {
         use crate::interpreter::konversi as k;
         match self.ret_f32.clone() {
-            Some(t) if k::f32_sungguhan() => self.kompil_bentuk(e, &t, 1 << 31),
+            Some(t) if k::f32_sungguhan() => self.kompil_bentuk(e, &t, 1 << 31, None),
             _ => self.compile_value_expr(e),
         }
     }
@@ -1477,7 +1479,7 @@ impl Compiler {
 
     /// Literal pecahan di tempat `f32` jadi konstanta `f32` dari TEKSNYA (aturan L), juga elemen literal larik/tuple;
     /// sisanya dihitung biasa lalu `Sempit`. Sama dengan `konversi::sempitkan_ekspr` di interpreter.
-    fn kompil_bentuk(&mut self, e: &Expr, t: &TypeExpr, pemanggil: u32) -> CR<()> {
+    pub(crate) fn kompil_bentuk(&mut self, e: &Expr, t: &TypeExpr, pemanggil: u32, sp: Option<crate::lexer::Span>) -> CR<()> {
         use crate::interpreter::konversi as k;
         if k::anotasi_f32(t) {
             if let Some(f) = k::literal_f32(e) {
@@ -1487,13 +1489,13 @@ impl Compiler {
             }
         }
         if let (Expr::Array { elems, .. }, Some(el)) = (e, k::elemen_anotasi(t)) {
-            for (i, x) in elems.iter().enumerate() { self.dgn_temp(i, |c| c.kompil_bentuk(x, el, pemanggil))?; }
+            for (i, x) in elems.iter().enumerate() { self.dgn_temp(i, |c| c.kompil_bentuk(x, el, pemanggil, sp))?; }
             self.chunk.emit_arg(OpCode::BuildArray, elems.len() as u32);
             return Ok(());
         }
         if let (Expr::Tuple { elems, .. }, TypeExpr::Tuple(ts)) = (e, t) {
             if !elems.is_empty() && elems.len() == ts.len() {
-                for (i, (x, tt)) in elems.iter().zip(ts).enumerate() { self.dgn_temp(i, |c| c.kompil_bentuk(x, tt, pemanggil))?; }
+                for (i, (x, tt)) in elems.iter().zip(ts).enumerate() { self.dgn_temp(i, |c| c.kompil_bentuk(x, tt, pemanggil, sp))?; }
                 self.chunk.emit_arg(OpCode::BuildTuple, elems.len() as u32);
                 return Ok(());
             }
@@ -1502,7 +1504,7 @@ impl Compiler {
         if k::memuat_f32(t) {
             let b = self.chunk.add_bentuk_f32(t);
             // Galatnya (bulat tak tepat) menunjuk ekspresinya, sama dengan interpreter.
-            let lama = self.chunk.masuk_span(e.span());
+            let lama = self.chunk.masuk_span(sp.unwrap_or_else(|| e.span()));
             self.chunk.emit_arg(OpCode::Sempit, b | pemanggil);
             self.chunk.pulih_span(lama);
         }

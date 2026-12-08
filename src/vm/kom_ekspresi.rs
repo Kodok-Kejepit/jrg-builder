@@ -1278,6 +1278,17 @@ impl Compiler {
     }
 
     pub(crate) fn compile_assignment(&mut self, assignment: &crate::parser::AssignStmt) -> CR<()> {
+        // `sempit_tugas` milik penugasan yang sedang dikompilasi saja: penugasan bersarang (di index sasaran) tidak
+        // mewarisinya.
+        let luar = self.sempit_tugas.take();
+        let hasil = self.compile_assignment_isi(assignment);
+        self.sempit_tugas = luar;
+        hasil
+    }
+
+    fn compile_assignment_isi(&mut self, assignment: &crate::parser::AssignStmt) -> CR<()> {
+        // N2 rencana pecahan: sasaran beranotasi `f32` (ditandai pengurai di bawah `JRG_F32=1`).
+        if let Some(t) = assignment.bentuk_f32.get() { return self.compile_tugas_f32(assignment, t); }
         // Jalur ke dalam `var x: T` yang belum diisi: lewat jalur umum, yang memeriksanya sesudah sisi kanan.
         let akar_belum = assignment.targets.iter().any(|t| {
             let mut akar = t;
@@ -1443,7 +1454,7 @@ impl Compiler {
                 }
                 if matches!(op, AssignOp::Eq) {
                     self.chunk.emit_arg(OpCode::LoadLocal, rhs_slot as u32);
-                } else if let (AssignOp::PlusEq, Some((coba, simpan, idx))) = (op, self.sasaran_sel(name)) {
+                } else if let (AssignOp::PlusEq, Some((coba, simpan, idx)), None) = (op, self.sasaran_sel(name), self.sempit_tugas) {
                     // `A += x` atas tangkapan atau `var` modul: sambung di tempat kalau bisa.
                     self.compile_expr(target)?;
                     self.chunk.emit_arg(OpCode::LoadLocal, rhs_slot as u32);
@@ -1563,6 +1574,35 @@ impl Compiler {
             AssignOp::ShrEq => OpCode::Shr,
         };
         self.chunk.emit(opcode);
+        // N2: hasil operator gabungan atas tempat `f32` disempitkan sebelum ditulis; galatnya di pernyataannya (LLVM).
+        if let Some((b, sp)) = self.sempit_tugas {
+            let lama = self.chunk.masuk_span(sp);
+            self.chunk.emit_arg(OpCode::Sempit, b);
+            self.chunk.pulih_span(lama);
+        }
+        Ok(())
+    }
+
+    /// N2 (VM): `x = e` / `x op= e` atas tempat beranotasi `t` — sama dengan `exec_assign_f32` interpreter.
+    fn compile_tugas_f32(&mut self, a: &crate::parser::AssignStmt, t: &crate::parser::TypeExpr) -> CR<()> {
+        use crate::interpreter::konversi as k;
+        let (tgt, e) = (&a.targets[0], &a.values[0]);
+        self.begin_scope();
+        if matches!(a.op, AssignOp::Eq) {
+            self.kompil_bentuk(e, t, 0, Some(a.span))?;
+        } else if let (true, Some(f)) = (k::anotasi_f32(t), k::literal_f32(e)) {
+            let ci = self.chunk.add_constant(VmValue::F32(f));
+            self.chunk.emit_arg(OpCode::Const, ci);
+        } else {
+            self.compile_value_expr(e)?;
+        }
+        let slot = self.slot_berikutnya();
+        self.define_local("__assign_rhs_0__");
+        if !matches!(a.op, AssignOp::Eq) { self.sempit_tugas = Some((self.chunk.add_bentuk_f32(t), a.span)); }
+        let hasil = self.compile_assign_target(tgt, &a.op, slot);
+        self.sempit_tugas = None;
+        hasil?;
+        self.end_scope();
         Ok(())
     }
 
