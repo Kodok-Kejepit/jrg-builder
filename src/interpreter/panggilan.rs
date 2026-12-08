@@ -220,10 +220,11 @@ impl Interpreter {
             };
             // N3 (rencana pecahan): parameter beranotasi `f32` menyempit sesudah argumennya dievaluasi; fungsi tanpa
             // anotasi `f32` (`bentuk_f32` kosong) tidak menyentuh nilainya.
-            let val = match bentuk { Some(b) => crate::interpreter::konversi::sempit_param(b, i, val), None => val };
             ce.define(name, val);
         }
 
+        // N3: parameter beranotasi `f32` menyempit sesudah semuanya terikat — satu cabang per panggilan.
+        if let (Some(b), None) = (bentuk, &bind_err) { crate::interpreter::konversi::sempit_param(b, &func.params, &mut ce); }
         // Frame `defer` dibuka SETELAH parameter terikat (sebuah default parameter
         // tidak bisa memuat `defer`) dan ditutup di jalur keluar yang sama untuk …
         self.defer_frames.push(Vec::new());

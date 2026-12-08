@@ -514,13 +514,14 @@ pub fn aturan_l(lhs: &crate::parser::Expr, rhs: &crate::parser::Expr, lv: &mut V
     }
 }
 
-/// N3 di luar jalur panas: parameter ke-`i` beranotasi `f32` menyempit.
+/// N3 di luar jalur panas: parameter beranotasi `f32` yang sudah terikat di scope teratas menyempit.
 #[cold]
 #[inline(never)]
-pub fn sempit_param(b: &(Vec<Option<TypeExpr>>, Option<TypeExpr>), i: usize, v: Value) -> Value {
-    match b.0.get(i) {
-        Some(Some(t)) => sempitkan(v, t),
-        _ => v,
+pub fn sempit_param(b: &(Vec<Option<TypeExpr>>, Option<TypeExpr>), params: &[String], env: &mut crate::interpreter::Env) {
+    for (i, name) in params.iter().enumerate() {
+        if let (Some(Some(t)), Some(v)) = (b.0.get(i), env.get(name)) {
+            env.define_ulang(name, sempitkan(v, t));
+        }
     }
 }
 
