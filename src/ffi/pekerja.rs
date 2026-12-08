@@ -401,6 +401,8 @@ pub fn value_to_json(rt: &'static Runtime, v: &Value, out: &mut String) -> Resul
 
     match v {
         Value::Int(n) => out.push_str(&n.to_string()),
+        // `f32` menyeberang dengan nilai TEPATNYA (pelebaran ke `float`, Prinsip 4), bukan digit terpendeknya.
+        Value::F32(f) => return value_to_json(rt, &Value::Float(*f as f64), out),
         // `{:?}`, BUKAN `to_string()`.
         Value::Float(f) => {
             if f.is_finite() {

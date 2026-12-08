@@ -2709,3 +2709,43 @@ fn urutan_stdout_stderr_sama_di_tiga_mesin() {
     }
     assert_eq!(interp, vm, "galat interpreter dan --vm beda");
 }
+
+/// Stack lega dan tampil linear (#1396): `==`, tampil (`str`, kunci dict, `wok`), `contains` atas rantai 200 ribu simpul
+/// — juga di goroutine (stack 1 MiB) — dijawab SAMA dengan acuan. Dulu LLVM berhenti "rekursi terlalu dalam", dan tampil
+/// yang lolos stack kuadratik (50 ribu simpul dibunuh karena memori habis).
+const RANTAI_DALAM: &str = r#"package main
+enum L { Kosong, Isi(int, L) }
+enum Pohon { Daun(int), Cabang(Pohon, Pohon) }
+fn bangun(n: int) -> L {
+    var d = L::Kosong
+    for i in 0..n { d = L::Isi(i, d) }
+    return d
+}
+fn condong(n: int) -> Pohon {
+    var p = Pohon::Daun(0)
+    for i in 0..n { p = Pohon::Cabang(p, Pohon::Daun(i)) }
+    return p
+}
+pub fn main() {
+    let a = bangun(200000)
+    let b = bangun(200000)
+    let s = str(a)
+    wok(a == b, a != bangun(199999), len(s), s[0:20], [a].contains(b))
+    var d = dict {}
+    d[str(bangun(1000))] = 1
+    wok(len(d), len(str(condong(100000))), condong(100000) == condong(100000))
+    let c = Chan::new(1)
+    spawn { let x = bangun(200000); c <- str(x == bangun(200000)) + " " + str(len(str(x))) }
+    wok(<-c)
+}
+"#;
+
+#[test]
+fn rantai_dalam_ditampilkan_dan_dibandingkan_di_llvm() {
+    if !ada_clang() { return; }
+    let acuan = jalankan_vm(RANTAI_DALAM);
+    let llvm = jalankan_llvm(RANTAI_DALAM);
+    assert!(acuan.sukses, "acuan gagal:\n{}", acuan.galat);
+    assert!(llvm.sukses, "LLVM gagal:\n{}", llvm.galat);
+    assert_eq!(llvm.keluaran, acuan.keluaran);
+}
