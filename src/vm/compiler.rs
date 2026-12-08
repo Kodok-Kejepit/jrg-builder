@@ -520,6 +520,7 @@ pub(crate) fn collect_enum_ctors(file: &ParsedFile, namespace: Option<&str>) {
     }
     for item in &file.items {
         if let Item::Enum(ed) = item {
+            crate::interpreter::konversi::daftar_enum_f32(ed);
             for v in &ed.variants {
                 let arity = match &v.kind {
                     EnumVariantKind::Unit      => 0,

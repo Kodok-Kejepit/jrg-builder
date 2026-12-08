@@ -53,11 +53,26 @@ impl Compiler {
             self.chunk.emit_arg(OpCode::Const, proto);
             return Ok(());
         }
+        // N5: payload beranotasi `f32` menyempit di sini (literal dari teksnya).
+        let kunci = format!("{}::{}", enum_name, variant);
+        let ty = |i: usize| if crate::interpreter::konversi::ada_varian_f32() {
+            crate::interpreter::konversi::tipe_payload_f32(&kunci, i)
+        } else { None };
+        // Galatnya di pemanggilan konstruktor (span yang sedang berlaku), sama dengan interpreter dan LLVM.
+        let sp = self.chunk.spans.get(self.chunk.span_kini as usize).copied();
+        let f32_sungguhan = crate::interpreter::konversi::f32_sungguhan();
         if payload_exprs.len() == 1 {
-            self.compile_expr(&payload_exprs[0])?;
+            match ty(0) {
+                Some(t) if f32_sungguhan => self.kompil_bentuk(&payload_exprs[0], &t, 0, sp)?,
+                _ => self.compile_expr(&payload_exprs[0])?,
+            }
         } else {
             for (i, e) in payload_exprs.iter().enumerate() {
-                self.dgn_temp(i, |c| c.compile_expr(e))?;
+                let t = ty(i);
+                self.dgn_temp(i, |c| match &t {
+                    Some(t) if f32_sungguhan => c.kompil_bentuk(e, t, 0, sp),
+                    _ => c.compile_expr(e),
+                })?;
             }
             self.chunk.emit_arg(OpCode::BuildTuple, payload_exprs.len() as u32);
         }
@@ -131,7 +146,12 @@ impl Compiler {
             // struct yang field-nya beralias ke `a`.
             let tumpuk = spread.is_some() as usize + i;
             // N5: field beranotasi `f32` menyempit di sini (literal dari teksnya), tanpa biaya saat jalan.
-            let ty = declared_fields.iter().find(|d| d.name == field.name).map(|d| d.ty.clone());
+            let ty = match varian {
+                Some((sebutan, _)) if crate::interpreter::konversi::ada_varian_f32() =>
+                    crate::interpreter::konversi::tipe_field_varian_f32(sebutan, &field.name),
+                Some(_) => None,
+                None => declared_fields.iter().find(|d| d.name == field.name).map(|d| d.ty.clone()),
+            };
             self.dgn_temp(tumpuk, |c| c.compile_value_dgn_bentuk(&field.value, ty.as_ref()))?;
         }
         // Default sesudah field yang ditulis, sama dengan dua mesin lain.

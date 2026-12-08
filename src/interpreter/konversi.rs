@@ -151,6 +151,14 @@ pub fn anotasi_f32(ty: &TypeExpr) -> bool {
     matches!(ty, TypeExpr::Primitive(PrimTy::F32)) || matches!(ty, TypeExpr::Named(n) if n.name == "f32" && n.args.is_empty())
 }
 
+/// Anotasi NILAI `dict<K, V>` (atau `dict<V>`), kalau `ty` dict.
+pub fn nilai_dict(ty: &TypeExpr) -> Option<&TypeExpr> {
+    match ty {
+        TypeExpr::Named(n) if n.name == "dict" && !n.args.is_empty() => n.args.last(),
+        _ => None,
+    }
+}
+
 /// Elemen anotasi larik/slice, kalau `ty` salah satunya.
 pub fn elemen_anotasi(ty: &TypeExpr) -> Option<&TypeExpr> {
     match ty { TypeExpr::Array(a) => Some(&a.elem), TypeExpr::Slice(s) => Some(&s.elem), _ => None }
@@ -174,6 +182,15 @@ pub fn sempitkan(v: Value, ty: &TypeExpr) -> Result<Value, String> {
             Value::Array(mut isi) if memuat_f32(e) => {
                 for x in isi.iter_mut() { *x = sempitkan(std::mem::replace(x, Value::Nil), e)?; }
                 Value::Array(isi)
+            }
+            lain => lain,
+        });
+    }
+    if let Some(e) = nilai_dict(ty).filter(|e| memuat_f32(e)) {
+        return Ok(match v {
+            Value::Struct { name, mut fields } if name == crate::interpreter::builtin::dict::DICT_TYPE_NAME => {
+                for x in fields.values_mut() { *x = sempitkan(std::mem::replace(x, Value::Nil), e)?; }
+                Value::Struct { name, fields }
             }
             lain => lain,
         });
@@ -619,4 +636,53 @@ pub fn daftar_struct_f32(nama: &str, field: Vec<(String, TypeExpr)>) {
 pub fn tipe_field_struct_f32(nama: &str, field: &str) -> Option<TypeExpr> {
     tabel_struct_f32().lock().unwrap_or_else(|p| p.into_inner()).get(nama)?
         .iter().find(|(f, _)| f == field).map(|(_, t)| t.clone())
+}
+
+/// N5 payload: anotasi `f32` per varian enum (`"E::V"`) — payload tuple per posisi dan field varian ber-field —
+/// registri PROSES yang sama untuk interpreter dan VM, diisi saat enum didaftarkan di bawah `JRG_F32=1`.
+static ADA_VARIAN_F32: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+type TabelVarian = std::collections::HashMap<String, (Vec<Option<TypeExpr>>, Vec<(String, TypeExpr)>)>;
+fn tabel_varian_f32() -> &'static std::sync::Mutex<TabelVarian> {
+    static T: std::sync::OnceLock<std::sync::Mutex<TabelVarian>> = std::sync::OnceLock::new();
+    T.get_or_init(Default::default)
+}
+#[inline]
+pub fn ada_varian_f32() -> bool { ADA_VARIAN_F32.load(std::sync::atomic::Ordering::Relaxed) }
+/// Daftarkan varian-varian `ed` yang payload/field-nya memuat `f32` (tanpa sakelar: tidak ada apa pun).
+pub fn daftar_enum_f32(ed: &crate::parser::EnumDecl) {
+    if !f32_sungguhan() { return; }
+    use crate::parser::EnumVariantKind as K;
+    for v in &ed.variants {
+        let (tup, fld): (Vec<Option<TypeExpr>>, Vec<(String, TypeExpr)>) = match &v.kind {
+            K::Tuple(ts) => (ts.iter().map(|t| memuat_f32(t).then(|| t.clone())).collect(), Vec::new()),
+            K::Struct(fs) => (Vec::new(), fs.iter().filter(|f| memuat_f32(&f.ty)).map(|f| (f.name.clone(), f.ty.clone())).collect()),
+            K::Unit => continue,
+        };
+        if tup.iter().all(|t| t.is_none()) && fld.is_empty() { continue; }
+        tabel_varian_f32().lock().unwrap_or_else(|p| p.into_inner()).insert(format!("{}::{}", ed.name, v.name), (tup, fld));
+        ADA_VARIAN_F32.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+/// Anotasi payload ke-`i` varian `kunci` (`"E::V"`), kalau memuat `f32`.
+#[cold]
+#[inline(never)]
+pub fn tipe_payload_f32(kunci: &str, i: usize) -> Option<TypeExpr> {
+    tabel_varian_f32().lock().unwrap_or_else(|p| p.into_inner()).get(kunci)?.0.get(i)?.clone()
+}
+/// Anotasi field `field` varian ber-field `kunci`, kalau memuat `f32`.
+#[cold]
+#[inline(never)]
+pub fn tipe_field_varian_f32(kunci: &str, field: &str) -> Option<TypeExpr> {
+    tabel_varian_f32().lock().unwrap_or_else(|p| p.into_inner()).get(kunci)?
+        .1.iter().find(|(f, _)| f == field).map(|(_, t)| t.clone())
+}
+/// Payload konstruktor varian `tipe::varian` disempitkan per posisi (interpreter).
+#[cold]
+#[inline(never)]
+pub fn sempit_payload(tipe: &str, varian: &str, args: Vec<Value>) -> Result<Vec<Value>, String> {
+    let kunci = format!("{}::{}", tipe, varian);
+    args.into_iter().enumerate().map(|(i, v)| match tipe_payload_f32(&kunci, i) {
+        Some(t) => sempitkan(v, &t),
+        None => Ok(v),
+    }).collect()
 }

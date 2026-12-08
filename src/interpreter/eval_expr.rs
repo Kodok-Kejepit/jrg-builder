@@ -45,11 +45,15 @@ impl Interpreter {
     #[cold]
     #[inline(never)]
     fn sempit_field_struct(&self, silsilah: &[String], fields: &[crate::parser::FieldInit],
-                           fm: &mut HashMap<String, Value>) -> Result<(), Signal> {
+                           fm: &mut HashMap<String, Value>, varian: Option<&str>) -> Result<(), Signal> {
         use crate::interpreter::konversi as k;
         let nama: Vec<String> = fm.keys().cloned().collect();
         for n in nama {
-            let Some(t) = self.tipe_field_f32(silsilah, &n) else { continue };
+            let t = match varian {
+                Some(kunci) => crate::interpreter::konversi::tipe_field_varian_f32(kunci, &n),
+                None => self.tipe_field_f32(silsilah, &n),
+            };
+            let Some(t) = t else { continue };
             let v = fm.remove(&n).unwrap_or(Value::Nil);
             let fi = fields.iter().find(|fi| fi.name == n);
             let v = match fi {
@@ -222,7 +226,10 @@ impl Interpreter {
             }
         }
         // N5 rencana pecahan: field beranotasi `f32` menyempit (cuma kalau ada struct ber-field `f32`, `JRG_F32=1`).
-        if self.ada_struct_f32 { self.sempit_field_struct(&silsilah, fields, &mut fm)?; }
+        if self.ada_struct_f32 || crate::interpreter::konversi::ada_varian_f32() {
+            let varian = self.struct_variant_owner.get(&kunci_varian).map(|o| format!("{}::{}", o, tname));
+            self.sempit_field_struct(&silsilah, fields, &mut fm, varian.as_deref())?;
+        }
         let plain = Value::Struct { name: tname.clone(), fields: fm.into() };
         // If `tname` names a struct-variant of some enum (registered by
         // `register_enum` — see `Item::Enum` in `hoist_top_level`), wrap the plain …

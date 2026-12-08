@@ -659,6 +659,7 @@ fn galat_item(s: Signal) -> RuntimeError {
     /// Registers one `enum` declaration's variants as real values (unit variants)
     /// or callable constructors (tuple variants), and records struct variants so …
     fn register_enum(&mut self, ed: &EnumDecl) {
+        crate::interpreter::konversi::daftar_enum_f32(ed);
         self.non_value_names.insert(
             ed.name.clone(),
             crate::interpreter::pesan_nama_enum(

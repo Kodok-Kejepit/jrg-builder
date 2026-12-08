@@ -2149,8 +2149,35 @@ pub fn main() {
         assert_eq!(jalan(vm, LEBAR_F32, true), "0.10000000149011612 float\n0.10000000149011612 float 0.10000000149011612 float\n\
 0.10000000149011612 float\n[0.10000000149011612, 2.0, 3] float int\n0.10000000149011612 float\n0.10000000149011612 float",
             "pelebaran, vm={}", vm);
+        // `dict<K, f32>`: nilainya menyempit saat diikat dan saat ditulis lewat indeks.
+        assert_eq!(jalan(vm, DICT_F32, true), "dict {a: 0.1, b: 2.5} f32\nf32 false", "dict, vm={}", vm);
+        // N5 payload: varian tuple, varian ber-field, konstruktor sebagai nilai.
+        assert_eq!(jalan(vm, ENUM_F32, true), "0.1 f32 0.1 f32 3 f32\n0.1 f32", "enum, vm={}", vm);
     }
 }
+const ENUM_F32: &str = r#"package main
+enum E { A(f32), B { x: f32 }, C(int, f32) }
+fn nilai(e: E) -> string {
+    match e { E::A(v) => str(v) + " " + typeof(v), E::B { x } => str(x) + " " + typeof(x), E::C(n, v) => str(n) + " " + typeof(v) }
+}
+pub fn main() {
+    let d = 0.1
+    wok(nilai(E::A(d)), nilai(E::B { x: d }), nilai(E::C(3, 1)))
+    let f = E::A
+    wok(nilai(f(d)))
+    wok(nilai(E::A(16777217)))
+}
+"#;
+const DICT_F32: &str = r#"package main
+pub fn main() {
+    let d = 0.1
+    let m: dict<string, f32> = {"a": d, "b": 2.5}
+    wok(m, typeof(m["a"]))
+    var n: dict<string, f32> = {"x": 1.0}
+    n["y"] = d
+    wok(typeof(n["y"]), n["y"] == d)
+}
+"#;
 const LEBAR_F32: &str = r#"package main
 struct P { pub q: float }
 fn lebar(x: f32) -> float { x }

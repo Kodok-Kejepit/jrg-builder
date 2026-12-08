@@ -134,7 +134,8 @@ impl Pemeriksa {
         use crate::interpreter::konversi as k;
         match t {
             Expr::Ident(n, _) => self.lingkup.iter().rev().find_map(|l| l.get(n.as_str())).and_then(|e| e.f32.clone()),
-            Expr::Index { obj, .. } => self.bentuk_sasaran(obj).and_then(|ty| k::elemen_anotasi(&ty).cloned()),
+            Expr::Index { obj, .. } => self.bentuk_sasaran(obj)
+                .and_then(|ty| k::elemen_anotasi(&ty).or_else(|| k::nilai_dict(&ty)).cloned()),
             Expr::Field { obj, field, .. } => match (self.bentuk_sasaran(obj)?, field.parse::<usize>()) {
                 (super::TypeExpr::Tuple(ts), Ok(i)) => ts.get(i).cloned(),
                 _ => None,

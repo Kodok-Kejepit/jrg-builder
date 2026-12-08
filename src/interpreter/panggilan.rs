@@ -105,6 +105,11 @@ impl Interpreter {
                     return runtime_err!("{}", crate::interpreter::pesan_konstruktor_argumen(
                         &type_name, &variant, arity, args.len()));
                 }
+                // N5: payload beranotasi `f32` menyempit.
+                let args = if crate::interpreter::konversi::ada_varian_f32() {
+                    crate::interpreter::konversi::sempit_payload(&type_name, &variant, args)
+                        .map_err(|m| Signal::RuntimeError(RuntimeError::new(m)))?
+                } else { args };
                 let payload = match args.len() {
                     0 => None,
                     1 => Some(Box::new(args.into_iter().next().unwrap())),

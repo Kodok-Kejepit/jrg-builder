@@ -676,6 +676,16 @@ pub fn sempitkan_vm(v: VmValue, ty: &crate::parser::TypeExpr) -> Result<VmValue,
             .collect::<Result<Vec<VmValue>, String>>()?;
         Ok(Arc::new(Mutex::new(Larik::from(isi))))
     };
+    // `dict<K, f32>`: nilainya menyempit, di penyimpanan BARU.
+    if let (VmValue::Map(m), Some(e)) = (&v, k::nilai_dict(ty).filter(|e| k::memuat_f32(e))) {
+        if matches!(m.label, Label::Dict) {
+            let pasangan: Vec<(Kunci, VmValue)> = m.lock().unwrap_or_else(|p| p.into_inner()).iter()
+                .map(|(kk, x)| (kk.clone(), x.clone())).collect();
+            let isi = pasangan.into_iter().map(|(kk, x)| Ok((kk, sempitkan_vm(x, e)?)))
+                .collect::<Result<Vec<_>, String>>()?;
+            return Ok(VmValue::Map(Arc::new(Peta::baru(Label::Dict, isi))));
+        }
+    }
     Ok(match (&v, ty) {
         (VmValue::Array(isi), _) if k::elemen_anotasi(ty).is_some_and(k::memuat_f32) =>
             VmValue::Array(baru(isi, &[k::elemen_anotasi(ty).unwrap()])?),
