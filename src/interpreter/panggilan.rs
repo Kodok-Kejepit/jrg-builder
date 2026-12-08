@@ -122,6 +122,19 @@ impl Interpreter {
 
     pub(crate) fn call_jrg(&mut self, func: impl Into<std::sync::Arc<JrgFunction>>, args: Vec<Value>) -> EvalResult {
         let func: std::sync::Arc<JrgFunction> = func.into();
+        // Dua salinan: fungsi tanpa anotasi `f32` (`bentuk_f32` kosong) memakai salinan yang sama sekali tidak memuat
+        // N3/N4 rencana pecahan — bingkainya terukur membesar 96 byte kalau kode itu ikut di salinan yang sama.
+        if func.bentuk_f32.is_some() { self.call_jrg_f32(func, args) } else { self.call_jrg_isi::<false>(func, args) }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn call_jrg_f32(&mut self, func: std::sync::Arc<JrgFunction>, args: Vec<Value>) -> EvalResult {
+        self.call_jrg_isi::<true>(func, args)
+    }
+
+    #[inline(always)]
+    fn call_jrg_isi<const F32: bool>(&mut self, func: std::sync::Arc<JrgFunction>, args: Vec<Value>) -> EvalResult {
         // `pemilik` hanya terisi kalau method ini dicapai lewat bentuk path
         // (`P::tambah`). Pemanggilan method biasa membiarkannya `None`, jadi
         // jalur terpanas tidak membayar apa pun di sini.
@@ -199,7 +212,7 @@ impl Interpreter {
         let mut args_it = args.into_iter();
         let mut bind_err: Option<Signal> = None;
         // Dibaca SEKALI per panggilan (N3/N4 rencana pecahan; `None` untuk fungsi tanpa anotasi `f32`).
-        let bentuk = func.bentuk_f32.as_deref();
+        let bentuk = if F32 { func.bentuk_f32.as_deref() } else { None };
         for (i, name) in func.params.iter().enumerate() {
             let val = if func.variadic && i + 1 == n {
                 pengumpul.take().unwrap_or_else(|| Value::Array(Vec::new().into()))
