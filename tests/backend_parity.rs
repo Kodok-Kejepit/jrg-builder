@@ -2140,8 +2140,64 @@ pub fn main() {
         // N5: field struct beranotasi `f32` — literal, default, warisan, tulis field biasa dan gabungan.
         assert_eq!(jalan(vm, N5_F32, true), "false f32 0.1 f32\n0.1 f32 [0.1, 2.0] f32\nf32 false\n0.2 f32\n1.0 f32 0.25 f32",
             "N5, vm={}", vm);
+        // Pola literal adalah uji `==`: literal pecahan lawan nilai `f32` ikut aturan L (juga di dalam pola larik).
+        assert_eq!(jalan(vm, POLA_F32, true), "sepersepuluh dua sepersepuluh lain\nlarik cocok", "pola, vm={}", vm);
+        // Closure beranotasi `f32`: parameter (literal argumen dari teks), kembalian, callback HOF.
+        assert_eq!(jalan(vm, CLOSURE_F32, true), "0.1 f32 true\n0.2 f32\n3.0 f32\n[0.33333334, 0.6666667] f32",
+            "closure, vm={}", vm);
+        // Tempat beranotasi `float` MELEBARKAN `f32` (keputusan Agus 2026-12-09); bulat di sana tetap bulat (KEPUTUSAN-1).
+        assert_eq!(jalan(vm, LEBAR_F32, true), "0.10000000149011612 float\n0.10000000149011612 float 0.10000000149011612 float\n\
+0.10000000149011612 float\n[0.10000000149011612, 2.0, 3] float int\n0.10000000149011612 float\n0.10000000149011612 float",
+            "pelebaran, vm={}", vm);
     }
 }
+const LEBAR_F32: &str = r#"package main
+struct P { pub q: float }
+fn lebar(x: f32) -> float { x }
+fn ambil(x: float) -> string { str(x) + " " + typeof(x) }
+pub fn main() {
+    let a: f32 = 0.1
+    wok(lebar(a), typeof(lebar(a)))
+    let y: float = a
+    wok(y, typeof(y), ambil(a))
+    var z: float = 1.5
+    z = a
+    wok(z, typeof(z))
+    let xs: []float = [a, 2.0, 3]
+    wok(xs, typeof(xs[0]), typeof(xs[2]))
+    wok(P { q: a }.q, typeof(P { q: a }.q))
+    let g = |x: f32| -> float { x }
+    wok(g(0.1), typeof(g(0.1)))
+}
+"#;
+const CLOSURE_F32: &str = r#"package main
+pub fn main() {
+    let f = |x: f32| x
+    wok(f(0.1), typeof(f(0.1)), f(1.0000000596046447753906250001) == 1.0000001192092896)
+    let g = |x: float| -> f32 { x * 2.0 }
+    wok(g(0.1), typeof(g(0.1)))
+    let h = |x: f32| -> f32 { return x + 1 }
+    wok(h(2), typeof(h(2)))
+    wok([1.0, 2.0].map(|x: f32| x / 3), typeof([1.0].map(|x: f32| x)[0]))
+    wok(f(16777217))
+}
+"#;
+const POLA_F32: &str = r#"package main
+fn jenis(a) -> string {
+    match a {
+        0.1 => "sepersepuluh",
+        2 => "dua",
+        _ => "lain",
+    }
+}
+pub fn main() {
+    let a: f32 = 0.1
+    let b: f32 = 2.0
+    wok(jenis(a), jenis(b), jenis(0.1), jenis(0.1 as f32 + 1.0))
+    let xs: []f32 = [0.1]
+    match xs { [0.1] => wok("larik cocok"), _ => wok("larik tidak") }
+}
+"#;
 const N5_F32: &str = r#"package main
 struct T { pub v: f32, pub n: int, pub xs: []f32 = [1.5] }
 struct U: T { pub w: f32 = 0.25 }

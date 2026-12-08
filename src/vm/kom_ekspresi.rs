@@ -552,7 +552,7 @@ impl Compiler {
             }
 
             // Closure { params, body, span, ..
-            Expr::Closure { params, body, is_move, .. } => {
+            Expr::Closure { params, body, is_move, ret, .. } => {
                 let pnames: Vec<String> = params.iter().map(param_name).collect();
                 let ups = self.rencana_tangkapan(&pnames, body);
                 for u in &ups {
@@ -575,7 +575,12 @@ impl Compiler {
                 // (parameter + `let` di dalam, jadi bayangan tetap menang),
                 // baru daftar tangkapan ini, baru global.
                 c.upvals = ups.clone();
-                c.compile_expr(body)?;
+                // N3/N4 closure beranotasi `f32` (`JRG_F32=1`), sama dengan fungsi bernama (`isi_badan_fn`).
+                if crate::interpreter::konversi::f32_sungguhan() {
+                    c.prolog_f32(params);
+                    c.ret_f32 = ret.clone().filter(crate::interpreter::konversi::memuat_f32);
+                }
+                if c.ret_f32.is_some() { c.compile_kembali_bentuk(body)?; } else { c.compile_expr(body)?; }
                 c.chunk.emit(OpCode::Return);
 
                 let srcs: Vec<UpvalSrc> = ups.iter().map(|u| u.src).collect();

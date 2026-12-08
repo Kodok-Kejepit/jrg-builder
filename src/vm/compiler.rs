@@ -1164,17 +1164,7 @@ impl Compiler {
         // kembalian menyempit ke anotasinya. Tanpa sakelar atau tanpa `f32`: tidak ada instruksi tambahan.
         if crate::interpreter::konversi::f32_sungguhan() {
             use crate::interpreter::konversi::memuat_f32;
-            c.chunk.param_f32 = fd.params.iter().enumerate()
-                .filter(|(_, p)| crate::interpreter::konversi::anotasi_f32(&p.ty)).map(|(i, _)| i as u8).collect();
-            for (i, p) in fd.params.iter().enumerate() {
-                if !memuat_f32(&p.ty) { continue; }
-                let b = c.chunk.add_bentuk_f32(&p.ty);
-                let lama = c.chunk.masuk_span(p.span);
-                c.chunk.emit_arg(OpCode::LoadLocal, i as u32);
-                c.chunk.emit_arg(OpCode::Sempit, b | (1 << 31));
-                c.chunk.emit_arg(OpCode::SimpanBuang, i as u32);
-                c.chunk.pulih_span(lama);
-            }
+            c.prolog_f32(&fd.params);
             c.ret_f32 = fd.ret_type.clone().filter(memuat_f32);
         }
         // Tail expression sebuah fungsi (baris terakhir tanpa `return`)
@@ -1460,6 +1450,23 @@ impl Compiler {
         match ty {
             Some(t) if k::f32_sungguhan() && k::memuat_f32(t) => self.kompil_bentuk(e, t, 0, None),
             _ => self.compile_value_expr(e),
+        }
+    }
+
+    /// N3 (`JRG_F32=1`): parameter beranotasi `f32` disempitkan di awal badan; galatnya di situs panggilan (bit 31).
+    pub(crate) fn prolog_f32(&mut self, params: &[crate::parser::FnParam]) {
+        use crate::interpreter::konversi::memuat_f32;
+        let c = self;
+        c.chunk.param_f32 = params.iter().enumerate()
+            .filter(|(_, p)| crate::interpreter::konversi::anotasi_f32(&p.ty)).map(|(i, _)| i as u8).collect();
+        for (i, p) in params.iter().enumerate() {
+            if !memuat_f32(&p.ty) { continue; }
+            let b = c.chunk.add_bentuk_f32(&p.ty);
+            let lama = c.chunk.masuk_span(p.span);
+            c.chunk.emit_arg(OpCode::LoadLocal, i as u32);
+            c.chunk.emit_arg(OpCode::Sempit, b | (1 << 31));
+            c.chunk.emit_arg(OpCode::SimpanBuang, i as u32);
+            c.chunk.pulih_span(lama);
         }
     }
 

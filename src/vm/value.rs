@@ -658,6 +658,9 @@ pub fn lebarkan_f32(a: &VmValue, b: &VmValue) -> Option<(VmValue, VmValue, bool)
 pub fn sempitkan_vm(v: VmValue, ty: &crate::parser::TypeExpr) -> Result<VmValue, String> {
     use crate::interpreter::konversi as k;
     use crate::parser::TypeExpr;
+    if k::anotasi_float(ty) {
+        return Ok(match v { VmValue::F32(f) => VmValue::Float(f as f64), lain => lain });
+    }
     if k::anotasi_f32(ty) {
         return Ok(match v {
             VmValue::Float(f) => VmValue::F32(f as f32),

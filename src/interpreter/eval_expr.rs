@@ -479,8 +479,12 @@ impl Interpreter {
                 let mut av = Vec::with_capacity(args.len());
                 for a in args { av.push(self.eval_expr(a, env)?); }
                 // N3 rencana pecahan: literal argumen untuk parameter `f32` dibulatkan dari TEKSNYA (sama dengan LLVM).
-                if let Value::Function(f) = &fv {
-                    if let Some(b) = f.bentuk_f32.as_deref() { crate::interpreter::konversi::literal_argumen(b, args, &mut av); }
+                match &fv {
+                    Value::Function(f) => if let Some(b) = f.bentuk_f32.as_deref() {
+                        crate::interpreter::konversi::literal_argumen(b, args, &mut av);
+                    },
+                    Value::Closure { bentuk_f32: Some(b), .. } => crate::interpreter::konversi::literal_argumen(b, args, &mut av),
+                    _ => {}
                 }
                 self.call_fn_dari(fv, av, Some(func))
             }
@@ -518,7 +522,7 @@ impl Interpreter {
             }
 
             // Closure menangkap BINDING (sel bersama), bukan salinan nilai.
-            Expr::Closure { params, body, is_move, .. } => {
+            Expr::Closure { params, body, is_move, ret, .. } => {
                 let pnames: Vec<String> = params.iter().map(|p| match &p.pattern {
                     Pattern::Ident { name, .. } => name.clone(),
                     _ => "_".to_string(),
@@ -558,6 +562,7 @@ impl Interpreter {
                     captures,
                     globals: env.globals.clone(),
                     ruang: self.ruang_kini.clone(),
+                    bentuk_f32: crate::interpreter::konversi::bentuk_f32_dari(params, ret.as_ref()),
                 })
             }
 

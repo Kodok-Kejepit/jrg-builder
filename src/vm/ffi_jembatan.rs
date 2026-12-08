@@ -232,6 +232,7 @@ pub(crate) fn penanda(f: &VmValue, no: usize) -> Value {
                 captures: Vec::new(),
                 globals: Default::default(),
                 ruang: None,
+                bentuk_f32: None,
             },
     }
 }
