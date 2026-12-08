@@ -438,6 +438,10 @@ impl Interpreter {
                 let fv = self.eval_expr(func, env)?;
                 let mut av = Vec::with_capacity(args.len());
                 for a in args { av.push(self.eval_expr(a, env)?); }
+                // N3 rencana pecahan: literal argumen untuk parameter `f32` dibulatkan dari TEKSNYA (sama dengan LLVM).
+                if let Value::Function(f) = &fv {
+                    if let Some(b) = f.bentuk_f32.as_deref() { crate::interpreter::konversi::literal_argumen(b, args, &mut av); }
+                }
                 self.call_fn_dari(fv, av, Some(func))
             }
 

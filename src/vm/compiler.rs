@@ -1152,12 +1152,14 @@ impl Compiler {
         // kembalian menyempit ke anotasinya. Tanpa sakelar atau tanpa `f32`: tidak ada instruksi tambahan.
         if crate::interpreter::konversi::f32_sungguhan() {
             use crate::interpreter::konversi::memuat_f32;
+            c.chunk.param_f32 = fd.params.iter().enumerate()
+                .filter(|(_, p)| crate::interpreter::konversi::anotasi_f32(&p.ty)).map(|(i, _)| i as u8).collect();
             for (i, p) in fd.params.iter().enumerate() {
                 if !memuat_f32(&p.ty) { continue; }
                 let b = c.chunk.add_bentuk_f32(&p.ty);
                 let lama = c.chunk.masuk_span(p.span);
                 c.chunk.emit_arg(OpCode::LoadLocal, i as u32);
-                c.chunk.emit_arg(OpCode::Sempit, b);
+                c.chunk.emit_arg(OpCode::Sempit, b | (1 << 31));
                 c.chunk.emit_arg(OpCode::SimpanBuang, i as u32);
                 c.chunk.pulih_span(lama);
             }
@@ -1171,8 +1173,8 @@ impl Compiler {
                 c.hoist_fn_bersarang(&blk.stmts)?;
                 c.compile_stmts(&blk.stmts)?;
                 if let Some(tail) = &blk.tail {
-                    match c.ret_f32.clone() {
-                        Some(t) => c.compile_value_dgn_bentuk(tail, Some(&t))?,
+                    match c.ret_f32 {
+                        Some(_) => c.compile_kembali_bentuk(tail)?,
                         None => c.compile_expr(tail)?,
                     }
                     c.chunk.emit(OpCode::Return);
@@ -1182,8 +1184,8 @@ impl Compiler {
                 c.saudara.truncate(saudara_lama);
             }
             FnBody::Expr(e) => {
-                match c.ret_f32.clone() {
-                    Some(t) => c.compile_value_dgn_bentuk(e, Some(&t))?,
+                match c.ret_f32 {
+                    Some(_) => c.compile_kembali_bentuk(e)?,
                     None => c.compile_expr(e)?,
                 }
                 c.chunk.emit(OpCode::Return);
@@ -1444,14 +1446,38 @@ impl Compiler {
     pub(crate) fn compile_value_dgn_bentuk(&mut self, e: &Expr, ty: Option<&TypeExpr>) -> CR<()> {
         use crate::interpreter::konversi as k;
         match ty {
-            Some(t) if k::f32_sungguhan() && k::memuat_f32(t) => self.kompil_bentuk(e, t),
+            Some(t) if k::f32_sungguhan() && k::memuat_f32(t) => self.kompil_bentuk(e, t, 0),
             _ => self.compile_value_expr(e),
         }
     }
 
+    /// Kembalian N4: seperti `compile_value_dgn_bentuk`, tapi galat `Sempit`-nya dilaporkan di situs PANGGILAN (bit 31),
+    /// sama dengan interpreter dan LLVM.
+    pub(crate) fn compile_kembali_bentuk(&mut self, e: &Expr) -> CR<()> {
+        use crate::interpreter::konversi as k;
+        match self.ret_f32.clone() {
+            Some(t) if k::f32_sungguhan() => self.kompil_bentuk(e, &t, 1 << 31),
+            _ => self.compile_value_expr(e),
+        }
+    }
+
+    /// N3 rencana pecahan: sebelum `Call`, literal pecahan argumen dicatat agar callee beranotasi `f32` menerimanya
+    /// dibulatkan dari teks (`ArgumenF32`). Tanpa sakelar atau tanpa literal pecahan: tidak ada instruksi.
+    pub(super) fn argumen_f32(&mut self, args: &[Expr]) {
+        if !crate::interpreter::konversi::f32_sungguhan() { return; }
+        let lit: Vec<(u8, u32)> = args.iter().enumerate()
+            .filter_map(|(i, a)| crate::interpreter::konversi::literal_f32(a).map(|f| (i, f)))
+            .map(|(i, f)| (i as u8, self.chunk.add_constant(VmValue::F32(f))))
+            .collect();
+        if lit.is_empty() { return; }
+        self.chunk.arg_f32.push((args.len() as u32, lit));
+        let ix = (self.chunk.arg_f32.len() - 1) as u32;
+        self.chunk.emit_arg(OpCode::ArgumenF32, ix);
+    }
+
     /// Literal pecahan di tempat `f32` jadi konstanta `f32` dari TEKSNYA (aturan L), juga elemen literal larik/tuple;
     /// sisanya dihitung biasa lalu `Sempit`. Sama dengan `konversi::sempitkan_ekspr` di interpreter.
-    fn kompil_bentuk(&mut self, e: &Expr, t: &TypeExpr) -> CR<()> {
+    fn kompil_bentuk(&mut self, e: &Expr, t: &TypeExpr, pemanggil: u32) -> CR<()> {
         use crate::interpreter::konversi as k;
         if k::anotasi_f32(t) {
             if let Some(f) = k::literal_f32(e) {
@@ -1461,13 +1487,13 @@ impl Compiler {
             }
         }
         if let (Expr::Array { elems, .. }, Some(el)) = (e, k::elemen_anotasi(t)) {
-            for (i, x) in elems.iter().enumerate() { self.dgn_temp(i, |c| c.kompil_bentuk(x, el))?; }
+            for (i, x) in elems.iter().enumerate() { self.dgn_temp(i, |c| c.kompil_bentuk(x, el, pemanggil))?; }
             self.chunk.emit_arg(OpCode::BuildArray, elems.len() as u32);
             return Ok(());
         }
         if let (Expr::Tuple { elems, .. }, TypeExpr::Tuple(ts)) = (e, t) {
             if !elems.is_empty() && elems.len() == ts.len() {
-                for (i, (x, tt)) in elems.iter().zip(ts).enumerate() { self.dgn_temp(i, |c| c.kompil_bentuk(x, tt))?; }
+                for (i, (x, tt)) in elems.iter().zip(ts).enumerate() { self.dgn_temp(i, |c| c.kompil_bentuk(x, tt, pemanggil))?; }
                 self.chunk.emit_arg(OpCode::BuildTuple, elems.len() as u32);
                 return Ok(());
             }
@@ -1477,7 +1503,7 @@ impl Compiler {
             let b = self.chunk.add_bentuk_f32(t);
             // Galatnya (bulat tak tepat) menunjuk ekspresinya, sama dengan interpreter.
             let lama = self.chunk.masuk_span(e.span());
-            self.chunk.emit_arg(OpCode::Sempit, b);
+            self.chunk.emit_arg(OpCode::Sempit, b | pemanggil);
             self.chunk.pulih_span(lama);
         }
         Ok(())

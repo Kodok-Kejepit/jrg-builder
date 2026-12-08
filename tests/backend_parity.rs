@@ -2130,8 +2130,23 @@ pub fn main() {
         // identik dengan LLVM P2a selama yang masuk titik N pecahan.
         assert_eq!(jalan(vm, TITIK_N, true), "0.1 f32 16777216.0 f32 300000000549775575777803994281145270272.0 [0.1, 1.0, 2.5] f32 (0.7, 3) f32 Option::Some(1.1)\n0.3 f32 1.5 0.2 f32 [0.1, 0.2, 7.0] f32\n0.1 float",
             "titik N, vm={}", vm);
+        // Keputusan Agus 2026-12-08: bulat di titik N `f32` diterima kalau TEPAT (jadi `f32`), selain itu gagal keras
+        // (`16777217`, baris terakhir tidak tercetak); literal argumen dibulatkan dari TEKSNYA, juga lewat nilai fungsi.
+        assert_eq!(jalan(vm, BULAT_F32, true), "7.0 f32 [1.0, 2.5, 16777216.0] 3.0 f32\ntrue true", "bulat dan argumen, vm={}", vm);
     }
 }
+const BULAT_F32: &str = r#"package main
+fn f(x: f32) -> f32 { x }
+pub fn main() {
+    let g = f
+    let a: f32 = 7
+    let b: []f32 = [1, 2.5, 16777216]
+    wok(a, typeof(a), b, f(3), typeof(f(3)))
+    wok(f(1.0000000596046447753906250001) == 1.0000001192092896, g(1.0000000596046447753906250001) == 1.0000001192092896)
+    let c: f32 = 16777217
+    wok("tidak sampai", c)
+}
+"#;
 const TITIK_N: &str = r#"package main
 fn tambah(a: f32, b: f32) -> f32 { return a + b }
 fn separuh(x: f32) -> f32 { x / 2 }

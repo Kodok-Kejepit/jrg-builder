@@ -428,6 +428,7 @@ impl Compiler {
                         for (i, a) in args.iter().enumerate() {
                             self.dgn_temp(1 + i, |c| c.compile_value_expr(a))?;
                         }
+                        self.argumen_f32(args);
                         let pos = self.chunk.emit_arg(OpCode::Call, argc);
                         self.catat_bila_salah_jumlah(func, args.len(), pos);
                     }
@@ -439,6 +440,7 @@ impl Compiler {
                     for (i, a) in args.iter().enumerate() {
                         self.dgn_temp(1 + i, |c| c.compile_value_expr(a))?;
                     }
+                    self.argumen_f32(args);
                     let pos = self.chunk.emit_arg(OpCode::Call, argc);
                     self.catat_bila_salah_jumlah(func, args.len(), pos);
                 }

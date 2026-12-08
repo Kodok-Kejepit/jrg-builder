@@ -557,3 +557,17 @@ pub fn sempit_kembali(b: &(Vec<Option<TypeExpr>>, Option<TypeExpr>), r: &mut cra
         }
     }
 }
+
+/// N3: argumen yang DITULIS sebagai literal pecahan untuk parameter beranotasi `f32` dibulatkan sekali dari teksnya
+/// (bukan lewat `f64`), satu aturan dengan N1 dan LLVM. Dipanggil cuma untuk fungsi yang punya anotasi `f32`.
+#[cold]
+#[inline(never)]
+pub fn literal_argumen(b: &(Vec<Option<TypeExpr>>, Option<TypeExpr>), args: &[crate::parser::Expr], av: &mut [Value]) {
+    for (i, (e, v)) in args.iter().zip(av.iter_mut()).enumerate() {
+        if let Some(Some(t)) = b.0.get(i) {
+            if anotasi_f32(t) {
+                if let Some(f) = literal_f32(e) { *v = Value::F32(f); }
+            }
+        }
+    }
+}
