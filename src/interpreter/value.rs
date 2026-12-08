@@ -165,8 +165,6 @@ pub enum Value {
         globals: crate::interpreter::Globals,
         /// `ruang` milik kode yang menciptakan closure ini (lihat `JrgFunction::ruang`).
         ruang: Option<std::sync::Arc<String>>,
-        /// N3/N4 rencana pecahan untuk closure beranotasi `f32` (`None` tanpa `JRG_F32=1` atau tanpa `f32`).
-        bentuk_f32: Option<std::sync::Arc<(Vec<Option<crate::parser::TypeExpr>>, Option<crate::parser::TypeExpr>)>>,
     },
     NativeFn(NativeFnKind),
     /// Native canvas window — Arc<Mutex<CanvasInner>>, ref-counted & thread-safe.

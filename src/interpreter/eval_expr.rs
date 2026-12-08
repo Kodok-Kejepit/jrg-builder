@@ -490,7 +490,11 @@ impl Interpreter {
                     Value::Function(f) => if let Some(b) = f.bentuk_f32.as_deref() {
                         crate::interpreter::konversi::literal_argumen(b, args, &mut av);
                     },
-                    Value::Closure { bentuk_f32: Some(b), .. } => crate::interpreter::konversi::literal_argumen(b, args, &mut av),
+                    Value::Closure { body, .. } if crate::interpreter::konversi::ada_closure_f32() => {
+                        if let Some(b) = crate::interpreter::konversi::bentuk_closure_f32(body) {
+                            crate::interpreter::konversi::literal_argumen(&b, args, &mut av);
+                        }
+                    }
                     _ => {}
                 }
                 self.call_fn_dari(fv, av, Some(func))
@@ -563,13 +567,15 @@ impl Interpreter {
                         captures.push((name, cell));
                     }
                 }
+                if crate::interpreter::konversi::f32_sungguhan() {
+                    crate::interpreter::konversi::daftar_closure_f32(body, params, ret.as_ref());
+                }
                 Ok(Value::Closure {
                     params: pnames.into(),
                     body: std::sync::Arc::clone(body),
                     captures,
                     globals: env.globals.clone(),
                     ruang: self.ruang_kini.clone(),
-                    bentuk_f32: crate::interpreter::konversi::bentuk_f32_dari(params, ret.as_ref()),
                 })
             }
 

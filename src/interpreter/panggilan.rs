@@ -91,8 +91,8 @@ impl Interpreter {
     pub fn call_fn_dari(&mut self, func: Value, args: Vec<Value>, callee: Option<&Expr>) -> EvalResult {
         match func {
             Value::Function(f) => self.call_jrg(f, args),
-            Value::Closure { params, body, captures, globals, ruang, bentuk_f32 } =>
-                self.call_closure(params, body, captures, globals, ruang, args, bentuk_f32),
+            Value::Closure { params, body, captures, globals, ruang } =>
+                self.call_closure(params, body, captures, globals, ruang, args),
             Value::NativeFn(k) => {
                 super::builtin::aritas::periksa(&k, args.len(), callee)
                     .map_err(|e| Signal::RuntimeError(RuntimeError::new(e)))?;
@@ -286,8 +286,10 @@ impl Interpreter {
         globals: crate::interpreter::Globals,
         ruang: Option<std::sync::Arc<String>>,
         args: Vec<Value>,
-        bentuk: Option<std::sync::Arc<(Vec<Option<crate::parser::TypeExpr>>, Option<crate::parser::TypeExpr>)>>,
     ) -> EvalResult {
+        let bentuk = if crate::interpreter::konversi::ada_closure_f32() {
+            crate::interpreter::konversi::bentuk_closure_f32(&body)
+        } else { None };
         if params.len() != args.len() {
             // Diperiksa SEBELUM `enter`, jadi jalur gagal ini tidak pernah
             // meninggalkan frame yang tidak pernah ditutup.

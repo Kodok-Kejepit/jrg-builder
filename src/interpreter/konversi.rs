@@ -686,3 +686,35 @@ pub fn sempit_payload(tipe: &str, varian: &str, args: Vec<Value>) -> Result<Vec<
         None => Ok(v),
     }).collect()
 }
+
+/// Bentuk N3/N4 closure beranotasi `f32`, registri PROSES berkunci alamat badannya (badan dipegang supaya alamatnya
+/// tidak dipakai ulang) — `Value::Closure` tidak membesar, closure biasa cuma membayar satu baca atom.
+type BentukFn = std::sync::Arc<(Vec<Option<TypeExpr>>, Option<TypeExpr>)>;
+static ADA_CLOSURE_F32: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+fn tabel_closure_f32() -> &'static std::sync::Mutex<std::collections::HashMap<usize, (std::sync::Arc<crate::parser::Expr>, BentukFn)>> {
+    static T: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<usize, (std::sync::Arc<crate::parser::Expr>, BentukFn)>>> =
+        std::sync::OnceLock::new();
+    T.get_or_init(Default::default)
+}
+#[inline]
+pub fn ada_closure_f32() -> bool { ADA_CLOSURE_F32.load(std::sync::atomic::Ordering::Relaxed) }
+/// Catat bentuk closure ber-badan `body` (cuma kalau anotasinya memuat `f32`, di bawah sakelar).
+pub fn daftar_closure_f32(body: &std::sync::Arc<crate::parser::Expr>, ps: &[crate::parser::FnParam], ret: Option<&TypeExpr>) {
+    let Some(b) = bentuk_f32_dari(ps, ret) else { return };
+    let kunci = std::sync::Arc::as_ptr(body) as usize;
+    let mut t = tabel_closure_f32().lock().unwrap_or_else(|p| p.into_inner());
+    t.entry(kunci).or_insert_with(|| (std::sync::Arc::clone(body), b));
+    ADA_CLOSURE_F32.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+#[cold]
+#[inline(never)]
+pub fn bentuk_closure_f32(body: &std::sync::Arc<crate::parser::Expr>) -> Option<BentukFn> {
+    tabel_closure_f32().lock().unwrap_or_else(|p| p.into_inner())
+        .get(&(std::sync::Arc::as_ptr(body) as usize)).map(|(_, b)| std::sync::Arc::clone(b))
+}
+
+/// N2: ada penugasan yang ditandai pengurai (`AssignStmt::bentuk_f32`) — satu baca atom sebelum `OnceLock`-nya.
+static ADA_TUGAS_F32: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+#[inline]
+pub fn ada_tugas_f32() -> bool { ADA_TUGAS_F32.load(std::sync::atomic::Ordering::Relaxed) }
+pub fn tandai_tugas_f32() { ADA_TUGAS_F32.store(true, std::sync::atomic::Ordering::Relaxed) }

@@ -406,7 +406,10 @@ impl Pemeriksa {
     fn penugasan(&mut self, a: &AssignStmt) {
         for v in &a.values { self.ekspr(v) }
         if self.f32 && a.targets.len() == 1 && a.values.len() == 1 {
-            if let Some(t) = self.bentuk_sasaran(&a.targets[0]) { let _ = a.bentuk_f32.set(t); }
+            if let Some(t) = self.bentuk_sasaran(&a.targets[0]) {
+                let _ = a.bentuk_f32.set(t);
+                crate::interpreter::konversi::tandai_tugas_f32();
+            }
         }
         for t in &a.targets {
             // `_ = …` membuang nilainya; `_ += 1` dan `_[0] = 1` MEMBACA `_`.
