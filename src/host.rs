@@ -71,6 +71,14 @@ mod imp {
                 use std::io::IsTerminal;
                 let baris = std::env::var("JRG_STDOUT").is_ok_and(|v| v == "baris");
                 let m = if baris || io::stdout().is_terminal() { 1 } else { 2 };
+                if m == 2 && MODE.compare_exchange(0, 2, Ordering::Relaxed, Ordering::Relaxed).is_ok() {
+                    // Jalur keluar mana pun (`process::exit` di `jrgm`, akhir `main`, penyunting) menguras penampung:
+                    // `atexit` libc, bukan daftar situs yang harus diingat satu per satu.
+                    extern "C" { fn atexit(cb: extern "C" fn()) -> i32; }
+                    extern "C" fn kuras_di_akhir() { siram_panik() }
+                    unsafe { atexit(kuras_di_akhir); }
+                    return true;
+                }
                 MODE.store(m, Ordering::Relaxed);
                 m == 2
             }
