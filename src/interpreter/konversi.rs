@@ -571,3 +571,26 @@ pub fn literal_argumen(b: &(Vec<Option<TypeExpr>>, Option<TypeExpr>), args: &[cr
         }
     }
 }
+
+/// N5 untuk VM: field beranotasi `f32` per nama struct (sudah diratakan dengan leluhurnya), registri PROSES — dibaca
+/// `Vm::set_field` lewat `ada_struct_f32` (satu baca atom) sebelum menyentuh tabelnya.
+static ADA_STRUCT_F32: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+fn tabel_struct_f32() -> &'static std::sync::Mutex<std::collections::HashMap<String, Vec<(String, TypeExpr)>>> {
+    static T: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, Vec<(String, TypeExpr)>>>> =
+        std::sync::OnceLock::new();
+    T.get_or_init(Default::default)
+}
+#[inline]
+pub fn ada_struct_f32() -> bool { ADA_STRUCT_F32.load(std::sync::atomic::Ordering::Relaxed) }
+pub fn daftar_struct_f32(nama: &str, field: Vec<(String, TypeExpr)>) {
+    if field.is_empty() { return; }
+    tabel_struct_f32().lock().unwrap_or_else(|p| p.into_inner()).insert(nama.to_string(), field);
+    ADA_STRUCT_F32.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+/// Anotasi `f32` field `field` struct `nama`, dari registri proses.
+#[cold]
+#[inline(never)]
+pub fn tipe_field_struct_f32(nama: &str, field: &str) -> Option<TypeExpr> {
+    tabel_struct_f32().lock().unwrap_or_else(|p| p.into_inner()).get(nama)?
+        .iter().find(|(f, _)| f == field).map(|(_, t)| t.clone())
+}

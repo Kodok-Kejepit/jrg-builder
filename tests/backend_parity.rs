@@ -2137,8 +2137,30 @@ pub fn main() {
         // bayangan `for` tidak ikut), keluaran sama dengan LLVM.
         assert_eq!(jalan(vm, N2_F32, true), "0.1 f32\n0.2 f32\n0.3 f32\n[0.1, 1.6] f32 f32\n(0.1, 2) f32\n0.2 f32\n0 int\n7.0 f32",
             "N2, vm={}", vm);
+        // N5: field struct beranotasi `f32` — literal, default, warisan, tulis field biasa dan gabungan.
+        assert_eq!(jalan(vm, N5_F32, true), "false f32 0.1 f32\n0.1 f32 [0.1, 2.0] f32\nf32 false\n0.2 f32\n1.0 f32 0.25 f32",
+            "N5, vm={}", vm);
     }
 }
+const N5_F32: &str = r#"package main
+struct T { pub v: f32, pub n: int, pub xs: []f32 = [1.5] }
+struct U: T { pub w: f32 = 0.25 }
+pub fn main() {
+    let d = 0.1
+    let t = T { v: d, n: 3 }
+    wok(t.v == d, typeof(t.v), t.v, typeof(t.xs[0]))
+    var p = T { v: 0.1, n: 2, xs: [d, 2] }
+    wok(p.v, typeof(p.v), p.xs, typeof(p.xs[1]))
+    p.v = d
+    wok(typeof(p.v), p.v == d)
+    p.v += d
+    wok(p.v, typeof(p.v))
+    let u = U { v: 1, n: 0 }
+    wok(u.v, typeof(u.v), u.w, typeof(u.w))
+    p.v = 16777217
+    wok("tidak sampai")
+}
+"#;
 const N2_F32: &str = r#"package main
 pub fn main() {
     var b: f32 = 1.0

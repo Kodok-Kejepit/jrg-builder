@@ -578,6 +578,16 @@ pub(crate) fn collect_struct_defs(file: &ParsedFile, namespace: Option<&str>) {
         }),
     );
     STRUCT_DEFS.with(|registry| *registry.borrow_mut() = defs);
+    // N5: field `f32` tiap struct berkas ini (diratakan dengan leluhurnya) untuk `Vm::set_field`.
+    if crate::interpreter::konversi::f32_sungguhan() {
+        for item in &file.items {
+            if let Item::Struct(decl) = item {
+                let f32: Vec<_> = resolved_struct_fields(&decl.name).into_iter()
+                    .filter(|f| crate::interpreter::konversi::memuat_f32(&f.ty)).map(|f| (f.name, f.ty)).collect();
+                crate::interpreter::konversi::daftar_struct_f32(&decl.name, f32);
+            }
+        }
+    }
 }
 
 pub(crate) fn resolved_struct_fields(name: &str) -> Vec<crate::parser::StructField> {

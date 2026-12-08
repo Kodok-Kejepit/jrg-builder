@@ -264,6 +264,8 @@ impl Interpreter {
                         None => Value::Nil,
                     }));
                 };
+                // N5: field beranotasi `f32` menyempit saat ditulis (`p.v = d`, `p.v += d`).
+                let baru = if me.ada_struct_f32 { me.sempit_tulis_field(name, nama, baru)? } else { baru };
                 fields.insert(nama.clone(), baru);
             }
             Langkah::Index(ixv, _) => { let wadah = if matches!(kursor, Value::Tuple(_)) { "tuple" } else { "array" };

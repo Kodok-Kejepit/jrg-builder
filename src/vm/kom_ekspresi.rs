@@ -130,7 +130,9 @@ impl Compiler {
             // Nilai field juga penyerahan nilai: `P { isi: a }` tidak boleh membuat
             // struct yang field-nya beralias ke `a`.
             let tumpuk = spread.is_some() as usize + i;
-            self.dgn_temp(tumpuk, |c| c.compile_value_expr(&field.value))?;
+            // N5: field beranotasi `f32` menyempit di sini (literal dari teksnya), tanpa biaya saat jalan.
+            let ty = declared_fields.iter().find(|d| d.name == field.name).map(|d| d.ty.clone());
+            self.dgn_temp(tumpuk, |c| c.compile_value_dgn_bentuk(&field.value, ty.as_ref()))?;
         }
         // Default sesudah field yang ditulis, sama dengan dua mesin lain.
         let mut default_count = 0usize;
@@ -142,7 +144,11 @@ impl Compiler {
                 if let Some(default) = &declared.default {
                     kunci.push(declared.name.as_str().into());
                     let tumpuk = fields.len() + default_count;
-                    self.dgn_temp(tumpuk, |c| c.compile_expr(default))?;
+                    let ty = declared.ty.clone();
+                    self.dgn_temp(tumpuk, |c| match crate::interpreter::konversi::memuat_f32(&ty) {
+                        true => c.compile_value_dgn_bentuk(default, Some(&ty)),
+                        false => c.compile_expr(default),
+                    })?;
                     default_count += 1;
                 }
             }
