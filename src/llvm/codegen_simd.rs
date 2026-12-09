@@ -346,6 +346,10 @@ impl Codegen {
     pub(crate) fn negasi_vektor(&mut self, v: &Val, nama: &'static str) -> Val {
         let j = Jenis::dari_nama(nama).expect("nama vektor terdaftar");
         if let Err(m) = simd::negasi(&simd::Lajur::nol(j)) { return self.gagal_vektor(&m, v.ty.clone()); }
+        // Acuan sudah menjawab `-` lajur bulat (#1502); di LLVM celah yang gagal keras sampai lajur bulat Yoga masuk.
+        if j.isi != simd::Isi::Pecahan {
+            return self.gagal_vektor(&format!("`-` atas lajur bulat `{}` belum ada di backend LLVM", nama), v.ty.clone());
+        }
         let r = self.fresh("vn.");
         self.emit(format!("{} = fneg {} {}", r, v.ty.llvm_ty(), v.text));
         Val { text: r, ty: v.ty.clone() }
@@ -380,6 +384,10 @@ impl Codegen {
             _ => simd::Operand::Skalar(simd::Skalar::F64(0.0)),
         }).collect();
         if let Some(Err(m)) = simd::metode(method, &nol, &ops) { return Ok(self.gagal_vektor(&m, hasil_ty)); }
+        if j.isi != simd::Isi::Pecahan {
+            return Err(super::galat::tandai(span, format!(
+                "method `{}` atas lajur bulat `{}` belum ada di backend LLVM", method, nama)));
+        }
         // Acuan yang belum menolak vektor jenis lain membacanya lajur demi lajur tanpa suara; LLVM menolak saat kompilasi.
         if let Some(m) = beda {
             return Err(super::galat::tandai(span, format!(

@@ -2483,6 +2483,15 @@ pub fn main() {
             }
         }
     }
+    // `json::pretty` menjabarkan vektor seperti larik angka (keputusan Agus): sama dengan larik yang sama.
+    std::fs::write(&file, "package main\npub fn main() {\n    wok(json::pretty([f64x2(0.1, 2)]))\n    wok(json::pretty(i32x4(1, 2, 3, 4), 4) == json::pretty([1, 2, 3, 4], 4))\n}\n").expect("tulis");
+    for vm in [false, true] {
+        let mut cmd = Command::new(jrgc());
+        cmd.arg(&file).env("JRG_SIMD", "1").env("JRG_SOPAN", "1");
+        if vm { cmd.arg("--vm"); }
+        let out = jalankan_berbatas(cmd);
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "[\n  [\n    0.1,\n    2.0\n  ]\n]\ntrue", "pretty, vm={}", vm);
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 
