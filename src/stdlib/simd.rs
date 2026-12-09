@@ -6,7 +6,7 @@ use crate::vm::value::VmValue;
 use crate::vm::Vm;
 
 /// Satu nilai bahasa jadi skalar lajur; aturan tiap lajur di `Lajur::tulis`.
-fn skalar(v: &VmValue) -> Result<Skalar, String> {
+pub(crate) fn skalar(v: &VmValue) -> Result<Skalar, String> {
     Ok(match v {
         VmValue::F32(f) => Skalar::F32(*f),
         VmValue::Float(f) => Skalar::F64(*f),
@@ -23,7 +23,7 @@ fn buat(nama: &str, a: &[VmValue]) -> Result<VmValue, String> {
     if a.len() < n { return Err(crate::interpreter::arity::pesan_kurang(nama, n, Some(n), a.len(), None)); }
     let mut l = Lajur::nol(jenis);
     for (i, x) in a.iter().enumerate() { l.tulis(i, skalar(x)?)?; }
-    Ok(VmValue::Vektor(std::sync::Arc::new(l)))
+    Ok(VmValue::Vektor(std::sync::Arc::new(std::sync::Mutex::new(l))))
 }
 
 macro_rules! konstruktor {

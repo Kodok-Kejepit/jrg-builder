@@ -2364,6 +2364,37 @@ pub fn main() {
         let o = jalankan_berbatas(tanpa);
         assert!(!o.status_sukses && String::from_utf8_lossy(&o.stderr).contains("f32x4"), "tanpa sakelar, vm={}", vm);
     }
+    // Tulis lajur (keputusan 2026-12-10: VM `Arc<Mutex<Lajur>>` seperti tuple): salinan sebelum tulis tidak ikut berubah,
+    // vektor di dalam larik dan tuple bisa ditulis, operator gabungan, NaN di lajur membuat `n == n` palsu.
+    const TULIS: &str = r#"package main
+pub fn main() {
+    var a = f32x4(1.0, 2.0, 3.0, 4.0)
+    let b = a
+    a[0] = 9
+    a[-1] += 0.5
+    wok(a, b)
+    var xs = [i32x4(1, 2, 3, 4), i32x4(5, 6, 7, 8)]
+    let ys = xs
+    xs[0][1] = 20
+    wok(xs, ys)
+    var t = (u8x16(0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0), 1)
+    t.0[1] = 255
+    wok(t)
+    let n = f64x2(0.0 / 0.0, 1.0)
+    wok(n == n)
+    a[1] = 16777217
+}
+"#;
+    const TULIS_HARAP: &str = "f32x4(9.0, 2.0, 3.0, 4.5) f32x4(1.0, 2.0, 3.0, 4.0)\n[i32x4(1, 20, 3, 4), i32x4(5, 6, 7, 8)] [i32x4(1, 2, 3, 4), i32x4(5, 6, 7, 8)]\n(u8x16(0, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0), 1)\nfalse";
+    std::fs::write(&file, TULIS).expect("tulis");
+    for vm in [false, true] {
+        let mut cmd = Command::new(jrgc());
+        cmd.arg(&file).env("JRG_SIMD", "1").env("JRG_SOPAN", "1");
+        if vm { cmd.arg("--vm"); }
+        let out = jalankan_berbatas(cmd);
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), TULIS_HARAP, "tulis lajur, vm={}", vm);
+        assert!(String::from_utf8_lossy(&out.stderr).contains("bilangan bulat `16777217`"), "vm={}", vm);
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 

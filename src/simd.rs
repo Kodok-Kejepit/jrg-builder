@@ -1,6 +1,6 @@
 // src/simd.rs — vektor SIMD (rencana pecahan P3, sakelar `JRG_SIMD=1`): SATU definisi lajur untuk interpreter dan VM.
-// Nilai biasa tanpa alias: `Value::Vektor`/`VmValue::Vektor` memegang `Arc<Lajur>` yang sama, jadi jembatan O(1) dan
-// `Value` tidak membesar. Aturan tiap lajur = aturan skalar (bulat tepat di lebarnya, `f32` dibulatkan ke terdekat).
+// Nilai biasa tanpa alias: `Value::Vektor` memegang `Arc<Lajur>` (tulis lajur lewat `Arc::make_mut`), `VmValue::Vektor`
+// `Arc<Mutex<Lajur>>` seperti tuple — jalur tulis VM mengubah di tempat sesudah `pisahkan` (keputusan 2026-12-10). Aturan tiap lajur = aturan skalar (bulat tepat di lebarnya, `f32` dibulatkan ke terdekat).
 
 use std::fmt;
 

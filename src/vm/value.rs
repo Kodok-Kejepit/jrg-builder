@@ -56,7 +56,7 @@ pub enum VmValue {
     /// varian lain yang dibaca JIT tidak bergeser.
     F32(f32),
     /// Vektor SIMD (P3) — `Arc<Lajur>` yang sama dengan `Value::Vektor`.
-    Vektor(Arc<crate::simd::Lajur>),
+    Vektor(Arc<Mutex<crate::simd::Lajur>>),
 }
 
 /// Penyimpanan larik dan tuple: isinya plus penanda jenis isi untuk JIT (`JENIS_*`). Pinjaman tulis lewat `DerefMut`
@@ -521,6 +521,7 @@ impl VmValue {
                 VmValue::Map(Arc::new(Peta::baru(label, isi)))
             }
             VmValue::Tuple(t) => VmValue::tuple(isi_tuple(t).iter().map(|v| v.deep_copy()).collect()),
+            VmValue::Vektor(v) => VmValue::Vektor(Arc::new(Mutex::new(v.lock().unwrap_or_else(|p| p.into_inner()).clone()))),
             // Sel binding tidak pernah sampai ke sini lewat jalur normal (`LoadLocal`
             // sudah men-deref-nya).
             VmValue::Cell(c) => c.lock().unwrap_or_else(|p| p.into_inner()).deep_copy(),
@@ -530,7 +531,7 @@ impl VmValue {
 
     /// Apakah nilai ini punya penyimpanan yang bisa beralias?
     pub fn bisa_beralias(&self) -> bool {
-        matches!(self, VmValue::Array(_) | VmValue::Map(_) | VmValue::Tuple(_) | VmValue::Cell(_))
+        matches!(self, VmValue::Array(_) | VmValue::Map(_) | VmValue::Tuple(_) | VmValue::Cell(_) | VmValue::Vektor(_))
     }
 
     /// Pastikan penyimpanan nilai ini cuma dimiliki DIA SENDIRI, dengan
@@ -549,6 +550,10 @@ impl VmValue {
             VmValue::Tuple(t) if Arc::strong_count(t) > 1 => {
                 let isi = isi_tuple(t);
                 *self = VmValue::tuple(isi);
+            }
+            VmValue::Vektor(v) if Arc::strong_count(v) > 1 => {
+                let isi = v.lock().unwrap_or_else(|p| p.into_inner()).clone();
+                *self = VmValue::Vektor(Arc::new(Mutex::new(isi)));
             }
             // Skalar/teks/fungsi tidak punya penyimpanan yang bisa ditulis di tempat;
             // `Cell` justru HARUS tetap dibagi — ia satu-satunya alias yang disengaja …
@@ -790,7 +795,7 @@ impl VmValue {
             VmValue::ExternFn(_) => "extern_fn",
             VmValue::Float(_)    => "float",
             VmValue::F32(_)      => "f32",
-            VmValue::Vektor(v)   => v.jenis.nama(),
+            VmValue::Vektor(v)   => v.lock().unwrap_or_else(|p| p.into_inner()).jenis.nama(),
             VmValue::Str(_)      => "string",
             // Tiga konstanta, bukan `format!`: fungsi ini menjawab `&'static str`.
             VmValue::Canvas(_) => "canvas",
@@ -1029,7 +1034,9 @@ impl VmValue {
             // Dua array numerik sama kalau ISINYA sama — sama seperti `Value::Array`,
             // dan bukan sekadar kalau kebetulan berbagi penyimpanan.
             (VmValue::Nd(a),    VmValue::Nd(b))    => a == b,
-            (VmValue::Vektor(a), VmValue::Vektor(b)) => a.sama(b),
+            // Satu penyimpanan: dikunci SEKALI (dua kunci = buntu) dan ISINYA dibandingkan — NaN tetap tidak sama.
+            (VmValue::Vektor(a), VmValue::Vektor(b)) if Arc::ptr_eq(a, b) => { let x = a.lock().unwrap_or_else(|p| p.into_inner()); x.sama(&x) }
+            (VmValue::Vektor(a), VmValue::Vektor(b)) => { let x = a.lock().unwrap_or_else(|p| p.into_inner()).clone(); x.sama(&b.lock().unwrap_or_else(|p| p.into_inner())) }
             // Handle dibandingkan lewat IDENTITASNYA, bukan isinya —
             // dua jendela berbeda yang kebetulan menampilkan hal yang sama
             // tetap dua jendela. Aturan yang sama dengan interpreter.
@@ -1205,7 +1212,7 @@ impl fmt::Display for VmValue {
                 else { write!(f, "{}", n) }
             }
             VmValue::F32(n)       => f.write_str(&crate::json_inti::tampil_f32(*n)),
-            VmValue::Vektor(v)    => write!(f, "{}", v),
+            VmValue::Vektor(v)    => write!(f, "{}", v.lock().unwrap_or_else(|p| p.into_inner())),
             VmValue::Str(s)       => write!(f, "{}", s),
             VmValue::Nd(a)        => write!(f, "{}", a),
             VmValue::Canvas(c)    => {
