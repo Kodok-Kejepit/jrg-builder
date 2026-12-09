@@ -186,8 +186,12 @@ fn pecahan(s: Skalar) -> f64 {
 fn ke_lajur(jenis: Jenis, x: f64) -> Skalar { if jenis.lebar == 32 { Skalar::F32(x as f32) } else { Skalar::F64(x) } }
 
 fn wajib_pecahan(jenis: Jenis, apa: &str) -> Result<(), String> {
-    if jenis.isi == Isi::Pecahan { return Ok(()); }
-    Err(format!("{} atas `{}`: aritmetika lajur bulat dan penanda belum ada (rencana P3c)", apa, jenis.nama()))
+    match jenis.isi {
+        Isi::Pecahan => Ok(()),
+        Isi::Penanda => Err(format!("{} atas `{}`: penanda bukan bilangan — ia cuma punya `& | ^`, `all`, `any` dan \
+                                     `select`", apa, jenis.nama())),
+        _ => Err(format!("{} atas `{}`: cuma untuk lajur pecahan", apa, jenis.nama())),
+    }
 }
 
 /// Operand sebagai vektor berjenis `jenis` (skalar di-splat dengan aturan lajur).
@@ -222,6 +226,9 @@ pub fn biner(op: Op, a: Operand, b: Operand) -> Result<Lajur, String> {
 
 /// `-v` per lajur.
 pub fn negasi(v: &Lajur) -> Result<Lajur, String> {
+    if matches!(v.jenis.isi, Isi::Bulat | Isi::TakBertanda) {
+        return per_lajur_bulat(v, |x| (x.checked_neg(), format!("-({})", x)));
+    }
     wajib_pecahan(v.jenis, "`-`")?;
     let mut h = Lajur::nol(v.jenis);
     for i in 0..v.jenis.n as usize { h.tulis(i, ke_lajur(v.jenis, -pecahan(v.baca(i))))?; }
@@ -261,6 +268,8 @@ pub fn metode(nama: &str, v: &Lajur, arg: &[Operand]) -> Option<Result<MetodeHas
         Ok(MetodeHasil::Vektor(h))
     };
     let r = match nama {
+        "sum" | "min_lane" | "max_lane" | "abs" | "min" | "max" if matches!(v.jenis.isi, Isi::Bulat | Isi::TakBertanda) =>
+            metode_bulat(nama, v, arg, &jumlah),
         "sum" | "min_lane" | "max_lane" | "abs" | "sqrt" | "min" | "max" | "fma" => (|| {
             wajib_pecahan(v.jenis, &format!("`{}`", nama))?;
             match nama {
@@ -479,3 +488,64 @@ pub fn metode_p3c(nama: &str, v: &Lajur, arg: &[Operand]) -> Option<Result<Metod
 /// Nama method P3c.
 pub const METODE_P3C: &[&str] = &["wrap_add", "wrap_sub", "wrap_mul", "lanes_eq", "lanes_ne", "lanes_lt", "lanes_le",
     "lanes_gt", "lanes_ge", "all", "any", "select"];
+
+// ── Reduksi dan method lajur bulat (aturan skalar 64 bit: luapan gagal keras, tidak pernah membungkus) ─────────
+
+/// Kalimat luapan per lajur untuk operasi satu operand (`-x`, `abs`).
+pub fn pesan_luber_lajur_satu(j: Jenis, i: usize, apa: impl std::fmt::Display) -> String {
+    let (lo, hi) = batas(j);
+    format!("lajur ke-{} `{}`: hasil `{}` di luar {}..{}", i, j.nama(), apa, lo, hi)
+}
+
+/// Kalimat luapan hasil antara reduksi `sum` (urutan separuh-lipat, sama dengan LLVM).
+pub fn pesan_luber_sum(j: Jenis, x: impl std::fmt::Display, y: impl std::fmt::Display) -> String {
+    let (lo, hi) = batas(j);
+    format!("`sum` atas `{}`: hasil antara `{} + {}` di luar {}..{}", j.nama(), x, y, lo, hi)
+}
+
+fn per_lajur_bulat(v: &Lajur, f: impl Fn(i128) -> (Option<i128>, String)) -> Result<Lajur, String> {
+    let (lo, hi) = batas(v.jenis);
+    let mut h = Lajur::nol(v.jenis);
+    for i in 0..v.jenis.n as usize {
+        let (r, apa) = f(bulat(v.baca(i)));
+        match r {
+            Some(r) if (lo..=hi).contains(&r) => h.tulis(i, Skalar::Bulat(r))?,
+            _ => return Err(pesan_luber_lajur_satu(v.jenis, i, apa)),
+        }
+    }
+    Ok(h)
+}
+
+fn metode_bulat(nama: &str, v: &Lajur, arg: &[Operand], jumlah: &dyn Fn(usize) -> Result<(), String>)
+    -> Result<MetodeHasil, String> {
+    let n = v.jenis.n as usize;
+    let lipat_bulat = |f: &dyn Fn(i128, i128) -> Result<i128, String>| -> Result<Skalar, String> {
+        let mut x: Vec<i128> = (0..n).map(|i| bulat(v.baca(i))).collect();
+        while x.len() > 1 {
+            let h = x.len() / 2;
+            x = (0..h).map(|i| f(x[i], x[i + h])).collect::<Result<_, _>>()?;
+        }
+        Ok(Skalar::Bulat(x[0]))
+    };
+    match nama {
+        "sum" => {
+            jumlah(0)?;
+            let (lo, hi) = batas(v.jenis);
+            lipat_bulat(&|a, b| Some(a + b).filter(|r| (lo..=hi).contains(r))
+                .ok_or_else(|| pesan_luber_sum(v.jenis, a, b))).map(MetodeHasil::Skalar)
+        }
+        "min_lane" => { jumlah(0)?; lipat_bulat(&|a, b| Ok(a.min(b))).map(MetodeHasil::Skalar) }
+        "max_lane" => { jumlah(0)?; lipat_bulat(&|a, b| Ok(a.max(b))).map(MetodeHasil::Skalar) }
+        "abs" => { jumlah(0)?; per_lajur_bulat(v, |x| (Some(x.abs()), format!("abs({})", x))).map(MetodeHasil::Vektor) }
+        _ => {
+            jumlah(1)?;
+            let w = sebagai_vektor(&arg[0], v.jenis)?;
+            let mut h = Lajur::nol(v.jenis);
+            for i in 0..n {
+                let (a, b) = (bulat(v.baca(i)), bulat(w.baca(i)));
+                h.tulis(i, Skalar::Bulat(if nama == "min" { a.min(b) } else { a.max(b) }))?;
+            }
+            Ok(MetodeHasil::Vektor(h))
+        }
+    }
+}

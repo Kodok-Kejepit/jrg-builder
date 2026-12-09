@@ -2457,6 +2457,14 @@ pub fn main() {
     for (src, harap) in [
         ("package main\npub fn main() {\n    wok(f32x4(1, 2, 3, 4).min(f64x2(0.5, 9)))\n}\n", "vektor `f32x4` dan `f64x2` harus sejenis"),
         ("package main\npub fn main() {\n    wok(i32x4(1, 2, 3, 4)[1.0])\n}\n", "tidak bisa index `i32x4` dengan `float`"),
+        // Lajur bulat dibuka (bukan dijanjikan): negasi, `sum`, `min_lane`/`max_lane`, `abs`, `min`/`max` berperiksa
+        // seperti skalar 64 bit; luapan gagal keras menyebut lajurnya (reduksi: hasil antara, urutan separuh-lipat).
+        ("package main\npub fn main() {\n    let a = i32x4(5, -7, 2147483647, -2147483647)\n    wok(-a, a.abs(), a.min_lane(), a.max_lane(), a.min(0), a.max(i32x4(9, 9, 9, 9)))\n    wok(i32x4(1, 2, 3, 4).sum(), u8x16(1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16).sum(), i32x4(2147483647, 1, -5, 0).sum())\n    wok(i32x4(2147483647, 1, 1, 0).sum())\n}\n",
+         "`sum` atas `i32x4`: hasil antara `2147483647 + 1` di luar -2147483648..2147483647"),
+        ("package main\npub fn main() {\n    wok(-i32x4(-2147483648, 0, 0, 0))\n}\n", "lajur ke-0 `i32x4`: hasil `-(-2147483648)` di luar"),
+        ("package main\npub fn main() {\n    wok(i8x16(-128,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0).abs())\n}\n", "lajur ke-0 `i8x16`: hasil `abs(-128)` di luar -128..127"),
+        ("package main\npub fn main() {\n    wok(i32x4(1, 2, 3, 4).sqrt())\n}\n", "`sqrt` atas `i32x4`: cuma untuk lajur pecahan"),
+        ("package main\npub fn main() {\n    wok(m32x4(true, false, true, true))\n}\n", "penanda `m32x4` tidak punya konstruktor"),
         // Penanda yang dibuat bandingan bukan angka: tidak bisa ditambah (kalimat P3c).
         ("package main\nfn dua(v: f32x4) -> f32x4 { v * 2 }\npub fn main() {\n    let a: f32x4 = f32x4(1, 2, 3, 4)\n    let m: m32x4 = a.lanes_gt(2.0)\n    wok(dua(a), m)\n    wok(m + m)\n}\n",
          "penanda cuma untuk"),
@@ -2470,6 +2478,9 @@ pub fn main() {
             let out = jalankan_berbatas(cmd);
             assert!(!out.status_sukses && String::from_utf8_lossy(&out.stderr).contains(harap),
                 "vm={}: {}", vm, String::from_utf8_lossy(&out.stderr));
+            if harap.starts_with("`sum` atas `i32x4`") {
+                assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "i32x4(-5, 7, -2147483647, 2147483647) i32x4(5, 7, 2147483647, 2147483647) -2147483647 2147483647 i32x4(0, -7, 0, -2147483647) i32x4(9, 9, 2147483647, 9)\n10 136 2147483643", "vm={}", vm);
+            }
         }
     }
     let _ = std::fs::remove_dir_all(&dir);
