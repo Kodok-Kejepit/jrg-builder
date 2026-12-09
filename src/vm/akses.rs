@@ -369,6 +369,8 @@ fn pesan_map_hilang(label: &Label, g: &crate::vm::value::IsiPeta, k: &str) -> St
 
     pub(crate) fn get_index(&self, obj: &VmValue, idx: &VmValue, sp: Option<crate::lexer::Span>) -> VmResult<VmValue> {
         match (obj, idx) {
+            (VmValue::Vektor(v), VmValue::Int(i)) => crate::simd::indeks(v.jenis, *i)
+                .map(|k| crate::vm::value::skalar_vm(v.baca(k))).map_err(|m| VmError::at(m, sp)),
             (VmValue::Array(a), VmValue::Int(i)) => {
                 let v = a.lock().unwrap();
                 let i = norm_idx(*i, v.len(), "array", "elemen", sp)?;
