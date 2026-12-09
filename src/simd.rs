@@ -314,7 +314,7 @@ pub const METODE: &[&str] = &["sum", "min_lane", "max_lane", "abs", "sqrt", "min
 pub enum OpBulat { Tambah, Kurang, Kali, Bagi, Sisa, Dan, Atau, Xor, GeserKiri, GeserKanan }
 
 impl OpBulat {
-    fn simbol(self) -> &'static str {
+    pub fn simbol(self) -> &'static str {
         match self {
             OpBulat::Tambah => "+", OpBulat::Kurang => "-", OpBulat::Kali => "*", OpBulat::Bagi => "/",
             OpBulat::Sisa => "%", OpBulat::Dan => "&", OpBulat::Atau => "|", OpBulat::Xor => "^",
@@ -334,10 +334,26 @@ fn batas(j: Jenis) -> (i128, i128) {
 fn bulat(s: Skalar) -> i128 { match s { Skalar::Bulat(n) => n, Skalar::Bool(b) => b as i128, Skalar::F32(f) => f as i128, Skalar::F64(f) => f as i128 } }
 
 /// Kalimat luapan per lajur — satu tempat untuk dua mesin (pola `pesan_luber`).
-pub fn pesan_luber_lajur(j: Jenis, i: usize, op: &str, x: i128, y: i128) -> String {
+pub fn pesan_luber_lajur(j: Jenis, i: impl fmt::Display, op: &str, x: impl fmt::Display, y: impl fmt::Display) -> String {
     let (lo, hi) = batas(j);
     format!("lajur ke-{} `{}`: hasil `{} {} {}` di luar {}..{} — pakai `wrap_add`/`wrap_sub`/`wrap_mul` kalau memang \
              mau membungkus", i, j.nama(), x, op, y, lo, hi)
+}
+
+/// Bagi/sisa dengan nol di lajur `i`.
+pub fn pesan_nol_lajur(j: Jenis, i: impl fmt::Display, p: impl fmt::Display, op: OpBulat) -> String {
+    format!("lajur ke-{} `{}`: `{} {} 0` — tidak bisa {} dengan nol", i, j.nama(), p, op.simbol(),
+        if op == OpBulat::Bagi { "bagi" } else { "cari sisa bagi" })
+}
+
+/// Geseran di luar `0..lebar` di lajur `i`.
+pub fn pesan_geser_lajur(j: Jenis, i: impl fmt::Display, q: impl fmt::Display) -> String {
+    format!("lajur ke-{} `{}`: geser `{}` di luar 0..{}", i, j.nama(), q, j.lebar - 1)
+}
+
+/// `<<` yang membuang bit di lajur `i`.
+pub fn pesan_buang_lajur(j: Jenis, i: impl fmt::Display, p: impl fmt::Display, q: impl fmt::Display) -> String {
+    format!("lajur ke-{} `{}`: `{} << {}` membuang bit — tulis `wrap_mul` atau perkecil geserannya", i, j.nama(), p, q)
 }
 
 /// Operator bulat atas dua operand (vektor sejenis, atau vektor dan skalar di-splat). Luapan, bagi nol, geser di luar
@@ -374,21 +390,17 @@ pub fn biner_bulat(op: OpBulat, a: Operand, b: Operand) -> Result<Lajur, String>
         let luber = || pesan_luber_lajur(jenis, i, op.simbol(), p, q);
         let r = match op {
             OpBulat::Tambah => p + q, OpBulat::Kurang => p - q, OpBulat::Kali => p * q,
-            OpBulat::Bagi | OpBulat::Sisa if q == 0 => return Err(format!(
-                "lajur ke-{} `{}`: `{} {} 0` — tidak bisa {} dengan nol", i, jenis.nama(), p, op.simbol(),
-                if op == OpBulat::Bagi { "bagi" } else { "cari sisa bagi" })),
+            OpBulat::Bagi | OpBulat::Sisa if q == 0 => return Err(pesan_nol_lajur(jenis, i, p, op)),
             // Dibulatkan ke arah nol, sisa mengikuti tanda pembilang — aturan skalar.
             OpBulat::Bagi => p / q, OpBulat::Sisa => p % q,
             OpBulat::Dan => p & q, OpBulat::Atau => p | q, OpBulat::Xor => p ^ q,
             OpBulat::GeserKiri | OpBulat::GeserKanan => {
                 if q < 0 || q >= jenis.lebar as i128 {
-                    return Err(format!("lajur ke-{} `{}`: geser `{}` di luar 0..{}", i, jenis.nama(), q, jenis.lebar - 1));
+                    return Err(pesan_geser_lajur(jenis, i, q));
                 }
                 if op == OpBulat::GeserKanan { p >> q } else {
                     let r = p << q;
-                    if r < lo || r > hi { return Err(format!(
-                        "lajur ke-{} `{}`: `{} << {}` membuang bit — tulis `wrap_mul` atau perkecil geserannya",
-                        i, jenis.nama(), p, q)); }
+                    if r < lo || r > hi { return Err(pesan_buang_lajur(jenis, i, p, q)); }
                     r
                 }
             }
