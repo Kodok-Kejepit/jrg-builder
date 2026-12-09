@@ -2452,6 +2452,23 @@ pub fn main() {
         assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), P3C_HARAP, "P3c, vm={}", vm);
         assert!(String::from_utf8_lossy(&out.stderr).contains("lajur ke-3 `i32x4`: hasil `2147483600 + 100`"), "vm={}", vm);
     }
+    // Vektor lain jenis sebagai argumen method DITOLAK (dulu lajurnya dibaca dengan tata letak yang salah — temuan
+    // Yoga), dan indeks salah jenis memakai kalimat `tipe_index_salah` yang sama dengan LLVM.
+    for (src, harap) in [
+        ("package main\npub fn main() {\n    wok(f32x4(1, 2, 3, 4).min(f64x2(0.5, 9)))\n}\n", "vektor `f32x4` dan `f64x2` harus sejenis"),
+        ("package main\npub fn main() {\n    wok(i32x4(1, 2, 3, 4)[1.0])\n}\n", "tidak bisa index `i32x4` dengan `float`"),
+        ("package main\npub fn main() {\n    var a = i32x4(1, 2, 3, 4)\n    a[\"x\"] = 1\n}\n", "tidak bisa index `i32x4` dengan `string`"),
+    ] {
+        std::fs::write(&file, src).expect("tulis");
+        for vm in [false, true] {
+            let mut cmd = Command::new(jrgc());
+            cmd.arg(&file).env("JRG_SIMD", "1").env("JRG_SOPAN", "1");
+            if vm { cmd.arg("--vm"); }
+            let out = jalankan_berbatas(cmd);
+            assert!(!out.status_sukses && String::from_utf8_lossy(&out.stderr).contains(harap),
+                "vm={}: {}", vm, String::from_utf8_lossy(&out.stderr));
+        }
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 

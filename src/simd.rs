@@ -184,6 +184,9 @@ fn wajib_pecahan(jenis: Jenis, apa: &str) -> Result<(), String> {
 /// Operand sebagai vektor berjenis `jenis` (skalar di-splat dengan aturan lajur).
 fn sebagai_vektor(o: &Operand, jenis: Jenis) -> Result<Lajur, String> {
     match o {
+        // Vektor lain jenis DITOLAK: membaca lajurnya dengan tata letak `jenis` adalah jawaban tanpa suara (temuan Yoga).
+        Operand::Vek(l) if l.jenis != jenis => Err(format!(
+            "vektor `{}` dan `{}` harus sejenis", jenis.nama(), l.jenis.nama())),
         Operand::Vek(l) => Ok((*l).clone()),
         Operand::Skalar(s) => { let mut l = Lajur::nol(jenis); for i in 0..jenis.n as usize { l.tulis(i, *s)?; } Ok(l) }
     }
