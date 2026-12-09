@@ -504,7 +504,7 @@ pub const METODE_P3C: &[&str] = &["wrap_add", "wrap_sub", "wrap_mul", "lanes_eq"
 // ── Reduksi dan method lajur bulat (aturan skalar 64 bit: luapan gagal keras, tidak pernah membungkus) ─────────
 
 /// Kalimat luapan per lajur untuk operasi satu operand (`-x`, `abs`).
-pub fn pesan_luber_lajur_satu(j: Jenis, i: usize, apa: impl std::fmt::Display) -> String {
+pub fn pesan_luber_lajur_satu(j: Jenis, i: impl std::fmt::Display, apa: impl std::fmt::Display) -> String {
     let (lo, hi) = batas(j);
     format!("lajur ke-{} `{}`: hasil `{}` di luar {}..{}", i, j.nama(), apa, lo, hi)
 }
@@ -571,14 +571,20 @@ pub const METODE_LARIK: &[&str] = &["store", "to_array"];
 /// menghitung dari belakang), rentang yang melewati ujung ditolak — satu pemeriksaan untuk N lajur.
 pub fn rentang_muat(j: Jenis, apa: &str, i: i128, len: usize) -> Result<usize, String> {
     let n = j.n as i128;
-    if i < 0 {
-        return Err(format!("`{}`: indeks {} negatif — muat lajur tidak menghitung dari belakang (tulis `len(xs) - {}` \
-                            untuk {} elemen terakhir)", apa, i, n, n));
-    }
-    if i + n > len as i128 {
-        return Err(format!("`{}`: rentang {}..{} di luar larik sepanjang {}", apa, i, i + n, len));
-    }
+    if i < 0 { return Err(pesan_muat_negatif(apa, i, j.n)); }
+    if i + n > len as i128 { return Err(pesan_muat_rentang(apa, i, i + n, len)); }
     Ok(i as usize)
+}
+
+/// Kalimat indeks negatif `load`/`store` (juga diisi LLVM saat jalan).
+pub fn pesan_muat_negatif(apa: &str, i: impl fmt::Display, n: u8) -> String {
+    format!("`{}`: indeks {} negatif — muat lajur tidak menghitung dari belakang (tulis `len(xs) - {}` untuk {} elemen \
+             terakhir)", apa, i, n, n)
+}
+
+/// Kalimat rentang `i..akhir` yang melewati ujung larik.
+pub fn pesan_muat_rentang(apa: &str, i: impl fmt::Display, akhir: impl fmt::Display, len: impl fmt::Display) -> String {
+    format!("`{}`: rentang {}..{} di luar larik sepanjang {}", apa, i, akhir, len)
 }
 
 /// Nilai yang ditulis `v.store` ke elemen `idx` larik: menurut GOLONGAN (keputusan Agus 2026-12-11) — lajur bulat ke
@@ -590,9 +596,12 @@ pub fn nilai_simpan(j: Jenis, apa: &str, idx: usize, elem: Option<Skalar>, nama_
         (Isi::Bulat | Isi::TakBertanda, Some(Skalar::Bulat(_))) => Ok(lajur),
         (Isi::Pecahan, Some(Skalar::F64(_))) => Ok(Skalar::F64(pecahan(lajur))),
         (Isi::Pecahan, Some(Skalar::F32(_))) if j.lebar == 32 => Ok(lajur),
-        _ => {
-            let golongan = match j.isi { Isi::Pecahan if j.lebar == 32 => "f32", Isi::Pecahan => "float", _ => "int" };
-            Err(format!("`{}`: elemen ke-{} `{}`, lajur `{}` — muat dulu ke vektor sejenis", apa, idx, nama_elem, golongan))
-        }
+        _ => Err(pesan_simpan_golongan(apa, idx, nama_elem, j)),
     }
+}
+
+/// Kalimat `store` ke elemen yang golongannya bukan golongan lajur.
+pub fn pesan_simpan_golongan(apa: &str, idx: impl fmt::Display, nama_elem: &str, j: Jenis) -> String {
+    let golongan = match j.isi { Isi::Pecahan if j.lebar == 32 => "f32", Isi::Pecahan => "float", _ => "int" };
+    format!("`{}`: elemen ke-{} `{}`, lajur `{}` — muat dulu ke vektor sejenis", apa, idx, nama_elem, golongan)
 }
