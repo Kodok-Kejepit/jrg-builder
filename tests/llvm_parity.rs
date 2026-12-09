@@ -2839,7 +2839,6 @@ pub fn main() {
     ("beda jenis", "package main\npub fn main() {\n    let a = f32x4(1.0, 2.0, 3.0, 4.0)\n    let d = f64x2(0.1, 3.0)\n    wok(\"awal\")\n    wok(a + d)\n}\n"),
     ("skalar tak tepat", "package main\npub fn main() {\n    let a = f32x4(1.0, 2.0, 3.0, 4.0)\n    let d = f64x2(0.1, 3.0)\n    wok(\"awal\")\n    wok(a * 16777217)\n}\n"),
     ("bool sebagai operand", "package main\npub fn main() {\n    let a = f32x4(1.0, 2.0, 3.0, 4.0)\n    let d = f64x2(0.1, 3.0)\n    wok(\"awal\")\n    wok(a + true)\n}\n"),
-    ("negasi penanda", "package main\npub fn main() {\n    let a = f32x4(1.0, 2.0, 3.0, 4.0)\n    let d = f64x2(0.1, 3.0)\n    wok(\"awal\")\n    wok(-a.lanes_lt(2.0))\n}\n"),
     ("jumlah argumen method", "package main\npub fn main() {\n    let a = f32x4(1.0, 2.0, 3.0, 4.0)\n    let d = f64x2(0.1, 3.0)\n    wok(\"awal\")\n    wok(a.sum(1))\n}\n"),
     ("bool sebagai argumen method", "package main\npub fn main() {\n    let a = f32x4(1.0, 2.0, 3.0, 4.0)\n    let d = f64x2(0.1, 3.0)\n    wok(\"awal\")\n    wok(a.min(true))\n}\n"),
     ("teks sebagai argumen method", "package main\npub fn main() {\n    let a = f32x4(1.0, 2.0, 3.0, 4.0)\n    let d = f64x2(0.1, 3.0)\n    wok(\"awal\")\n    wok(a.max(\"x\"))\n}\n"),

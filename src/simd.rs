@@ -549,3 +549,22 @@ fn metode_bulat(nama: &str, v: &Lajur, arg: &[Operand], jumlah: &dyn Fn(usize) -
         }
     }
 }
+
+// ── P3-muat: muat/simpan larik dengan SATU pemeriksaan rentang ─────────────────────────────────────────────
+
+/// Method vektor yang bekerja dengan larik (dilayani stdlib, bukan `metode`).
+pub const METODE_LARIK: &[&str] = &["store", "to_array"];
+
+/// Rentang `i..i+N` untuk `T::load`/`v.store` atas larik sepanjang `len`: indeks negatif DITOLAK (muat lajur tidak
+/// menghitung dari belakang), rentang yang melewati ujung ditolak — satu pemeriksaan untuk N lajur.
+pub fn rentang_muat(j: Jenis, apa: &str, i: i128, len: usize) -> Result<usize, String> {
+    let n = j.n as i128;
+    if i < 0 {
+        return Err(format!("`{}`: indeks {} negatif — muat lajur tidak menghitung dari belakang (tulis `len(xs) - {}` \
+                            untuk {} elemen terakhir)", apa, i, n, n));
+    }
+    if i + n > len as i128 {
+        return Err(format!("`{}`: rentang {}..{} di luar larik sepanjang {}", apa, i, i + n, len));
+    }
+    Ok(i as usize)
+}
