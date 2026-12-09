@@ -1386,6 +1386,8 @@ pub(crate) static TABEL: &[(&str, &str)] = &[
      "`{}`: needs an array, got `{}`"),
     ("`{}` butuh vektor di argumen pertama",
      "`{}` needs a vector as its first argument"),
+    ("`{}`: elemen ke-{} `{}`, lajur `{}` — muat dulu ke vektor sejenis",
+     "`{}`: element {} is `{}`, the lanes are `{}` — load it into a vector of that kind first"),
     ("penanda `{}` tidak punya konstruktor — ia lahir dari bandingan lajur (`a.lanes_lt(b)`, `lanes_eq`, …)",
      "mask `{}` has no constructor — it comes from a lane comparison (`a.lanes_lt(b)`, `lanes_eq`, …)"),
     ("variabel `{}` belum dikenal — cek lagi penulisannya, atau jangan-jangan lupa `let {} = ...` dulu sebelum dipakai",

@@ -130,6 +130,7 @@ fn vektor_arg(apa: &str, a: &[VmValue]) -> Result<Lajur, String> {
 /// memindah) ditulis di tempat, jadi pengulangan atas larik besar tetap linear.
 fn simpan(a: &[VmValue]) -> Result<VmValue, String> {
     let v = vektor_arg("simd::store", a)?;
+    if v.jenis.isi == crate::simd::Isi::Penanda { return Err(format!("`store` atas penanda `{}`", v.jenis.nama())); }
     let apa = format!("{}.store", v.jenis.nama());
     if a.len() != 3 {
         return Err(format!("method `store` `{}` butuh 2 argumen, dapat {}", v.jenis.nama(), a.len().saturating_sub(1)));
@@ -140,7 +141,13 @@ fn simpan(a: &[VmValue]) -> Result<VmValue, String> {
     let i = indeks_muat(&apa, &a[2])?;
     let tulis = |g: &mut [VmValue]| -> Result<(), String> {
         let i = crate::simd::rentang_muat(v.jenis, &apa, i, g.len())?;
-        for k in 0..v.jenis.n as usize { g[i + k] = crate::vm::value::skalar_vm(v.baca(k)); }
+        // Diperiksa semua dulu, baru ditulis: larik tidak pernah setengah tertimpa.
+        let mut baru = Vec::with_capacity(v.jenis.n as usize);
+        for k in 0..v.jenis.n as usize {
+            let lama = skalar(&g[i + k]).ok().filter(|_| !matches!(g[i + k], VmValue::Bool(_)));
+            baru.push(crate::simd::nilai_simpan(v.jenis, &apa, i + k, lama, &g[i + k].type_name_penuh(), v.baca(k))?);
+        }
+        for (k, s) in baru.into_iter().enumerate() { g[i + k] = crate::vm::value::skalar_vm(s); }
         Ok(())
     };
     // Milik tunggal (larik yang dipindah lewat `xs = v.store(xs, i)`): ditulis di tempat, seperti `dict::set`.

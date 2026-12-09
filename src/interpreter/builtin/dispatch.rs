@@ -453,10 +453,20 @@ pub(crate) fn simd_asli(nama: &str, args: &mut [Value]) -> Option<EvalResult> {
             Some(Ok(Value::Array(isi.into())))
         }
         ("simd::store", [Value::Vektor(v), Value::Array(xs), Value::Int(i)]) => {
+            if v.jenis.isi == crate::simd::Isi::Penanda { return None; }
             let apa = format!("{}.store", v.jenis.nama());
             let i = match crate::simd::rentang_muat(v.jenis, &apa, *i, xs.len()) { Ok(i) => i, Err(m) => return Some(gagal(m)) };
+            let mut baru = Vec::with_capacity(v.jenis.n as usize);
+            for k in 0..v.jenis.n as usize {
+                let e = &xs[i + k];
+                let lama = skalar_lajur(e).filter(|_| !matches!(e, Value::Bool(_)));
+                match crate::simd::nilai_simpan(v.jenis, &apa, i + k, lama, &e.type_name(), v.baca(k)) {
+                    Ok(s) => baru.push(s),
+                    Err(m) => return Some(gagal(m)),
+                }
+            }
             // `DerefMut` memisahkan larik yang masih dibagi; yang dipindah (`xs = v.store(xs, i)`) ditulis di tempat.
-            for k in 0..v.jenis.n as usize { xs[i + k] = nilai_lajur(v.baca(k)); }
+            for (k, s) in baru.into_iter().enumerate() { xs[i + k] = nilai_lajur(s); }
             Some(Ok(std::mem::replace(&mut args[1], Value::Unit)))
         }
         _ => None,

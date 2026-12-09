@@ -568,3 +568,19 @@ pub fn rentang_muat(j: Jenis, apa: &str, i: i128, len: usize) -> Result<usize, S
     }
     Ok(i as usize)
 }
+
+/// Nilai yang ditulis `v.store` ke elemen `idx` larik: menurut GOLONGAN (keputusan Agus 2026-12-11) — lajur bulat ke
+/// elemen `int`, lajur pecahan ke elemen pecahan; `f32xN` ke elemen `float` melebar, `f64xN` ke elemen `f32` ditolak.
+/// `elem` = isi lama elemen itu (`None` kalau bukan angka), `nama_elem` = tipenya untuk kalimat.
+pub fn nilai_simpan(j: Jenis, apa: &str, idx: usize, elem: Option<Skalar>, nama_elem: &str, lajur: Skalar)
+    -> Result<Skalar, String> {
+    match (j.isi, elem) {
+        (Isi::Bulat | Isi::TakBertanda, Some(Skalar::Bulat(_))) => Ok(lajur),
+        (Isi::Pecahan, Some(Skalar::F64(_))) => Ok(Skalar::F64(pecahan(lajur))),
+        (Isi::Pecahan, Some(Skalar::F32(_))) if j.lebar == 32 => Ok(lajur),
+        _ => {
+            let golongan = match j.isi { Isi::Pecahan if j.lebar == 32 => "f32", Isi::Pecahan => "float", _ => "int" };
+            Err(format!("`{}`: elemen ke-{} `{}`, lajur `{}` — muat dulu ke vektor sejenis", apa, idx, nama_elem, golongan))
+        }
+    }
+}

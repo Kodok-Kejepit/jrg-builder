@@ -2485,13 +2485,13 @@ pub fn main() {
     }
     // P3-muat: `T::load(xs, i)` satu pemeriksaan rentang (negatif DITOLAK), `xs = v.store(xs, i)` larik baru (salinan
     // lain tidak ikut berubah), `v.to_array()`; elemen lewat aturan lajur.
-    std::fs::write(&file, "package main\npub fn main() {\n    var xs = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]\n    let v = f64x4::load(xs, 2)\n    wok(v, f64x4::load(xs, 0).to_array(), i32x4::load([1, 2, 3, 4, 5], 1))\n    let ys = xs\n    xs = (v * 10).store(xs, 1)\n    let zs = i32x4(9, 9, 9, 9).store(xs, 0)\n    wok(xs, ys, zs)\n    wok(f32x4::load(xs, 3))\n}\n").expect("tulis");
+    std::fs::write(&file, "package main\npub fn main() {\n    var xs = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]\n    let v = f64x4::load(xs, 2)\n    wok(v, f64x4::load(xs, 0).to_array(), i32x4::load([1, 2, 3, 4, 5], 1))\n    let ys = xs\n    xs = (v * 10).store(xs, 1)\n    let zs = f64x4(9, 9, 9, 9).store(xs, 0)\n    wok(xs, ys, zs)\n    wok(f32x4::load(xs, 3))\n}\n").expect("tulis");
     for vm in [false, true] {
         let mut cmd = Command::new(jrgc());
         cmd.arg(&file).env("JRG_SIMD", "1").env("JRG_SOPAN", "1");
         if vm { cmd.arg("--vm"); }
         let out = jalankan_berbatas(cmd);
-        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "f64x4(3.0, 4.0, 5.0, 6.0) [1.0, 2.0, 3.0, 4.0] i32x4(2, 3, 4, 5)\n[1.0, 30.0, 40.0, 50.0, 60.0, 6.0] [1.0, 2.0, 3.0, 4.0, 5.0, 6.0] [9, 9, 9, 9, 60.0, 6.0]", "muat, vm={}", vm);
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "f64x4(3.0, 4.0, 5.0, 6.0) [1.0, 2.0, 3.0, 4.0] i32x4(2, 3, 4, 5)\n[1.0, 30.0, 40.0, 50.0, 60.0, 6.0] [1.0, 2.0, 3.0, 4.0, 5.0, 6.0] [9.0, 9.0, 9.0, 9.0, 60.0, 6.0]", "muat, vm={}", vm);
         assert!(String::from_utf8_lossy(&out.stderr).contains("`f32x4::load`: rentang 3..7 di luar larik sepanjang 6"), "vm={}", vm);
     }
     for (src, harap) in [
@@ -2500,6 +2500,11 @@ pub fn main() {
         ("wok(f64x2(1, 2).store([1.0], 0))", "`f64x2.store`: rentang 0..2 di luar larik sepanjang 1"),
         ("wok(f64x4::load([1.0, 2.0, 3.0, 4.0], 0.0))", "`f64x4::load`: indeks harus `int`, dapat `float`"),
         ("wok(f64x2::load(\"ab\", 0))", "`f64x2::load`: butuh larik, dapat `string`"),
+        // `store` menurut golongan (keputusan Agus): beda golongan dan `f64` ke elemen `f32` gagal keras; penanda tidak.
+        ("wok(i32x4(1, 2, 3, 4).store([1.5, 2.5, 3.5, 4.5], 0))", "`i32x4.store`: elemen ke-0 `float`, lajur `int` — muat dulu ke vektor sejenis"),
+        ("wok(f64x2(1, 2).store([1, 2, 3], 1))", "`f64x2.store`: elemen ke-1 `int`, lajur `float`"),
+        ("let h: f32 = 0.5\n    wok(f64x2(1, 2).store([h, h], 0))", "`f64x2.store`: elemen ke-0 `f32`, lajur `float`"),
+        ("wok(i32x4(1, 2, 3, 4).lanes_lt(2).store([1, 2, 3, 4], 0))", "`store` atas penanda `m32x4`"),
     ] {
         std::fs::write(&file, format!("package main\npub fn main() {{\n    {}\n}}\n", src)).expect("tulis");
         for vm in [false, true] {
@@ -2510,6 +2515,15 @@ pub fn main() {
             assert!(!out.status_sukses && String::from_utf8_lossy(&out.stderr).contains(harap),
                 "{} vm={}: {}", src, vm, String::from_utf8_lossy(&out.stderr));
         }
+    }
+    // Golongan yang sah: lajur bulat sempit ke elemen `int`, `f32xN` ke elemen `float` MELEBAR.
+    std::fs::write(&file, "package main\npub fn main() {\n    var f = [0.0, 0.0, 0.0, 0.0]\n    f = f32x4(0.1, 2, 3, 4).store(f, 0)\n    wok(f, typeof(f[0]), u8x16(1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,250).store(arr::fill(0, 16), 0)[15])\n}\n").expect("tulis");
+    for vm in [false, true] {
+        let mut cmd = Command::new(jrgc());
+        cmd.arg(&file).env("JRG_SIMD", "1").env("JRG_SOPAN", "1");
+        if vm { cmd.arg("--vm"); }
+        let out = jalankan_berbatas(cmd);
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "[0.10000000149011612, 2.0, 3.0, 4.0] float 250", "golongan, vm={}", vm);
     }
     // `json::pretty` menjabarkan vektor seperti larik angka (keputusan Agus): sama dengan larik yang sama.
     std::fs::write(&file, "package main\npub fn main() {\n    wok(json::pretty([f64x2(0.1, 2)]))\n    wok(json::pretty(i32x4(1, 2, 3, 4), 4) == json::pretty([1, 2, 3, 4], 4))\n}\n").expect("tulis");
