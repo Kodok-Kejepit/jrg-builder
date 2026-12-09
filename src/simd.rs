@@ -84,28 +84,28 @@ impl Lajur {
             (Isi::Pecahan, Skalar::F32(f)) => f.to_bits() as u64,
             (Isi::Pecahan, Skalar::Bulat(n)) if j.lebar == 64 => {
                 let f = n as f64;
-                if f as i128 != n { return salah(&format!("bilangan bulat `{}` (tidak terwakili tepat)", n)); }
+                if f as i128 != n { return salah(&apa_tak_tepat(n)); }
                 f.to_bits()
             }
             (Isi::Pecahan, Skalar::Bulat(n)) => {
                 let f = n as f32;
-                if f as i128 != n { return salah(&format!("bilangan bulat `{}` (tidak terwakili tepat)", n)); }
+                if f as i128 != n { return salah(&apa_tak_tepat(n)); }
                 f.to_bits() as u64
             }
             (Isi::Bulat, Skalar::Bulat(n)) => {
                 let (lo, hi) = (-(1i128 << (j.lebar - 1)), (1i128 << (j.lebar - 1)) - 1);
-                if n < lo || n > hi { return salah(&format!("`{}` (di luar `i{}`)", n, j.lebar)); }
+                if n < lo || n > hi { return salah(&apa_di_luar(j, n)); }
                 n as i64 as u64
             }
             (Isi::TakBertanda, Skalar::Bulat(n)) => {
                 let hi = if j.lebar == 64 { u64::MAX as i128 } else { (1i128 << j.lebar) - 1 };
-                if n < 0 || n > hi { return salah(&format!("`{}` (di luar `u{}`)", n, j.lebar)); }
+                if n < 0 || n > hi { return salah(&apa_di_luar(j, n)); }
                 n as u64
             }
             (Isi::Penanda, Skalar::Bool(b)) => if b { u64::MAX } else { 0 },
-            (_, Skalar::F32(_) | Skalar::F64(_)) => return salah("pecahan (tulis `x as int` kalau memang mau dipotong)"),
-            (_, Skalar::Bool(_)) => return salah("`bool`"),
-            (Isi::Penanda, Skalar::Bulat(_)) => return salah("bilangan (lajur penanda berisi `bool`)"),
+            (_, Skalar::F32(_) | Skalar::F64(_)) => return salah(APA_PECAHAN),
+            (_, Skalar::Bool(_)) => return salah(APA_BOOL),
+            (Isi::Penanda, Skalar::Bulat(_)) => return salah(APA_BILANGAN),
         };
         self.tulis_bits(i, u);
         Ok(())
@@ -139,12 +139,21 @@ impl fmt::Display for Lajur {
 }
 
 /// Kalimat nilai yang tidak bisa masuk lajur — satu tempat untuk dua mesin.
-pub fn pesan_lajur_salah(jenis: &str, i: usize, apa: &str) -> String {
+pub fn pesan_lajur_salah(jenis: &str, i: impl fmt::Display, apa: &str) -> String {
     format!("lajur ke-{} `{}` tidak bisa berisi {}", i, jenis, apa)
 }
 
+/// Bagian `apa` kalimat `pesan_lajur_salah` — juga dipakai LLVM (nilainya diganti penanda yang diisi saat jalan).
+pub fn apa_tak_tepat(n: impl fmt::Display) -> String { format!("bilangan bulat `{}` (tidak terwakili tepat)", n) }
+pub fn apa_di_luar(j: Jenis, n: impl fmt::Display) -> String {
+    format!("`{}` (di luar `{}{}`)", n, if j.isi == Isi::TakBertanda { "u" } else { "i" }, j.lebar)
+}
+pub const APA_PECAHAN: &str = "pecahan (tulis `x as int` kalau memang mau dipotong)";
+pub const APA_BOOL: &str = "`bool`";
+pub const APA_BILANGAN: &str = "bilangan (lajur penanda berisi `bool`)";
+
 /// Kalimat indeks lajur di luar jangkauan (aturan indeks bahasa: negatif dari belakang).
-pub fn pesan_indeks_lajur(jenis: &str, n: usize, i: i128) -> String {
+pub fn pesan_indeks_lajur(jenis: &str, n: usize, i: impl fmt::Display) -> String {
     format!("index [{}] di luar batas — `{}` punya {} lajur (index valid: 0..{}, atau -1..-{} dari belakang)",
         i, jenis, n, n - 1, n)
 }

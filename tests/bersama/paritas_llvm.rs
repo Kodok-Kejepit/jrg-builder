@@ -221,6 +221,21 @@ pub fn main() {
     wok(e)
 }
 "#),
+    // Operator gabungan atas pecahan dengan bulat: `c *= 2` berarti `c = c * 2` — bulatnya naik jadi pecahan. Dulu LLVM
+    // menolak ("tidak bisa `*` antara `float` dan `int`"), ditemukan Bayu lewat `f32`.
+    ("operator gabungan pecahan lawan bulat", r#"package main
+pub fn main() {
+    var c: float = 1.5
+    c *= 2
+    var n = 3
+    c += n
+    var x = 0.5
+    x -= 1
+    var i = 7
+    i += 2
+    wok(c, x, i, typeof(c))
+}
+"#),
     // Runtime ringan R2: `reverse`, `upper`/`lower` ASCII dan `replace` satu bita di IR — UTF-8 2–4 bita, emoji, tepi
     // ASCII sekitar huruf, jatuh ke tabel Unicode runtime (`straße`), pengganti kosong dan multi-bita.
     ("teks R2: reverse, upper/lower, replace satu bita", r#"package main
@@ -229,6 +244,12 @@ pub fn main() {
     wok(str::upper(""), str::upper("abc-XYZ_09 z{`@["), "Hello".lower(), str::lower("ÀBÇ"), str::upper("straße"))
     wok(str::replace("a-b-c", "-", "_"), str::replace("--", "-", ""), str::replace("héllo-é", "-", "+"))
     wok("x-y".replace("-", "é"), str::replace("é-é", "é", "e"), str::replace("", "-", "_"), str::replace("aaa", "a", "bb"))
+    // Satu bita ke satu bita delapan bita sekali: panjang 1–17 (tepi kata, kata terakhir tumpang tindih), bita tinggi, nol.
+    var t = ""
+    for i in 0..17 {
+        t = t + (i % 3 == 0 $ "-" : str(i % 10))
+        wok(str::replace(t, "-", "_"), str::replace(t, "1", "-"), str::replace("ÿ-" + t + "é\u0000", "\u0000", "z"))
+    }
 }
 "#),
     // Runtime ringan R1: baris `wok` berisi bulat sampai 64 bit, `bool` dan literal teks dirakit di satu penyangga IR

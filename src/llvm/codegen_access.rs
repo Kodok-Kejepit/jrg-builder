@@ -249,6 +249,15 @@ impl Codegen {
                 if let Some(r) = self.kotak_tiap_nilai(v, &e1) { return r; }
             }
         }
+        // Titik N `dict<K, f32>`: literal dict (`::dict::from_pairs`) datang sebagai `dict<float>`/`dict<int>`; tiap nilai
+        // disempitkan lewat `coerce` per nilai (pecahan dibulatkan, bulat tepat diperiksa) — seperti acuan.
+        if let (JrgType::Dict(e1), JrgType::Dict(e2)) = (&v.ty, target) {
+            if **e2 == JrgType::F32 && (e1.is_float() || e1.is_int()) && **e1 != JrgType::F32
+                && crate::interpreter::konversi::f32_sungguhan() {
+                let e1 = (**e1).clone();
+                if let Some(r) = self.ubah_tiap_nilai(v, &e1, &JrgType::F32) { return r; }
+            }
+        }
         // Peluruhan di DALAM slice atau dict: `array<[2]i64>` jadi `array<array<i64>>`.
         if let (JrgType::Slice(e1), JrgType::Slice(e2)) = (&v.ty, target) {
             if e1 != e2 && (super::codegen_any::luruh(e1) == **e2 || isi_jadi_bertag(e1, e2) || isi_dibuka(e1, e2)) {
@@ -1178,6 +1187,7 @@ impl Codegen {
         // String tidak lewat `get_place`: nilainya `%JrgStr` (ptr+len), dan `s[i]`
         // menghasilkan sebuah `rune` yang DIHITUNG, bukan alamat yang dibaca.
         let obj_ty = self.peek_expr_type(obj);
+        if let Some(JrgType::Vektor(n)) = obj_ty { return self.baca_lajur(obj, idx, n, span); }
         if matches!(obj_ty, Some(JrgType::Str)) {
             let sv = self.codegen_expr(obj, Some(&JrgType::Str))?;
             let iv = self.indeks_bulat(idx, "string", span)?;
@@ -1194,6 +1204,10 @@ impl Codegen {
         } else { self.get_place(obj)? };
         if self.asal_lebih(&oty).is_some() {
             return self.baca_lebih(&ptr, &oty, super::codegen_gabung::KunciLebih::Indeks(idx), span);
+        }
+        if let JrgType::Vektor(n) = oty {
+            let v = self.load_place(&ptr, &oty);
+            return self.baca_lajur_nilai(&v, idx, n, span);
         }
         // Dict: kuncinya string, dan hasilnya nilai — bukan alamat, karena
         // pasangannya dicari saat jalan.

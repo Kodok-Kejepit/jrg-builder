@@ -198,6 +198,8 @@ pub struct Codegen {
     pub(crate) rekursi_nomor: HashMap<usize, usize>,
     /// Span panggilan yang sedang diturunkan di posisi kembali (`return f(..)`, ekor badan).
     pub(crate) span_ekor: Option<Span>,
+    /// Anotasi kembalian closure yang sedang diturunkan (`|x| -> f32 { .. }`), diambil `closure_dgn`.
+    pub(crate) ret_closure_tertulis: Option<JrgType>,
     /// Closure badan `spawn` (hasilnya dibuang): `?` yang gagal di dalamnya mengakhiri goroutine-nya.
     pub(crate) spawn_berikut: bool,
     pub(crate) closure_spawn: std::collections::HashSet<String>,
@@ -492,6 +494,7 @@ impl Codegen {
             rekursi_rekaman: Vec::new(),
             rekursi_nomor: HashMap::new(),
             span_ekor: None,
+            ret_closure_tertulis: None,
             spawn_berikut: false,
             closure_spawn: std::collections::HashSet::new(),
             badan_spawn: false,
@@ -1305,12 +1308,19 @@ impl Codegen {
             out.push_str(d);
             out.push('\n');
         }
+        if self.alok_sebaris() {
+            if !self.declared_externs.contains("jrg_arena") { out.push_str("@jrg_arena = external global [4 x i64]\n"); }
+            out.push_str("@jrg_blok_malloc = external global i32\n");
+        }
         out.push('\n');
         let lapis = self.unit_lapis.map(|n| format!("m{}$", n));
+        let alok = self.alok_sebaris();
         for def in &self.fn_defs {
-            out.push_str(&super::situs::nolkan_panik_tanpa_situs(def, lapis.as_deref()));
+            let d = super::situs::nolkan_panik_tanpa_situs(def, lapis.as_deref());
+            out.push_str(&if alok { d.replace("call ptr @jrg_alloc(", "call ptr @jrg.alok(") } else { d.into_owned() });
             out.push('\n');
         }
+        if alok { out.push_str(super::codegen_arena::DEFINISI_ALOK); }
         // `@jrg_typeof_buram` memanggil `@jrg_jenis_fn` untuk kotak berisi fungsi.
         if self.pakai_nama_fn || self.pakai_buram && self.tipe_buram.iter().any(|t| matches!(t, JrgType::Fn(..))) {
             out.push_str(&self.definisi_nama_fn());

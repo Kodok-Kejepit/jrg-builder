@@ -31,6 +31,7 @@ impl Codegen {
         if let Some(r) = self.coba_builtin_jawa(name, args, span) { return Some(r); }
         if let Some(r) = self.coba_builtin_ptr(name, args, span) { return Some(r); }
         if let Some(r) = self.coba_builtin_kanvas(name, args, span) { return Some(r); }
+        if let Some(r) = self.coba_builtin_simd(name, args, span) { return Some(r); }
 
         Some(match name {
             super::uji::JALAN => self.uji_jalan(args, span),
@@ -209,7 +210,7 @@ impl Codegen {
                 self.emit(format!("{} = call i64 @jrg.lebar_bulat(i64 {})", lebar, v64.text));
                 self.emit(format!("{} = getelementptr i8, ptr {}, i64 {}", ujung, buf, lebar));
                 self.emit(format!("call void @jrg.tulis_bulat(i64 {}, ptr {})", v64.text, ujung));
-                self.emit(format!("call void @jrg_print_bita(ptr {}, i64 {}, i32 {})", buf, lebar, se));
+                self.cetak_bita(&buf, &lebar, se);
             }
             JrgType::U8 | JrgType::U16 | JrgType::U32 | JrgType::U64 => {
                 self.ensure_extern("declare void @jrg_print_u64(i64, i32)", "jrg_print_u64");
@@ -260,7 +261,7 @@ impl Codegen {
             }
             JrgType::Array(_, _) | JrgType::Slice(_) | JrgType::Tuple(_) | JrgType::Struct(_) | JrgType::Enum(_) | JrgType::Dict(_)
             | JrgType::Any | JrgType::DictCampur(_) | JrgType::Fn(..) | JrgType::Chan(_) | JrgType::Masa(..) | JrgType::Sinkron(_)
-            | JrgType::Alamat => {
+            | JrgType::Alamat | JrgType::Vektor(_) => {
                 let s = self.build_display_str(v)?;
                 self.ensure_extern("declare void @jrg_print_str(ptr, i64, i32)", "jrg_print_str");
                 let (p, l) = self.split_str(&s);
@@ -328,6 +329,7 @@ impl Codegen {
                 self.str_concat(&result, &close)
             }
             JrgType::Slice(elem) => self.build_slice_display(v, elem),
+            JrgType::Vektor(n) => self.tampilan_vektor(v, n),
             JrgType::Dict(vt) => { let vt = (**vt).clone(); self.tampilan_dict(v, &vt) }
             JrgType::DictCampur(_) => {
                 let d = super::codegen_any::samakan_dict(v);
@@ -618,8 +620,26 @@ impl Codegen {
         self.emit(format!("{} = ptrtoint ptr {} to i64", a0, buf));
         self.emit(format!("{} = ptrtoint ptr {} to i64", a1, pos));
         self.emit(format!("{} = sub i64 {}, {}", n, a1, a0));
-        self.emit(format!("call void @jrg_print_bita(ptr {}, i64 {}, i32 {})", buf, n, se));
+        self.cetak_bita(&buf, &n, se);
         true
+    }
+
+    /// Cetak bita UTF-8 sah. Ke stdout di sasaran 64 bit lewat `@jrg.cetak`: disalin sebaris ke penyangga runtime
+    /// (`jrg_stdout`) selama mode PENUH dan muat, selain itu `jrg_print_bita` — urutan dan titik kuras tetap milik runtime.
+    fn cetak_bita(&mut self, buf: &str, n: &str, se: i32) {
+        self.ensure_extern("declare void @jrg_print_bita(ptr, i64, i32)", "jrg_print_bita");
+        let sebaris = se == 0 && !self.options.ptr32 && self.types.lebar_ptr == 8
+            && std::env::var_os("JRGC_TANPA_CETAK_SEBARIS").is_none();
+        if !sebaris {
+            self.emit(format!("call void @jrg_print_bita(ptr {}, i64 {}, i32 {})", buf, n, se));
+            return;
+        }
+        self.ensure_extern("declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)", "llvm.memcpy.p0.p0.i64");
+        self.ensure_extern("@jrg_stdout = external global i64\n@jrg_stdout_mode = external global i8", "global.jrg_stdout");
+        if self.declared_externs.insert("jrg.cetak".to_string()) {
+            self.tambah_definisi(DEFINISI_CETAK.to_string());
+        }
+        self.emit(format!("call void @jrg.cetak(ptr {}, i64 {})", buf, n));
     }
 
     fn builtin_print(&mut self, args: &[Expr], to_stderr: bool, newline: bool) -> Result<Val, String> {
@@ -694,7 +714,7 @@ impl Codegen {
             JrgType::Fn(..) => Ok(self.tampilan_fungsi(v)),
             JrgType::Array(_, _) | JrgType::Slice(_) | JrgType::Tuple(_) | JrgType::Struct(_) | JrgType::Enum(_) | JrgType::Unit | JrgType::Dict(_)
             | JrgType::Any | JrgType::DictCampur(_) | JrgType::Sinkron(_) | JrgType::Chan(_) | JrgType::Masa(..)
-            | JrgType::Alamat => self.build_display_str(v),
+            | JrgType::Alamat | JrgType::Vektor(_) => self.build_display_str(v),
             other => Err(format!("konversi `{}` ke string belum didukung", other.display_name())),
         }
     }
@@ -1599,6 +1619,8 @@ impl Codegen {
     fn builtin_json_tulis(&mut self, e: &Expr, indent: Option<Option<&Expr>>, span: Span) -> Result<Val, String> {
         if let Some(r) = self.json_tulis_lebar(e, indent, span) { return r; }
         let v = self.codegen_expr(e, None)?;
+        // Vektor di JSON = larik lajurnya (acuan: `crate::stdlib::json`).
+        let v = if let JrgType::Vektor(n) = v.ty { self.vektor_ke_larik(&v, n) } else { v };
         // Literal larik yang tipenya baru diketahui sesudah dihitung (`[a, 3]`, `a: uint`): dihitung SEKALI, lalu
         // larik bulat lebar lewat lapis atas lokal sementaranya (dulu elemen pertama ditebak, `[a, "x"]` salah diam).
         if matches!(e, Expr::Array { .. })
@@ -1614,6 +1636,12 @@ impl Codegen {
         // Bulat tunggal di JSON cuma angka desimalnya: lewat `str`, jadi `u64`/`i128` berapa pun tertulis utuh.
         if bulat_lain(&v.ty) { return self.val_to_str(&v); }
         let v = match v.ty.clone() {
+            // `f32` tetap `f32` sampai penyandi (`TAG_F32` per elemen): ditulis digit terpendek `f32`, seperti acuan.
+            JrgType::Dict(nil) if *nil == JrgType::F32 => self.ubah_tiap_nilai(&v, &nil, &JrgType::Any).unwrap_or(v),
+            JrgType::Array(el, _) | JrgType::Slice(el) if *el == JrgType::F32 => {
+                let s = self.coerce_longgar(&v, &JrgType::Slice(el.clone()));
+                self.ubah_tiap_elemen(&s, &el, &JrgType::Any).unwrap_or(v)
+            }
             JrgType::Dict(nil) if bulat_lain(&nil) => self.ubah_tiap_nilai(&v, &nil, &JrgType::int_bawaan()).unwrap_or(v),
             JrgType::Array(el, _) | JrgType::Slice(el) if bulat_lain(&el) => {
                 let s = self.coerce_longgar(&v, &JrgType::Slice(el.clone()));
@@ -2083,6 +2111,34 @@ impl Codegen {
     }
 }
 
+/// Mode 1 = PENUH (`STDOUT_BUFFERING_FULL`); penyangga `{ n: usize, bytes: [u8; 16384] }`. Penuh tepat = lewat runtime,
+/// yang menguras saat `n` mencapai kapasitas.
+const DEFINISI_CETAK: &str = "define internal void @jrg.cetak(ptr %p, i64 %n) noinline nounwind {
+entry:
+  %m = load atomic i8, ptr @jrg_stdout_mode monotonic, align 1
+  %penuh = icmp eq i8 %m, 1
+  br i1 %penuh, label %cek, label %lambat
+cek:
+  %k = load i64, ptr @jrg_stdout, align 8
+  %sisa = sub i64 16384, %k
+  %muat = icmp ult i64 %n, %sisa
+  br i1 %muat, label %salin, label %lambat
+salin:
+  %t = getelementptr i8, ptr @jrg_stdout, i64 8
+  %d = getelementptr i8, ptr %t, i64 %k
+  call void @llvm.memcpy.p0.p0.i64(ptr %d, ptr %p, i64 %n, i1 false)
+  %k2 = add i64 %k, %n
+  store i64 %k2, ptr @jrg_stdout, align 8
+  ret void
+lambat:
+  call void @jrg_print_bita(ptr %p, i64 %n, i32 0)
+  ret void
+}
+";
+
+// Satu bita ke satu bita: delapan bita sekali (SWAR) — bita sama dengan `f` jadi 0 lewat `x ^ f…f`, penanda bita nol
+// yang TEPAT (tanpa carry antar-bita) jadi `0xFF` per bita, lalu `x ^ ((f ^ t)…& penanda)`; sisa lewat kata terakhir
+// yang tumpang tindih (`sl - 8`, dihitung dari sumber jadi tetap benar), teks < 8 bita per bita.
 const GANTI_TEKS_IR: &str = "define internal void @jrg_ganti_teks(ptr %s, i64 %sl, ptr %f, i64 %fl, ptr %t, i64 %tl, ptr %op, ptr %ol) nounwind noinline {
 entry:
   %kosong = icmp eq i64 %fl, 0
@@ -2096,9 +2152,43 @@ cepat:
   %qf = load i8, ptr %f
   %qt = load i8, ptr %t
   %qo = call ptr @jrg_alloc(i64 %sl, i64 1)
-  br label %q
+  %qf64 = zext i8 %qf to i64
+  %fb = mul i64 %qf64, 72340172838076673
+  %qt64 = zext i8 %qt to i64
+  %tb = mul i64 %qt64, 72340172838076673
+  %xt = xor i64 %fb, %tb
+  br label %w
+w:
+  %wi = phi i64 [0, %cepat], [%wi1, %w_isi]
+  %wn = add i64 %wi, 8
+  %wlewat = icmp ugt i64 %wn, %sl
+  br i1 %wlewat, label %w_sisa, label %w_isi
+w_sisa:
+  %ada8 = icmp uge i64 %sl, 8
+  %ada_sisa = icmp ult i64 %wi, %sl
+  %ekor8 = and i1 %ada8, %ada_sisa
+  %sl8 = sub i64 %sl, 8
+  br i1 %ekor8, label %w_isi, label %q
+w_isi:
+  %wj = phi i64 [%wi, %w], [%sl8, %w_sisa]
+  %wp = getelementptr inbounds i8, ptr %s, i64 %wj
+  %x = load i64, ptr %wp, align 1
+  %e = xor i64 %x, %fb
+  %e7 = and i64 %e, 9187201950435737471
+  %e7a = add i64 %e7, 9187201950435737471
+  %eo = or i64 %e7a, %e
+  %eo2 = or i64 %eo, 9187201950435737471
+  %m = xor i64 %eo2, -1
+  %m1 = lshr i64 %m, 7
+  %mm = mul i64 %m1, 255
+  %dx = and i64 %xt, %mm
+  %y = xor i64 %x, %dx
+  %wd = getelementptr inbounds i8, ptr %qo, i64 %wj
+  store i64 %y, ptr %wd, align 1
+  %wi1 = add i64 %wj, 8
+  br label %w
 q:
-  %qi = phi i64 [0, %cepat], [%qi1, %q_isi]
+  %qi = phi i64 [%wi, %w_sisa], [%qi1, %q_isi]
   %qhabis = icmp uge i64 %qi, %sl
   br i1 %qhabis, label %q_usai, label %q_isi
 q_isi:

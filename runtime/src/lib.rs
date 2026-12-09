@@ -65,6 +65,11 @@ struct Arena {
     chunk: usize,
 }
 
+// IR membaca `jrg_arena` sebagai `[4 x i64]` (`codegen_arena`: pemulihan putaran, `@jrg.alok`): urutan field dikunci saat build.
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::offset_of!(Arena, kursor) == 0 && core::mem::offset_of!(Arena, ujung) == 8
+    && core::mem::offset_of!(Arena, terakhir) == 16 && core::mem::offset_of!(Arena, chunk) == 24);
+
 #[export_name = "jrg_arena"]
 static mut ARENA: Arena = Arena { kursor: 0, ujung: 0, terakhir: 0, chunk: 0 };
 
@@ -72,6 +77,11 @@ static mut ARENA: Arena = Arena { kursor: 0, ujung: 0, terakhir: 0, chunk: 0 };
 /// lahir sebelum pemulihan tidak berlaku untuk penyangga baru yang kebetulan beralamat sama.
 #[no_mangle]
 pub static mut jrg_arena_gen: u64 = 0;
+
+/// Jalur pemulihan sebaris di IR (`@jrg.pulih`): 0 belum diputuskan, 1 boleh (tanpa racun, arena cadangan belum
+/// dipakai), 2 tidak — diputuskan di panggilan pertama `jrg_arena_pulih_ke`.
+#[no_mangle]
+pub static mut jrg_pulih_cepat: u8 = 0;
 
 struct TitikArena { kursor: usize, chunk: usize }
 
@@ -83,6 +93,7 @@ pub unsafe extern "C" fn jrg_arena_pulih_ke(kursor: usize, chunk: usize) {
     let t = TitikArena { kursor, chunk };
     // Arena cadangan (memori sudah habis) tidak pernah dipulihkan: programnya sedang melapor lalu berhenti.
     if CADANGAN_TERPAKAI { return; }
+    if jrg_pulih_cepat == 0 { jrg_pulih_cepat = if racun_arena() { 2 } else { 1 }; }
     let a = &mut *core::ptr::addr_of_mut!(ARENA);
     if a.chunk == t.chunk && a.kursor == t.kursor { return; }
     let titipan = jrg_titipan_n != 0;
@@ -451,6 +462,7 @@ static mut CADANGAN_TERPAKAI: bool = false;
 unsafe fn pakai_cadangan() {
     if CADANGAN_TERPAKAI { return; }
     CADANGAN_TERPAKAI = true;
+    jrg_pulih_cepat = 2;
     let a = &mut *core::ptr::addr_of_mut!(ARENA);
     let awal = core::ptr::addr_of_mut!(CADANGAN) as usize;
     a.kursor = awal;
@@ -493,7 +505,8 @@ pub unsafe extern "C" fn jrg_arena_perpanjang(ptr: *const u8, len: i64, tambahan
 
 /// "Dua arena" (arena-rancangan E3): selama >0 alokator global memakai `malloc`/`free`, untuk keadaan runtime berumur
 /// panjang (kanvas). Di dalam blok, nilai program cuma dipinjam; yang dilepas atau ditumbuhkan di sana milik `malloc`,
-/// dan hasilnya disalin ke arena sesudah blok selesai (`ke_arena`).
+/// dan hasilnya disalin ke arena sesudah blok selesai (`ke_arena`). Diekspor: jalur cepat `@jrg.alok` di IR membacanya.
+#[export_name = "jrg_blok_malloc"]
 static mut BLOK_MALLOC: u32 = 0;
 
 pub(crate) struct BlokMalloc(());
@@ -805,6 +818,9 @@ const STDOUT_BUFFERING_FULL: u8 = 1;
 /// `host` milik `jrgc`.
 const STDOUT_BUFFERING_BELUM: u8 = 2;
 
+/// Dibaca IR (`@jrg.cetak`): penyalinan sebaris ke penyangga cuma di mode PENUH, yang baru ada sesudah cetakan pertama
+/// lewat runtime (jadi `atexit` sudah terpasang).
+#[export_name = "jrg_stdout_mode"]
 static STDOUT_BUFFERING: AtomicU8 = AtomicU8::new(STDOUT_BUFFERING_BELUM);
 static ATEXIT_REGISTERED: AtomicBool = AtomicBool::new(false);
 
@@ -822,15 +838,17 @@ fn stdout_is_line_buffered() -> bool {
     }
 }
 
-/// Penyangga stdout STATIS, bukan `Vec` di arena: `jrg_arena_pulih` tidak boleh bisa melepasnya.
+/// Penyangga stdout STATIS, bukan `Vec` di arena: `jrg_arena_pulih` tidak boleh bisa melepasnya. Tata letak tetap
+/// (`n` lalu `bytes`): IR menyalin ke sini langsung (`@jrg.cetak`).
+#[repr(C)]
 struct StdoutBuffer {
-    bytes: [u8; STDOUT_BUFFER_CAPACITY],
     n: usize,
+    bytes: [u8; STDOUT_BUFFER_CAPACITY],
 }
 
 impl StdoutBuffer {
     const fn new() -> Self {
-        Self { bytes: [0; STDOUT_BUFFER_CAPACITY], n: 0 }
+        Self { n: 0, bytes: [0; STDOUT_BUFFER_CAPACITY] }
     }
 
     fn tambah(&mut self, bytes: &[u8]) {
@@ -876,7 +894,11 @@ impl fmt::Write for TulisStdout<'_> {
 }
 
 /// The buffered stdout of the running program.
+#[export_name = "jrg_stdout"]
 static mut STDOUT_BUFFER: StdoutBuffer = StdoutBuffer::new();
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::offset_of!(StdoutBuffer, n) == 0 && core::mem::offset_of!(StdoutBuffer, bytes) == 8
+    && STDOUT_BUFFER_CAPACITY == 16384);
 
 fn with_stdout<R>(f: impl FnOnce(&mut StdoutBuffer) -> R) -> R {
     ensure_flush_at_exit();
@@ -1549,16 +1571,19 @@ pub extern "C" fn jrg_str_replace(
 
 /// One-entry memo for `jrg_str_char_at`: the last string it looked at
 /// (already UTF-8-validated) plus the `(char index, byte offset)` its scan …
+/// `ptr` di depan dan diekspor: `@jrg.pulih` membatalkannya dengan satu `store` (`s` cuma dipakai kalau `ptr` cocok).
+#[repr(C)]
 struct CharAtCursor {
-    s: Option<&'static str>,
     ptr: *const u8,
+    s: Option<&'static str>,
     len: i64,
     char_idx: i64,
     byte_off: usize,
 }
+#[export_name = "jrg_char_cursor"]
 static mut CHAR_AT_CURSOR: CharAtCursor = CharAtCursor {
-    s: None,
     ptr: core::ptr::null(),
+    s: None,
     len: 0,
     char_idx: 0,
     byte_off: 0,
@@ -1616,7 +1641,7 @@ pub extern "C" fn jrg_str_char_at(ptr: *const u8, len: i64, idx: i64) -> u32 {
     let (s, mut char_idx, mut byte_off) = unsafe {
         let cursor = &*core::ptr::addr_of!(CHAR_AT_CURSOR);
         match cursor.s {
-            Some(cached) if cursor.ptr == ptr && cursor.len == len => {
+            Some(cached) if cursor.ptr == ptr && !ptr.is_null() && cursor.len == len => {
                 if cursor.char_idx <= target {
                     (cached, cursor.char_idx, cursor.byte_off)
                 } else {
@@ -3418,6 +3443,12 @@ pub(crate) mod json_llvm {
             2 if a.tag >> 8 & 1 == 1 => Json::Int((((a.b as u128) << 64) | a.a as u128) as i128),
             2 => Json::Int(a.a as i64 as i128),
             3 => Json::Float(f64::from_bits(a.a)),
+            // `f32` (TAG_F32, payload `double` tepatnya): digit terpendek `f32` diurai jadi `f64`, yang ditulis
+            // `sandi_pecahan` dengan digit yang sama dengan `sandi_pecahan32` acuan (desimal ≤ 9 digit bolak-balik).
+            13 => {
+                let f = f64::from_bits(a.a) as f32;
+                Json::Float(format!("{}", f).parse::<f64>().unwrap_or(f as f64))
+            }
             4 => Json::Str(char::from_u32(a.a as u32).map(|c| c.to_string()).unwrap_or_default()),
             5 => Json::Str(borrow_str(a.a as *const u8, a.b as i64).to_string()),
             6 => {

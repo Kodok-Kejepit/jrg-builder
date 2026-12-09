@@ -76,10 +76,11 @@ const NAMA_SASARAN: &[&str] = &[
 ];
 
 /// Sakelar rencana pecahan P2: `f32` tertulis jadi `f32` sungguhan (bukan `float`) — SATU tempat untuk tiga mesin
-/// (LLVM membacanya saat kompilasi, interpreter/VM saat jalan). Mati kecuali `JRG_F32=1`, sampai dinyalakan bersama.
+/// (LLVM membacanya saat kompilasi, interpreter/VM saat jalan). NYALA sejak 2026-12-09; `JRG_F32=0` mematikannya untuk
+/// mengukur (arti lama: `f32` = `float`).
 pub fn f32_sungguhan() -> bool {
     static S: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *S.get_or_init(|| std::env::var("JRG_F32").is_ok_and(|v| v == "1"))
+    *S.get_or_init(|| std::env::var("JRG_F32").map_or(true, |v| v != "0"))
 }
 
 /// `int` ke `f32`, dibulatkan ke terdekat (Prinsip 5) — sama dengan `sitofp … to float` di LLVM.
