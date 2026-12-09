@@ -550,7 +550,7 @@ impl Codegen {
     /// `v.sum()`, `v.min(w)`, `v.lanes_lt(w)`, `m.select(a, b)`, … (`simd::metode`/`metode_p3c`): jenis argumen dulu
     /// (seperti pintu acuan), lalu kalimat yang diputuskan jenis dari definisi acuan atas lajur uji, lalu skalar di-splat
     /// dengan aturan lajur saat jalan.
-    pub(crate) fn metode_vektor(&mut self, v: &Val, nama: &'static str, method: &str, args: &[Expr], span: Span)
+    pub(crate) fn metode_vektor(&mut self, v: &Val, nama: &'static str, method: &str, args: &[Expr], _span: Span)
         -> Result<Val, String> {
         let j = Jenis::dari_nama(nama).expect("nama vektor terdaftar");
         let mut nilai = Vec::with_capacity(args.len());
