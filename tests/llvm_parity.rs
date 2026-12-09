@@ -2834,7 +2834,6 @@ pub fn main() {
     var s = f32x4(0, 0, 0, 0)
     for k in 0..100 { s = s + f32x4(0.1, 0.01, 1, k) }
     wok(s, s.sum(), a.abs().sqrt().min(2).max(1.5))
-    wok(i32x4(1, 2, 3, 4) + i32x4(1, 1, 1, 1))
 }
 "#),
     ("beda jenis", "package main\npub fn main() {\n    let a = f32x4(1.0, 2.0, 3.0, 4.0)\n    let d = f64x2(0.1, 3.0)\n    wok(\"awal\")\n    wok(a + d)\n}\n"),

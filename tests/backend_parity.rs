@@ -2457,6 +2457,9 @@ pub fn main() {
     for (src, harap) in [
         ("package main\npub fn main() {\n    wok(f32x4(1, 2, 3, 4).min(f64x2(0.5, 9)))\n}\n", "vektor `f32x4` dan `f64x2` harus sejenis"),
         ("package main\npub fn main() {\n    wok(i32x4(1, 2, 3, 4)[1.0])\n}\n", "tidak bisa index `i32x4` dengan `float`"),
+        // Penanda yang dibuat bandingan bukan angka: tidak bisa ditambah (kalimat P3c).
+        ("package main\nfn dua(v: f32x4) -> f32x4 { v * 2 }\npub fn main() {\n    let a: f32x4 = f32x4(1, 2, 3, 4)\n    let m: m32x4 = a.lanes_gt(2.0)\n    wok(dua(a), m)\n    wok(m + m)\n}\n",
+         "penanda cuma untuk"),
         ("package main\npub fn main() {\n    var a = i32x4(1, 2, 3, 4)\n    a[\"x\"] = 1\n}\n", "tidak bisa index `i32x4` dengan `string`"),
     ] {
         std::fs::write(&file, src).expect("tulis");
