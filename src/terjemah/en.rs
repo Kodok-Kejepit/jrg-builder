@@ -1332,6 +1332,8 @@ pub(crate) static TABEL: &[(&str, &str)] = &[
      "the integer `{}` (not exactly representable)"),
     ("pecahan (tulis `x as int` kalau memang mau dipotong)",
      "a float (write `x as int` if you do mean to truncate)"),
+    (" (di luar `{}`)",
+     " (outside `{}`)"),
     ("bilangan (lajur penanda berisi `bool`)",
      "a number (mask lanes hold `bool`)"),
     ("index [{}] di luar batas — `{}` punya {} lajur (index valid: 0..{}, atau -1..-{} dari belakang)",

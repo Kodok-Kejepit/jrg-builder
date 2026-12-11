@@ -616,11 +616,14 @@ fn ke_bits(j: Jenis, s: Skalar) -> Result<u64, String> {
 
 /// `T::splat(x)`: satu skalar ke semua lajur, aturan konstruktor (bulat tepat, pecahan dibulatkan ke lebar lajur).
 pub fn splat(j: Jenis, s: Skalar) -> Result<Lajur, String> {
-    let u = ke_bits(j, s).map_err(|apa| format!("`{}::splat`: lajur tidak bisa berisi {}", j.nama(), apa))?;
+    let u = ke_bits(j, s).map_err(|apa| pesan_splat(j.nama(), &apa))?;
     let mut l = Lajur::nol(j);
     for i in 0..j.n as usize { l.tulis_bits(i, u); }
     Ok(l)
 }
+
+/// Kalimat `T::splat(x)` yang isinya tidak bisa jadi lajur (`apa` = fragmen `Lajur::tulis`).
+pub fn pesan_splat(nama: &str, apa: &str) -> String { format!("`{}::splat`: lajur tidak bisa berisi {}", nama, apa) }
 
 /// `v.shuffle(idx)`: lajur `k` hasil = lajur `idx[k]` asal; jumlah indeks tepat N, tiap indeks `0..N-1` (negatif
 /// DITOLAK — tidak menghitung dari belakang). `idx` sudah berupa bulat; jenis elemennya diperiksa pemanggil.
