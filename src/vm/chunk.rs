@@ -14,6 +14,8 @@ pub struct Chunk {
     pub bentuk_f32: Vec<crate::parser::TypeExpr>,
     /// Parameter beranotasi `f32` fungsi ini (N3; kosong tanpa `JRG_F32=1`).
     pub param_f32: Vec<u8>,
+    /// Padanan `param_f32` untuk parameter beranotasi `f128`; konstantanya di indeks sesudah konstanta `f32`.
+    pub param_f128: Vec<u8>,
     /// Tabel `ArgumenF32`: (jumlah argumen, [(posisi, konstanta `f32`)]).
     pub arg_f32: Vec<(u32, Vec<(u8, u32)>)>,
     /// Nama fungsi (untuk error + disassembly)
@@ -68,6 +70,7 @@ impl Chunk {
         Chunk {
             bentuk_f32:  Vec::new(),
             param_f32:   Vec::new(),
+            param_f128:  Vec::new(),
             arg_f32:     Vec::new(),
             tipe_self:   None,
             saran_lokal: Vec::new(),

@@ -1460,6 +1460,8 @@ impl Compiler {
         let c = self;
         c.chunk.param_f32 = params.iter().enumerate()
             .filter(|(_, p)| crate::interpreter::konversi::anotasi_f32(&p.ty)).map(|(i, _)| i as u8).collect();
+        c.chunk.param_f128 = params.iter().enumerate()
+            .filter(|(_, p)| crate::interpreter::konversi::anotasi_f128(&p.ty)).map(|(i, _)| i as u8).collect();
         for (i, p) in params.iter().enumerate() {
             if !memuat_f32(&p.ty) { continue; }
             let b = c.chunk.add_bentuk_f32(&p.ty);
@@ -1485,9 +1487,16 @@ impl Compiler {
     /// dibulatkan dari teks (`ArgumenF32`). Tanpa sakelar atau tanpa literal pecahan: tidak ada instruksi.
     pub(super) fn argumen_f32(&mut self, args: &[Expr]) {
         if !crate::interpreter::konversi::f32_sungguhan() { return; }
+        use crate::interpreter::konversi as k;
+        let f128 = k::f128_diterima();
         let lit: Vec<(u8, u32)> = args.iter().enumerate()
-            .filter_map(|(i, a)| crate::interpreter::konversi::literal_f32(a).map(|f| (i, f)))
-            .map(|(i, f)| (i as u8, self.chunk.add_constant(VmValue::F32(f))))
+            .filter_map(|(i, a)| k::literal_f32(a).or_else(|| k::konstan_f32(a)).map(|f| (i, a, f)))
+            .map(|(i, a, f)| {
+                let ci = self.chunk.add_constant(VmValue::F32(f));
+                // Versi `f128`-nya tepat sesudahnya (konstanta pecahan tidak dideduplikasi), dipakai `ArgumenF32`.
+                if f128 { self.chunk.add_constant(VmValue::F128(crate::f128::nilai_konstan(a).expect("pohon konstan"))); }
+                (i as u8, ci)
+            })
             .collect();
         if lit.is_empty() { return; }
         self.chunk.arg_f32.push((args.len() as u32, lit));

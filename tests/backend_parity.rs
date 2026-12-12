@@ -175,14 +175,6 @@ fn konformans_semantik_nilai_jalan_di_dua_backend() {
 
 /// Program yang WAJIB ditolak oleh KEDUA backend, dengan alasan yang sama.
 const DITOLAK_DUA_BACKEND: &[(&str, &str, &str, &str)] = &[
-    // Rencana pecahan P0 (keputusan pemilik 2026-12-07): `f128` ditolak PARSER sampai pecahan 128 bit dipasang — dulu
-    // ketiga mesin menghitungnya diam-diam sebagai `float` 64 bit.
-    ("f128 di anotasi ditolak, bukan dipersempit diam-diam",
-     "package main\npub fn main() { let c: f128 = 1.0 / 3.0\n wok(c) }",
-     "tipe `f128` belum ada", "tipe `f128` belum ada"),
-    ("f128 sebagai sasaran as dan parameter ditolak",
-     "package main\nfn f(x: f128) { wok(x) }\npub fn main() { wok(2 as f128) }",
-     "tipe `f128` belum ada", "tipe `f128` belum ada"),
     // AGI-20261202-01: `spawn |x|` atas nama yang belum ada (interpreter dulu menjalankannya dengan `nil`).
     ("spawn menangkap nama yang belum ada", "package main\npub fn main() {\n    spawn |hantu| { wok(hantu) }\n}\n",
      "`hantu` belum ada di sini", "spawn tidak bisa menangkap local `hantu`"),
@@ -10661,11 +10653,14 @@ fn f128_di_acuan_sama_dengan_llvm() {
 /// tetap bulat; ekspresi yang memuat nama tidak terkena.
 #[test]
 fn aturan_l_konstan_f32_di_dua_mesin() {
-    let src = "pub fn main() {\n    let a: f32 = (0.1 + 0.1) * 0.1\n    let b: f32 = 1.0 + 2 / 3\n\
-        let t = 0.1\n    let c: f32 = (t + 0.1) * 0.1\n    wok(a, b, c, ((0.1 + 0.1) * 0.1) as f32)\n}\n";
+    let src = "fn g(x: f32) -> f32 { x }\nfn h(x: f128) -> f128 { x }\n\
+        pub fn main() {\n    let a: f32 = (0.1 + 0.1) * 0.1\n    let b: f32 = 1.0 + 2 / 3\n\
+        let t = 0.1\n    let c: f32 = (t + 0.1) * 0.1\n    wok(a, b, c, ((0.1 + 0.1) * 0.1) as f32)\n\
+        wok(g((0.1 + 0.1) * 0.1), h(0.1), h(1.0 / 3.0))\n}\n";
     for vm in [false, true] {
         let h = jalankan(src, vm);
         assert!(h.sukses, "vm={}: {}", vm, h.keluaran);
-        assert_eq!(h.keluaran, "0.020000001 1.0 0.02 0.020000001", "vm={}", vm);
+        assert_eq!(h.keluaran, "0.020000001 1.0 0.02 0.020000001\n0.020000001 0.1 0.3333333333333333333333333333333333",
+            "vm={}", vm);
     }
 }

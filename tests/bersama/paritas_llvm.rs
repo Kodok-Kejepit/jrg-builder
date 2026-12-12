@@ -1,7 +1,13 @@
 // Tabel bersama `tests/llvm_parity.rs` dan `tests/jit_parity.rs`; disisipkan lewat `include!`.
 
 const PARITAS_LLVM: &[(&str, &str)] = &[
-    ("aturan L ekspresi konstan f32: dihitung per langkah di f32", r#"pub fn main() {
+    // P4.5 (2026-12-12): `f128` sungguhan, dulu ditolak parser (P0) — kedua program ini pindah dari tabel penolakan.
+    ("f128 di anotasi dihitung 128 bit", "package main\npub fn main() { let c: f128 = 1.0 / 3.0\n wok(c) }"),
+    ("f128 sebagai sasaran as dan parameter", "package main\nfn f(x: f128) { wok(x * 3) }\npub fn main() { wok(2 as f128)\n f(0.1) }"),
+    ("aturan L ekspresi konstan f32: dihitung per langkah di f32", r#"fn g(x: f32) -> f32 { x }
+fn h(x: f128) -> f128 { x }
+pub fn main() {
+    wok(g((0.1 + 0.1) * 0.1), g(0.1), h(0.1), h(1.0 / 3.0))
     let a: f32 = (0.1 + 0.1) * 0.1
     let b: f32 = 1.0 + 2 / 3
     let t = 0.1

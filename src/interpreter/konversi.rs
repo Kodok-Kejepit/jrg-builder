@@ -699,8 +699,11 @@ pub fn sempit_kembali(b: &(Vec<Option<TypeExpr>>, Option<TypeExpr>), r: &mut cra
 pub fn literal_argumen(b: &(Vec<Option<TypeExpr>>, Option<TypeExpr>), args: &[crate::parser::Expr], av: &mut [Value]) {
     for (i, (e, v)) in args.iter().zip(av.iter_mut()).enumerate() {
         if let Some(Some(t)) = b.0.get(i) {
+            // Ekspresi konstan juga (aturan L), sama dengan LLVM yang menghitung argumen di lebar parameternya.
             if anotasi_f32(t) {
-                if let Some(f) = literal_f32(e) { *v = Value::F32(f); }
+                if let Some(f) = literal_f32(e).or_else(|| konstan_f32(e)) { *v = Value::F32(f); }
+            } else if anotasi_f128(t) {
+                if let Some(f) = crate::f128::nilai_konstan(e) { *v = Value::F128(f); }
             }
         }
     }

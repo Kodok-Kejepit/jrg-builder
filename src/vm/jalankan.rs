@@ -1462,14 +1462,15 @@ impl Vm {
                     let (argc, lit) = self.frames.last().unwrap().chunk().arg_f32[arg as usize].clone();
                     let n = self.stack.len();
                     let dasar = n - argc as usize;
-                    let param: Option<Vec<u8>> = match &self.stack[dasar - 1] {
-                        VmValue::Function(f) => Some(f.chunk.param_f32.clone()),
-                        VmValue::Closure(c) => Some(c.func.chunk.param_f32.clone()),
+                    let param: Option<(Vec<u8>, Vec<u8>)> = match &self.stack[dasar - 1] {
+                        VmValue::Function(f) => Some((f.chunk.param_f32.clone(), f.chunk.param_f128.clone())),
+                        VmValue::Closure(c) => Some((c.func.chunk.param_f32.clone(), c.func.chunk.param_f128.clone())),
                         _ => None,
                     };
-                    if let Some(p) = param {
+                    if let Some((p, p128)) = param {
                         for (i, ci) in lit {
                             if p.contains(&i) { self.stack[dasar + i as usize] = self.const_at(ci)?; }
+                            else if p128.contains(&i) { self.stack[dasar + i as usize] = self.const_at(ci + 1)?; }
                         }
                     }
                 }
