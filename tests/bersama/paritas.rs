@@ -2,6 +2,20 @@
 // dibaca `backend_parity.rs` dan `llvm_parity.rs` lewat `include!`, jadi satu tabel dua tes.
 
 const PARITAS: &[(&str, &str)] = &[
+    // Bulat yang tak terwakili `f128` dibandingkan TEPAT (diukur Yoga 2026-12-13: dulu dibulatkan, `n == m` benar).
+    ("bulat raksasa lawan f128 dibandingkan tepat", r#"pub fn main() {
+    let n: i128 = 100000000000000000000000000000000001
+    let m: f128 = 100000000000000000000000000000000000.0
+    wok(n > m, n == m, n != m, m < n, m == n, n < (0.1 as f128))
+    wok(arr::sort([n, m]), arr::max([m, n]), [n].contains(m))
+    let zs: []f128 = [0.1, 0.2, 0.7]
+    wok(arr::sum(zs), arr::product(zs), arr::sum([1, zs[0]]), zs.sum())
+}"#),
+    ("arr::sum dan statistik atas f32", r#"pub fn main() {
+    let ys: []f32 = [0.1, 0.2, 0.7]
+    wok(arr::sum(ys), arr::product(ys), ys.sum(), arr::sum([0.5, ys[0]]))
+    wok(arr::mean(ys), arr::median(ys), arr::std_dev(ys), arr::variance(ys))
+}"#),
     // P4.5 (2026-12-12): `f128` sungguhan, dulu ditolak parser (P0) — kedua program ini pindah dari tabel penolakan.
     ("f128 di anotasi dihitung 128 bit", "package main\npub fn main() { let c: f128 = 1.0 / 3.0\n wok(c) }"),
     ("f128 sebagai sasaran as dan parameter", "package main\nfn f(x: f128) { wok(x * 3) }\npub fn main() { wok(2 as f128)\n f(0.1) }"),

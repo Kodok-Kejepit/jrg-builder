@@ -136,6 +136,9 @@ impl Vm {
     #[cold]
     #[inline(never)]
     fn f128_biner(&self, bop: &crate::parser::BinaryOp, a: &VmValue, b: &VmValue) -> Option<Result<VmValue, String>> {
+        if let Some(r) = crate::f128::jawab_banding(bop, crate::vm::value::urutan_f128(a, b)?) {
+            return Some(Ok(VmValue::Bool(r)));
+        }
         let (x, y) = crate::vm::value::pasangan_f128(a, b)?;
         Some(match crate::f128::biner(bop, x, y)? {
             Ok(crate::f128::Hasil::F128(r)) => Ok(VmValue::F128(r)),

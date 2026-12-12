@@ -175,6 +175,13 @@ fn konformans_semantik_nilai_jalan_di_dua_backend() {
 
 /// Program yang WAJIB ditolak oleh KEDUA backend, dengan alasan yang sama.
 const DITOLAK_DUA_BACKEND: &[(&str, &str, &str, &str)] = &[
+    // Statistik dihitung di `float`: atas `f128` digitnya akan hilang, jadi ditolak (2026-12-13).
+    ("statistik atas f128 ditolak, bukan disempitkan",
+     "package main\npub fn main() {\n let zs: []f128 = [0.1, 0.2]\n wok(arr::mean(zs))\n}\n",
+     "`arr::mean` belum ada untuk `f128`", "`arr::mean` belum ada untuk `f128`"),
+    ("median atas f128 ditolak, bukan disempitkan",
+     "package main\npub fn main() {\n let zs: []f128 = [0.1, 0.2]\n wok(arr::median(zs))\n}\n",
+     "`arr::median` belum ada untuk `f128`", "`arr::median` belum ada untuk `f128`"),
     // AGI-20261202-01: `spawn |x|` atas nama yang belum ada (interpreter dulu menjalankannya dengan `nil`).
     ("spawn menangkap nama yang belum ada", "package main\npub fn main() {\n    spawn |hantu| { wok(hantu) }\n}\n",
      "`hantu` belum ada di sini", "spawn tidak bisa menangkap local `hantu`"),

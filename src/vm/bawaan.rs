@@ -765,11 +765,12 @@ impl Vm {
                 // `+` antara angka dan string MENYAMBUNG, jadi tanpa
                 // penjagaan ini `arr::sum` menjawab teks. Lihat
                 // `pesan_elemen_bukan_angka`.
-                if let Some(x) = v.iter().find(|x| !matches!(x, Int(_) | Float(_))) {
+                if let Some(x) = v.iter().find(|x| !matches!(x, Int(_) | Float(_) | F32(_) | F128(_))) {
                     return Err(crate::interpreter::pesan_elemen_bukan_angka(
                         "arr::sum", &x.type_name_penuh()));
                 }
-                v.iter().try_fold(Int(0), |acc, x| acc.add(x))
+                v.iter().try_fold(Int(0), |acc, x|
+                    crate::vm::value::pecahan_aritmetika(false, &acc, x).unwrap_or_else(|| acc.add(x)))
             }
             _ => Err(bukan_array("arr::sum", a)),
         });
@@ -854,7 +855,8 @@ impl Vm {
                 // Elemen bukan-angka dipetakan jadi `0.0` di bawah,
                 // jadi `arr::mean([1, "x"])` menjawab sebuah ANGKA yang
                 // dihitung dari data yang tidak bisa dibaca.
-                if let Some(x) = v.iter().find(|x| !matches!(x, Int(_) | Float(_))) {
+                if let Some(x) = v.iter().find(|x| !matches!(x, Int(_) | Float(_) | F32(_))) {
+                    if matches!(x, F128(_)) { return Err(crate::interpreter::konversi::pesan_f128_belum("arr::mean")); }
                     return Err(crate::interpreter::pesan_elemen_bukan_angka(
                         "arr::mean", &x.type_name_penuh()));
                 }
@@ -862,7 +864,7 @@ impl Vm {
                     return Err(crate::interpreter::pesan_koleksi_kosong(
                         "arr::mean", "rata-rata"));
                 }
-                let sum: f64 = v.iter().map(|x| match x { Int(n) => *n as f64, Float(f) => *f, _ => 0.0 }).sum();
+                let sum: f64 = v.iter().map(|x| match x { Int(n) => *n as f64, Float(f) => *f, F32(f) => *f as f64, _ => 0.0 }).sum();
                 Ok(Float(sum / v.len() as f64))
             },
             _ => Err(bukan_array("arr::mean", a)),
@@ -873,7 +875,8 @@ impl Vm {
                 // Elemen bukan-angka dipetakan jadi `0.0` di bawah,
                 // jadi `arr::std_dev([1, "x"])` menjawab sebuah ANGKA yang
                 // dihitung dari data yang tidak bisa dibaca.
-                if let Some(x) = v.iter().find(|x| !matches!(x, Int(_) | Float(_))) {
+                if let Some(x) = v.iter().find(|x| !matches!(x, Int(_) | Float(_) | F32(_))) {
+                    if matches!(x, F128(_)) { return Err(crate::interpreter::konversi::pesan_f128_belum("arr::std_dev")); }
                     return Err(crate::interpreter::pesan_elemen_bukan_angka(
                         "arr::std_dev", &x.type_name_penuh()));
                 }
@@ -881,7 +884,7 @@ impl Vm {
                     return Err(crate::interpreter::pesan_koleksi_kosong(
                         "arr::std_dev", "simpangan baku"));
                 }
-                let vals: Vec<f64> = v.iter().map(|x| match x { Int(n) => *n as f64, Float(f) => *f, _ => 0.0 }).collect();
+                let vals: Vec<f64> = v.iter().map(|x| match x { Int(n) => *n as f64, Float(f) => *f, F32(f) => *f as f64, _ => 0.0 }).collect();
                 let mean = vals.iter().sum::<f64>() / vals.len() as f64;
                 let var = vals.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / vals.len() as f64;
                 Ok(Float(var.sqrt()))

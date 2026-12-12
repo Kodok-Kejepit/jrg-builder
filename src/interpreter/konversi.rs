@@ -116,15 +116,23 @@ pub fn lebarkan_f32(a: &Value, b: &Value) -> Option<(Value, Value, bool)> {
 /// Pasangan bilangan yang memuat `f128` sebagai dua pola bit `f128` (prinsip 4–5: pecahan tepat, bulat ke terdekat);
 /// `None` kalau salah satu sisi bukan bilangan. Satu definisi untuk operator, bandingan, urutan dan kesamaan.
 pub fn pasangan_f128(a: &Value, b: &Value) -> Option<(u128, u128)> {
-    use crate::f128::{naik, Angka};
-    let angka = |v: &Value| Some(match v {
+    Some((crate::f128::naik(angka_f128(a)?), crate::f128::naik(angka_f128(b)?)))
+}
+
+fn angka_f128(v: &Value) -> Option<crate::f128::Angka> {
+    use crate::f128::Angka;
+    Some(match v {
         Value::F128(x) => Angka::F128(*x),
         Value::Float(f) => Angka::Pecahan(*f),
         Value::F32(f) => Angka::F32(*f),
         Value::Int(n) => Angka::Bulat(*n),
         _ => return None,
-    });
-    Some((naik(angka(a)?), naik(angka(b)?)))
+    })
+}
+
+/// Urutan TEPAT sepasang bilangan bersama `f128` (`f128::urutan_angka`); `None` di luar kalau bukan bilangan.
+pub fn urutan_f128(a: &Value, b: &Value) -> Option<Option<std::cmp::Ordering>> {
+    Some(crate::f128::urutan_angka(angka_f128(a)?, angka_f128(b)?))
 }
 
 /// Teks ke `f32` (`"0.1" as f32`): aturan dan kalimat teks yang sah dari `teks_ke_float`, nilainya dibulatkan SEKALI

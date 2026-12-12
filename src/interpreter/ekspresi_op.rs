@@ -154,6 +154,9 @@ impl Interpreter {
     /// Operator dengan sedikitnya satu sisi `f128` (P4.4): sisi lain bilangan apa pun dinaikkan (`crate::f128`), lengan
     /// cadangan — jalur `int`/`float` tidak membayar apa pun.
     pub(crate) fn f128_biner(&self, op: BinaryOp, a: Value, b: Value) -> EvalResult {
+        if let Some(o) = crate::interpreter::konversi::urutan_f128(&a, &b) {
+            if let Some(r) = crate::f128::jawab_banding(&op, o) { return Ok(Value::Bool(r)); }
+        }
         if let Some((x, y)) = crate::interpreter::konversi::pasangan_f128(&a, &b) {
             match crate::f128::biner(&op, x, y) {
                 Some(Ok(crate::f128::Hasil::F128(r))) => return Ok(Value::F128(r)),
@@ -414,8 +417,7 @@ impl Interpreter {
                 }
                 Some(x.len().cmp(&y.len()))
             }
-            (Value::F128(_), _) | (_, Value::F128(_)) => crate::interpreter::konversi::pasangan_f128(a, b)
-                .and_then(|(x, y)| crate::f128::urutan(x, y)),
+            (Value::F128(_), _) | (_, Value::F128(_)) => crate::interpreter::konversi::urutan_f128(a, b).flatten(),
             // `f32` lewat nilai tepatnya (P1.0 M) — lengan cadangan, jalur lain tidak membayar.
             (Value::F32(_), _) | (_, Value::F32(_)) => {
                 use crate::interpreter::konversi::f32_ke_float as ke;
@@ -457,6 +459,9 @@ impl Interpreter {
         a.iter().map(|v| match v {
             Value::Int(n) => Ok(*n as f64),
             Value::Float(f) => Ok(*f),
+            // `f32` melebar tepat; `f128` ditolak, karena statistik dihitung di `float` (digitnya akan hilang).
+            Value::F32(f) => Ok(*f as f64),
+            Value::F128(_) => runtime_err!("{}", crate::interpreter::konversi::pesan_f128_belum(konteks)),
             // Menyebut TIPE, bukan nilai: sebuah pesan tidak boleh tumbuh
             // mengikuti besar datanya (aturan Fase GALAT-INDEX).
             lain => runtime_err!("{}", crate::interpreter::pesan_elemen_bukan_angka(
@@ -480,7 +485,7 @@ impl Interpreter {
     /// `arr::product([1,2,3])` akan menjawab `6.0` alih-alih `6`.
     pub(crate) fn cek_semua_angka(a: &[Value], konteks: &str) -> Result<(), Signal> {
         for v in a {
-            if !matches!(v, Value::Int(_) | Value::Float(_)) {
+            if !matches!(v, Value::Int(_) | Value::Float(_) | Value::F32(_) | Value::F128(_)) {
                 return runtime_err!("{}", crate::interpreter::pesan_elemen_bukan_angka(
                     konteks, &v.type_name()));
             }
@@ -651,9 +656,8 @@ impl Interpreter {
                     },
                     _ => Some((va == "Some").cmp(&(vb == "Some"))),
                 },
-            (Value::F128(_), _) | (_, Value::F128(_)) if crate::interpreter::konversi::pasangan_f128(&a, &b).is_some() => {
-                let (x, y) = crate::interpreter::konversi::pasangan_f128(&a, &b).expect("diperiksa");
-                crate::f128::urutan(x, y)
+            (Value::F128(_), _) | (_, Value::F128(_)) if crate::interpreter::konversi::urutan_f128(&a, &b).is_some() => {
+                crate::interpreter::konversi::urutan_f128(&a, &b).expect("diperiksa")
             }
             (Value::F32(_), _) | (_, Value::F32(_)) => {
                 use crate::interpreter::konversi::f32_ke_float as ke;
@@ -770,8 +774,8 @@ impl Interpreter {
             (Value::Nd(a),      Value::Nd(b))      => a == b,
             (Value::Vektor(a),  Value::Vektor(b))  => a.sama(b),
 
-            (Value::F128(_), _) | (_, Value::F128(_)) => crate::interpreter::konversi::pasangan_f128(a, b)
-                .is_some_and(|(x, y)| crate::f128::sama(x, y)),
+            (Value::F128(_), _) | (_, Value::F128(_)) => crate::interpreter::konversi::urutan_f128(a, b)
+                == Some(Some(std::cmp::Ordering::Equal)),
             // `f32` lewat nilai tepatnya — lengan cadangan, jalur lain tidak membayar.
             (Value::F32(_), _) | (_, Value::F32(_)) => {
                 use crate::interpreter::konversi::f32_ke_float as ke;

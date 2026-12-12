@@ -213,7 +213,7 @@ impl Interpreter {
                 // mengembalikan `f64`, dan memakainya di sini akan
                 // membuat `arr::sum([1,2,3])` menjawab `6.0` alih-alih `6`.
                 for v in arr.iter() {
-                    if !matches!(v, Value::Int(_) | Value::Float(_)) {
+                    if !matches!(v, Value::Int(_) | Value::Float(_) | Value::F32(_) | Value::F128(_)) {
                         return runtime_err!("{}",
                             crate::interpreter::pesan_elemen_bukan_angka(
                                 "arr::sum", &v.type_name()));

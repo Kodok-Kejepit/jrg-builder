@@ -662,17 +662,42 @@ pub fn lebarkan_f32(a: &VmValue, b: &VmValue) -> Option<(VmValue, VmValue, bool)
     })
 }
 
+/// `+`/`*` dengan sedikitnya satu sisi `f32`/`f128` tanpa VM (lipatan `arr::sum`/`arr::product`): aturan yang sama
+/// dengan `Vm::op_biner` — `f128` lewat `crate::f128::biner`, `f32` lewat `float` tepat lalu disempitkan.
+pub fn pecahan_aritmetika(kali: bool, a: &VmValue, b: &VmValue) -> Option<Result<VmValue, String>> {
+    use crate::parser::BinaryOp as B;
+    if matches!(a, VmValue::F128(_)) || matches!(b, VmValue::F128(_)) {
+        let (x, y) = pasangan_f128(a, b)?;
+        return Some(match crate::f128::biner(if kali { &B::Mul } else { &B::Add }, x, y)? {
+            Ok(crate::f128::Hasil::F128(r)) => Ok(VmValue::F128(r)),
+            Ok(crate::f128::Hasil::Bool(r)) => Ok(VmValue::Bool(r)),
+            Err(m) => Err(m),
+        });
+    }
+    let (x, y, sempit) = lebarkan_f32(a, b)?;
+    Some((if kali { x.mul(&y) } else { x.add(&y) })
+        .map(|r| match r { VmValue::Float(f) if sempit => VmValue::F32(f as f32), lain => lain }))
+}
+
 /// Pasangan bilangan yang memuat `f128` sebagai dua pola bit (padanan `konversi::pasangan_f128`, aturan yang sama).
 pub fn pasangan_f128(a: &VmValue, b: &VmValue) -> Option<(u128, u128)> {
-    use crate::f128::{naik, Angka};
-    let angka = |v: &VmValue| Some(match v {
+    Some((crate::f128::naik(angka_f128(a)?), crate::f128::naik(angka_f128(b)?)))
+}
+
+fn angka_f128(v: &VmValue) -> Option<crate::f128::Angka> {
+    use crate::f128::Angka;
+    Some(match v {
         VmValue::F128(x) => Angka::F128(*x),
         VmValue::Float(f) => Angka::Pecahan(*f),
         VmValue::F32(f) => Angka::F32(*f),
         VmValue::Int(n) => Angka::Bulat(*n),
         _ => return None,
-    });
-    Some((naik(angka(a)?), naik(angka(b)?)))
+    })
+}
+
+/// Padanan `konversi::urutan_f128`: urutan TEPAT sepasang bilangan bersama `f128`.
+pub fn urutan_f128(a: &VmValue, b: &VmValue) -> Option<Option<std::cmp::Ordering>> {
+    Some(crate::f128::urutan_angka(angka_f128(a)?, angka_f128(b)?))
 }
 
 /// Vektor baru sebagai nilai VM.
@@ -1078,7 +1103,7 @@ impl VmValue {
                 &self.type_name_penuh(), &rhs.type_name_penuh()));
         }
         if matches!(self, VmValue::F128(_)) || matches!(rhs, VmValue::F128(_)) {
-            return Ok(pasangan_f128(self, rhs).is_some_and(|(x, y)| crate::f128::sama(x, y)));
+            return Ok(urutan_f128(self, rhs) == Some(Some(std::cmp::Ordering::Equal)));
         }
         if matches!(self, VmValue::F32(_)) || matches!(rhs, VmValue::F32(_)) {
             return f32_ke_float(self).vm_eq(&f32_ke_float(rhs));
@@ -1176,9 +1201,8 @@ impl VmValue {
         let r = match (self, rhs) {
             (VmValue::Int(a),   VmValue::Int(b))   => Some(a.cmp(b)),
             (VmValue::Float(a), VmValue::Float(b)) => a.partial_cmp(b),
-            (VmValue::F128(_), _) | (_, VmValue::F128(_)) if pasangan_f128(self, rhs).is_some() => {
-                let (x, y) = pasangan_f128(self, rhs).expect("diperiksa");
-                crate::f128::urutan(x, y)
+            (VmValue::F128(_), _) | (_, VmValue::F128(_)) if urutan_f128(self, rhs).is_some() => {
+                urutan_f128(self, rhs).expect("diperiksa")
             }
             (VmValue::Int(a),   VmValue::Float(b)) => crate::interpreter::banding_bulat_pecahan(*a, *b),
             (VmValue::Float(a), VmValue::Int(b))   => crate::interpreter::banding_bulat_pecahan(*b, *a).map(|o| o.reverse()),

@@ -37,7 +37,44 @@ pub fn bit_bulat_tepat(n: i128) -> Option<u128> {
 }
 
 /// Bilangan yang bertemu `f128` di sebuah operator, dinaikkan (prinsip 4–5): pecahan tepat, bulat ke terdekat-genap.
+#[derive(Clone, Copy)]
 pub enum Angka { Bulat(i128), Pecahan(f64), F32(f32), F128(u128) }
+
+/// Urutan dua bilangan yang salah satunya `f128`, TEPAT: bulat yang tak terwakili (lebih dari 113 bit penting)
+/// dibandingkan dengan nilai pecahan sebenarnya, tidak dibulatkan dulu — `10^35 + 1 == 1e35` salah. Padanan
+/// `banding_bulat_pecahan` untuk `float`; satu definisi untuk `==`, `<`, pengurutan dan `min`/`max` di dua mesin.
+pub fn urutan_angka(a: Angka, b: Angka) -> Option<Ordering> {
+    match (a, b) {
+        (Angka::Bulat(n), lain) if bit_bulat_tepat(n).is_none() => urutan_bulat(n, naik(lain)),
+        (lain, Angka::Bulat(n)) if bit_bulat_tepat(n).is_none() => urutan_bulat(n, naik(lain)).map(Ordering::reverse),
+        _ => urutan(naik(a), naik(b)),
+    }
+}
+
+/// `n` lawan `f` untuk `|n| >= 2^113`: potongan bulat `f` cukup, karena `f` yang sebesar itu tidak punya pecahan dan
+/// `f` yang lebih kecil kalah besar dari `n`.
+fn urutan_bulat(n: i128, f: u128) -> Option<Ordering> {
+    let (t, status) = c::f128_ke_i128(f);
+    match status {
+        0 => Some(n.cmp(&t)),
+        1 => None,
+        _ => Some(if f & TANDA == 0 { Ordering::Less } else { Ordering::Greater }),
+    }
+}
+
+/// Jawaban operator banding atas sebuah urutan (`None` = tak terbanding, yaitu NaN); `None` kalau bukan banding.
+pub fn jawab_banding(op: &BinaryOp, o: Option<Ordering>) -> Option<bool> {
+    use Ordering::*;
+    Some(match op {
+        BinaryOp::Eq => o == Some(Equal),
+        BinaryOp::Ne => o != Some(Equal),
+        BinaryOp::Lt => o == Some(Less),
+        BinaryOp::Gt => o == Some(Greater),
+        BinaryOp::Le => matches!(o, Some(Less | Equal)),
+        BinaryOp::Ge => matches!(o, Some(Greater | Equal)),
+        _ => return None,
+    })
+}
 
 pub fn naik(a: Angka) -> u128 {
     match a {
