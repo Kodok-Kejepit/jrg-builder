@@ -6,6 +6,7 @@ pub mod sema;
 pub mod codegen;
 mod codegen_fungsi;
 mod codegen_simd;
+mod codegen_f128;
 mod codegen_desk;
 mod codegen_gabung;
 mod codegen_stmt;
@@ -626,7 +627,8 @@ pub fn ensure_jembatan_untuk(verbose: bool, sasaran: Option<(&str, &Path, &Path)
         for e in isi.flatten() {
             let p = e.path();
             if p.is_dir() { terbaru(&p, kini); continue; }
-            if p.extension().map_or(false, |x| x == "rs") {
+            // `.c` juga: C pecahan masuk crate `jrgc` lewat `build.rs` (P4.2b), jadi basi kalau cuma C-nya berubah.
+            if p.extension().is_some_and(|x| x == "rs" || x == "c") {
                 if let Ok(t) = e.metadata().and_then(|m| m.modified()) { if t > *kini { *kini = t; } }
             }
         }
@@ -637,6 +639,9 @@ pub fn ensure_jembatan_untuk(verbose: bool, sasaran: Option<(&str, &Path, &Path)
             let mut kini = SystemTime::UNIX_EPOCH;
             terbaru(&dir.join("src"), &mut kini);
             terbaru(&dir.parent().unwrap_or(&dir).join("src"), &mut kini);
+            if let Ok(b) = std::fs::metadata(dir.parent().unwrap_or(&dir).join("build.rs")).and_then(|m| m.modified()) {
+                if b > kini { kini = b; }
+            }
             kini > t
         }
     };
@@ -873,7 +878,7 @@ fn objek_c_runtime(clang: &Path, bendera: &Option<Vec<String>>, verbose: bool) -
 }
 
 const SUMBER_C_RUNTIME: &str = concat!(include_str!("primitif.c"), "\n", include_str!("lebar_tabel.h"), include_str!("lebar.c"), "\n",
-    include_str!("korutin.c"), "\n", include_str!("jaga_stack.c"));
+    include_str!("korutin.c"), "\n", include_str!("jaga_stack.c"), "\n", include_str!("ryu.c"), "\n", include_str!("pecahan.c"), "\n", include_str!("pecahan128.c"));
 
 /// Sumber penjaga stack, ditulis ke berkas sementara milik pemanggilan ini saja (tes
 /// mengompilasi banyak program sekaligus, jadi namanya memuat pid dan nomor urut).

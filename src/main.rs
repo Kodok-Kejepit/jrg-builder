@@ -343,6 +343,11 @@ fn run_sumber(nama: &str, src: String, dir: PathBuf, cli: &Cli) -> Result<(), Ve
         jrgc::ecetak_t!("[jrgc] lexing: {}", nama);
     }
 
+    // `f128` (P4.4): semua mesin kecuali JIT yang dibekukan — di sana tetap kalimat P0.
+    if !cli.jit {
+        interpreter::konversi::izinkan_f128_mesin();
+    }
+
     // 2. Lexing
     let tokens = pipa::lex_dilaporkan(&sf, &source_map).ok_or_else(Vec::new)?;
 

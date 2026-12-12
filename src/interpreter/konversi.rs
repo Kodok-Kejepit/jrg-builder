@@ -83,6 +83,19 @@ pub fn f32_sungguhan() -> bool {
     *S.get_or_init(|| std::env::var("JRG_F32").map_or(true, |v| v != "0"))
 }
 
+static F128_MESIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Jalur native (`--emit-llvm`/`--emit-wasm`/`--bebas`/`--apk`) menyatakan diri SEBELUM mengurai: cuma ia yang punya
+/// `f128` (P4.3). Interpreter dan VM tetap menolak dengan kalimat P0 sampai P4.4, alih-alih menghitungnya 64 bit.
+pub fn izinkan_f128_mesin() { F128_MESIN.store(true, std::sync::atomic::Ordering::Relaxed) }
+
+/// `f128` boleh ditulis: sakelar `JRG_F128=1` (mati bawaan sampai P4.5) DAN mesinnya punya `f128`.
+pub fn f128_diterima() -> bool {
+    static S: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *S.get_or_init(|| std::env::var("JRG_F128").is_ok_and(|v| v == "1"))
+        && F128_MESIN.load(std::sync::atomic::Ordering::Relaxed) && f32_sungguhan()
+}
+
 /// `int` ke `f32`, dibulatkan ke terdekat (Prinsip 5) — sama dengan `sitofp … to float` di LLVM.
 pub fn bulat_ke_f32(n: i128) -> f32 { n as f32 }
 
@@ -98,6 +111,20 @@ pub fn lebarkan_f32(a: &Value, b: &Value) -> Option<(Value, Value, bool)> {
         (Float(x), F32(y)) => (Float(*x), Float(*y as f64), false),
         _ => return None,
     })
+}
+
+/// Pasangan bilangan yang memuat `f128` sebagai dua pola bit `f128` (prinsip 4–5: pecahan tepat, bulat ke terdekat);
+/// `None` kalau salah satu sisi bukan bilangan. Satu definisi untuk operator, bandingan, urutan dan kesamaan.
+pub fn pasangan_f128(a: &Value, b: &Value) -> Option<(u128, u128)> {
+    use crate::f128::{naik, Angka};
+    let angka = |v: &Value| Some(match v {
+        Value::F128(x) => Angka::F128(*x),
+        Value::Float(f) => Angka::Pecahan(*f),
+        Value::F32(f) => Angka::F32(*f),
+        Value::Int(n) => Angka::Bulat(*n),
+        _ => return None,
+    });
+    Some((naik(angka(a)?), naik(angka(b)?)))
 }
 
 /// Teks ke `f32` (`"0.1" as f32`): aturan dan kalimat teks yang sah dari `teks_ke_float`, nilainya dibulatkan SEKALI
@@ -132,8 +159,8 @@ pub fn lit_f32(lit: &crate::parser::LitKind) -> Option<f32> {
 /// Juga `float`/`f64`: tempat beranotasi pecahan 64 bit MELEBARKAN `f32` (keputusan Agus 2026-12-09, pilihan 1).
 pub fn memuat_f32(ty: &TypeExpr) -> bool {
     match ty {
-        TypeExpr::Primitive(PrimTy::F32 | PrimTy::F64) => true,
-        TypeExpr::Named(n) => (matches!(n.name.as_str(), "f32" | "float" | "f64") && n.args.is_empty())
+        TypeExpr::Primitive(PrimTy::F32 | PrimTy::F64 | PrimTy::F128) => true,
+        TypeExpr::Named(n) => (matches!(n.name.as_str(), "f32" | "float" | "f64" | "f128") && n.args.is_empty())
             || n.args.iter().any(memuat_f32),
         TypeExpr::Array(a) => memuat_f32(&a.elem),
         TypeExpr::Slice(s) => memuat_f32(&s.elem),
@@ -146,6 +173,17 @@ pub fn memuat_f32(ty: &TypeExpr) -> bool {
 pub fn anotasi_float(ty: &TypeExpr) -> bool {
     matches!(ty, TypeExpr::Primitive(PrimTy::F64))
         || matches!(ty, TypeExpr::Named(n) if matches!(n.name.as_str(), "float" | "f64") && n.args.is_empty())
+}
+
+pub fn anotasi_f128(ty: &TypeExpr) -> bool {
+    matches!(ty, TypeExpr::Primitive(PrimTy::F128)) || matches!(ty, TypeExpr::Named(n) if n.name == "f128" && n.args.is_empty())
+}
+
+/// `f128` tidak pernah disempitkan diam-diam ke tempat pecahan yang lebih sempit (`float`, `f32`): digitnya hilang
+/// tanpa terbaca dari sumber. Jalan keluarnya konversi tertulis.
+pub fn pesan_f128_menyempit(ke: &str) -> String {
+    format!("nilai `f128` masuk ke tempat yang bertipe `{}` — pecahan 128 bit tidak disempitkan diam-diam\n  \
+             bantuan: tulis `x as {}` kalau pembulatan memang dimaui", ke, ke)
 }
 
 pub fn anotasi_f32(ty: &TypeExpr) -> bool {
@@ -169,10 +207,23 @@ pub fn elemen_anotasi(ty: &TypeExpr) -> Option<&TypeExpr> {
 /// (`[]f32`, `[N]f32`, tuple, `Option<f32>`). Pecahan dan bulat ke `f32` dibulatkan; jenis lain TIDAK disentuh.
 pub fn sempitkan(v: Value, ty: &TypeExpr) -> Result<Value, String> {
     if anotasi_float(ty) {
-        return Ok(match v { Value::F32(f) => Value::Float(f as f64), lain => lain });
+        return match v {
+            Value::F32(f) => Ok(Value::Float(f as f64)),
+            Value::F128(_) => Err(pesan_f128_menyempit("float")),
+            lain => Ok(lain),
+        };
+    }
+    if anotasi_f128(ty) {
+        return Ok(match v {
+            Value::Float(f) => Value::F128(crate::f128::naik(crate::f128::Angka::Pecahan(f))),
+            Value::F32(f) => Value::F128(crate::f128::naik(crate::f128::Angka::F32(f))),
+            Value::Int(n) => Value::F128(crate::f128::bulat_tepat(n)?),
+            lain => lain,
+        });
     }
     if anotasi_f32(ty) {
         return Ok(match v {
+            Value::F128(_) => return Err(pesan_f128_menyempit("f32")),
             Value::Float(f) => Value::F32(f as f32),
             Value::Int(n) => Value::F32(bulat_tepat_f32(n)?),
             lain => lain,
@@ -223,6 +274,10 @@ pub fn sempitkan_ekspr(e: &crate::parser::Expr, v: Value, ty: &TypeExpr) -> Resu
     if anotasi_f32(ty) {
         if let Some(f) = literal_f32(e) { return Ok(Value::F32(f)); }
     }
+    // Aturan L ekspresi konstan (keputusan Agus 2026-12-12): `1.0 / 3.0` di tempat `f128` dihitung di `f128`.
+    if anotasi_f128(ty) {
+        if let Some(f) = crate::f128::nilai_konstan(e) { return Ok(Value::F128(f)); }
+    }
     Ok(match (e, v) {
         (Expr::Array { elems, .. }, Value::Array(mut isi)) if elemen_anotasi(ty).is_some() && elems.len() == isi.len() => {
             let t = elemen_anotasi(ty).unwrap();
@@ -269,9 +324,19 @@ pub fn f32_ke_float(v: &Value) -> Value {
 
 /// Bilangan bulat di titik N bertipe `f32` yang tidak terwakili tepat (keputusan Agus 2026-12-08): gagal keras, satu
 /// kalimat untuk tiga mesin. `hasil` = tampilan `f32` terdekatnya (`16777216.0`).
-pub fn pesan_bulat_tak_tepat_f32(nilai: &str, hasil: &str) -> String {
-    format!("bilangan bulat `{}` tidak terwakili tepat di `f32` (terdekat `{}`) — tempat bertipe `f32` tidak \
-             membulatkan bilangan bulat diam-diam\n  bantuan: tulis `x as f32` kalau pembulatan memang dimaui", nilai, hasil)
+pub fn pesan_bulat_tak_tepat_f32(nilai: &str, hasil: &str) -> String { pesan_bulat_tak_tepat(nilai, hasil, "f32") }
+
+/// Keluarga `pesan_bulat_tak_tepat_f32` per lebar pecahan (`f32`, `f128`): satu kalimat, nama tipenya parameter.
+pub fn pesan_bulat_tak_tepat(nilai: &str, hasil: &str, tipe: &str) -> String {
+    format!("bilangan bulat `{}` tidak terwakili tepat di `{}` (terdekat `{}`) — tempat bertipe `{}` tidak \
+             membulatkan bilangan bulat diam-diam\n  bantuan: tulis `x as {}` kalau pembulatan memang dimaui",
+            nilai, tipe, hasil, tipe, tipe)
+}
+
+/// Operasi atau tempat yang `f128`-nya belum dipasang (P4.3): ditolak keras, tidak pernah dihitung lewat `float`.
+pub fn pesan_f128_belum(apa: &str) -> String {
+    format!("`{}` belum ada untuk `f128` — menghitungnya lewat `float` 64 bit diam-diam akan memberi digit yang salah\n  \
+             bantuan: tulis `x as float` kalau 53 bit cukup", apa)
 }
 
 /// Literal pecahan ke `f32`, dibulatkan SEKALI dari teks desimalnya (`parse::<f32>` membulatkan tepat ke terdekat).
@@ -568,6 +633,13 @@ mod tes {
 #[cold]
 #[inline(never)]
 pub fn aturan_l(lhs: &crate::parser::Expr, rhs: &crate::parser::Expr, lv: &mut Value, rv: &mut Value) {
+    if let Value::F128(_) = lv {
+        if let Some(f) = crate::f128::literal(rhs) { *rv = Value::F128(f); }
+        return;
+    } else if let Value::F128(_) = rv {
+        if let Some(f) = crate::f128::literal(lhs) { *lv = Value::F128(f); }
+        return;
+    }
     if let Value::F32(_) = lv {
         if !matches!(rv, Value::F32(_)) {
             if let Some(f) = literal_f32(rhs) { *rv = Value::F32(f); }

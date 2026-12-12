@@ -188,7 +188,7 @@ fn ensure_wasm_rt(verbose: bool) -> Result<PathBuf, String> {
         for e in isi.flatten() {
             let p = e.path();
             if p.is_dir() { terbaru(&p, kini); continue; }
-            if p.extension().is_some_and(|x| x == "rs") {
+            if p.extension().is_some_and(|x| x == "rs" || x == "c") {
                 if let Ok(t) = e.metadata().and_then(|m| m.modified()) { if t > *kini { *kini = t; } }
             }
         }
@@ -201,6 +201,7 @@ fn ensure_wasm_rt(verbose: bool) -> Result<PathBuf, String> {
             for d in [akar.join("src"), induk.join("runtime").join("src"), induk.join("jembatan").join("src"), induk.join("src")] {
                 terbaru(&d, &mut kini);
             }
+            if let Ok(b) = std::fs::metadata(induk.join("build.rs")).and_then(|m| m.modified()) { if b > kini { kini = b; } }
             kini > t
         }
     };
@@ -246,7 +247,8 @@ pub fn kompilasi(ir: &str, keluar: &Path, verbose: bool) -> Result<PathBuf, Stri
     // Primitif runtime yang sama dengan `--emit-llvm` (satu definisi); korutin diganti versi WASM.
     let c = dir.join("pengantar.c");
     std::fs::write(&c, concat!(include_str!("../llvm/primitif.c"), "\n", include_str!("../llvm/lebar_tabel.h"), include_str!("../llvm/lebar.c"), "\n", include_str!("../llvm/jaga_stack.c"), "\n",
-        include_str!("../llvm/korutin.c"), "\n", include_str!("../llvm/korutin_wasm.c")))
+        include_str!("../llvm/korutin.c"), "\n", include_str!("../llvm/korutin_wasm.c"), "\n", include_str!("../llvm/ryu.c"), "\n",
+        include_str!("../llvm/pecahan.c"), "\n", include_str!("../llvm/pecahan128.c")))
         .map_err(|e| format!("gagal menulis {}: {}", c.display(), crate::host::galat_io(&e)))?;
     let c_o = dir.join("pengantar.o");
     susun(&c, &c_o)?;

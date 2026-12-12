@@ -261,6 +261,10 @@ fn tulis_json(v: &VmValue, out: &mut String) -> Result<(), String> {
             Some(t) => out.push_str(&t),
             None => return tolak(&crate::json_inti::tampil_f32(*f), crate::json_inti::JALAN_PECAHAN),
         },
+        // `f128` (keputusan 2026-12-12): digit terpendek `f128`, NaN/tak hingga ditolak seperti `float`.
+        VmValue::F128(x) if crate::f128::is_nan(*x) || crate::f128::is_inf(*x) =>
+            return tolak(&crate::f128::tampil(*x), crate::json_inti::JALAN_PECAHAN),
+        VmValue::F128(x)      => out.push_str(&crate::f128::tampil(*x)),
         VmValue::Str(s)       => out.push_str(&json_escape(s)),
         // Rune di-serialisasi sebagai string 1-karakter, sama seperti JSON
         // tidak punya tipe karakter tersendiri.

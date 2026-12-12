@@ -758,18 +758,63 @@ fn write_all(fd: i32, mut bytes: &[u8]) {
     }
 }
 
+// Tampil/urai pecahan lewat C (`src/llvm/pecahan.c`, Ryu + bignum): aturan `Display` acuan, dibuktikan sama oleh
+// `perkakas/pecahan/sapu_tampil.sh` (2^32 `f32`, 10^8 `f64`). `core::fmt` pecahan tidak ikut ke biner.
+extern "C" {
+    fn jrg_tampil_f64(v: f64, p: *mut u8) -> u64;
+    fn jrg_tampil_f32(v: f32, p: *mut u8) -> u64;
+    fn jrg_desimal_f64(v: f64, nd: i32, p: *mut u8) -> u64;
+    fn jrg_urai_f64(s: *const u8, n: u64, h: *mut f64) -> i32;
+    fn jrg_tampil_f128_p(bit: *const u128, p: *mut u8) -> u64;
+    fn jrg_desimal_f128_p(bit: *const u128, nd: i32, p: *mut u8) -> u64;
+}
+
+/// `f128` (pola bit di `*p`, P4.3) sebagai teks — satu pintu C yang sama dengan acuan (`src/pecahan_c.rs`).
+fn format_f128_jrg(p: *const u128) -> String {
+    let mut b = [0u8; 5040];
+    let n = unsafe { jrg_tampil_f128_p(p, b.as_mut_ptr()) };
+    teks_c(&b, n)
+}
+
+#[no_mangle]
+pub extern "C" fn jrg_print_f128(p: *const u128, to_stderr: i32) {
+    write_out(&format_f128_jrg(p), to_stderr);
+}
+
+#[no_mangle]
+pub extern "C" fn jrg_f128_to_str(p: *const u128, out_ptr: *mut *const u8, out_len: *mut i64) {
+    unsafe { emit_string(format_f128_jrg(p), out_ptr, out_len) };
+}
+
+fn teks_c(b: &[u8], n: u64) -> String {
+    // C cuma menulis digit ASCII, tanda, titik, `NaN`/`inf`.
+    unsafe { String::from_utf8_unchecked(b[..n as usize].to_vec()) }
+}
+
 fn format_f64_jrg(v: f64) -> String {
-    // Mirrors jrgc's tree-walking interpreter's `Display for Value::Float`
-    // exactly, so a program compiled with --vm/--emit-llvm/interpreter prints …
-    if v.fract() == 0.0 && v.is_finite() {
-        format!("{:.1}", v)
-    } else {
-        format!("{}", v)
-    }
+    let mut b = [0u8; 352];
+    let n = unsafe { jrg_tampil_f64(v, b.as_mut_ptr()) };
+    teks_c(&b, n)
 }
 
 fn format_f32_jrg(v: f32) -> String {
-    json_inti::tampil_f32(v)
+    let mut b = [0u8; 64];
+    let n = unsafe { jrg_tampil_f32(v, b.as_mut_ptr()) };
+    teks_c(&b, n)
+}
+
+/// `{:.N}` atas `f64` hingga: C menulis paling banyak 1 100 desimal (sesudahnya nilai tepat selalu nol).
+fn desimal_f64(v: f64, n: usize) -> String {
+    let mut b = [0u8; 1416];
+    let k = unsafe { jrg_desimal_f64(v, n.min(1100) as i32, b.as_mut_ptr()) };
+    let mut t = teks_c(&b, k);
+    for _ in 1100..n { t.push('0'); }
+    t
+}
+
+fn urai_f64(t: &str) -> Option<f64> {
+    let mut h = 0f64;
+    (unsafe { jrg_urai_f64(t.as_ptr(), t.len() as u64, &mut h) } == 0).then_some(h)
 }
 
 // `f64::fract`/`is_finite` are `std` inherent methods; in `no_std` the
@@ -1235,11 +1280,24 @@ pub extern "C" fn jrg_f64_to_str_desimal(
     v: f64, n: i64, out_ptr: *mut *const u8, out_len: *mut i64,
 ) {
     let teks = if v.is_finite() {
-        format!("{:.*}", n.max(0) as usize, v)
+        desimal_f64(v, n.max(0) as usize)
     } else {
         format_f64_jrg(v)
     };
     unsafe { emit_string(teks, out_ptr, out_len) };
+}
+
+/// `{:.N}` atas `f128` (pola bit di `*p`): C menulis paling banyak 16 500 desimal (nilai tepat punya paling banyak
+/// 16 494), sisanya nol ditempel; tak hingga dan NaN ditulis seperti tampilan biasa.
+#[no_mangle]
+pub extern "C" fn jrg_f128_to_str_desimal(p: *const u128, n: i64, out_ptr: *mut *const u8, out_len: *mut i64) {
+    const N_MAKS: usize = 16500;
+    let n = n.max(0) as usize;
+    let mut b = alloc::vec![0u8; N_MAKS + 4940];
+    let k = unsafe { jrg_desimal_f128_p(p, n.min(N_MAKS) as i32, b.as_mut_ptr()) };
+    let mut t = teks_c(&b, k);
+    if t.contains('.') { for _ in N_MAKS..n { t.push('0'); } }
+    unsafe { emit_string(t, out_ptr, out_len) };
 }
 
 /// `{:.N}` untuk `int`. Nol ditempel, bukan dilewatkan `f64`:
@@ -2213,7 +2271,7 @@ pub extern "C" fn jrg_urai_bulat(ptr: *const u8, len: i64, out_lo: *mut u64, out
             // Sama dengan acuan: luapan cuma kalau semuanya digit (`777…7x` bukan bilangan).
             IntErrorKind::PosOverflow | IntErrorKind::NegOverflow
                 if t.strip_prefix(['+', '-']).unwrap_or(t).bytes().all(|b| b.is_ascii_digit()) => 2,
-            _ if t.parse::<f64>().is_ok() => 4,
+            _ if urai_f64(t).is_some() => 4,
             _ => 3,
         },
     }
@@ -2224,9 +2282,9 @@ pub extern "C" fn jrg_urai_bulat(ptr: *const u8, len: i64, out_lo: *mut u64, out
 pub extern "C" fn jrg_urai_pecahan(ptr: *const u8, len: i64, out: *mut f64) -> i32 {
     let t = unsafe { borrow_str(ptr, len) }.trim();
     if t.is_empty() { return 1; }
-    match t.parse::<f64>() {
-        Ok(v) => { unsafe { *out = v }; 0 }
-        Err(_) => 2,
+    match urai_f64(t) {
+        Some(v) => { unsafe { *out = v }; 0 }
+        None => 2,
     }
 }
 
@@ -3447,7 +3505,7 @@ pub(crate) mod json_llvm {
             // `sandi_pecahan` dengan digit yang sama dengan `sandi_pecahan32` acuan (desimal ≤ 9 digit bolak-balik).
             13 => {
                 let f = f64::from_bits(a.a) as f32;
-                Json::Float(format!("{}", f).parse::<f64>().unwrap_or(f as f64))
+                Json::Float(crate::urai_f64(&crate::format_f32_jrg(f)).unwrap_or(f as f64))
             }
             4 => Json::Str(char::from_u32(a.a as u32).map(|c| c.to_string()).unwrap_or_default()),
             5 => Json::Str(borrow_str(a.a as *const u8, a.b as i64).to_string()),
