@@ -1,5 +1,5 @@
-// src/arsip_inti.rs — sisi BACA `zip::` dan `tar::` (daftar, isi satu entri) atas `NilaiK`, tanpa `std`.
-// SALINAN PERSISNYA di `runtime/src/arsip_inti.rs`, dijaga tes. Berkasnya dibaca lewat `Baca`; `extract`/`create`
+// inti/src/arsip_inti.rs — sisi BACA `zip::` dan `tar::` (daftar, isi satu entri) atas `NilaiK`, tanpa `std`.
+// Satu sumber untuk `jrgc` dan runtime (crate `inti`). Berkasnya dibaca lewat `Baca`; `extract`/`create`
 // (yang menulis) tetap milik `jrgc`, tapi memeriksa arsip dengan daftar yang sama dari sini.
 use alloc::collections::BTreeMap;
 use alloc::format;

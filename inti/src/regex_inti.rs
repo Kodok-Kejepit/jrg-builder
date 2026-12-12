@@ -1,8 +1,8 @@
-// src/stdlib/regex_inti.rs — mesin regex JRG: pola diurai jadi program, dijalankan sebagai Pike VM.
+// inti/src/regex_inti.rs — mesin regex JRG: pola diurai jadi program, dijalankan sebagai Pike VM.
 // Waktunya linear (panjang teks × ukuran program), jadi pola dari pemakai tidak bisa membuatnya meledak
 // (ReDoS). Semantiknya leftmost-first seperti Perl/Python: alternatif dan pengulangan dicoba urut prioritas.
 
-// SALINAN PERSISNYA di `runtime/src/regex_inti.rs` (runtime LLVM, `no_std`), dijaga tes: cuma `alloc`/`core`.
+// Crate `inti` (`jrgc::stdlib::regex_inti` dan runtime LLVM): cuma `alloc`/`core`.
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::{String, ToString};

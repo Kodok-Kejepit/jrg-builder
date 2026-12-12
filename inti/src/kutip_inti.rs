@@ -1,4 +1,4 @@
-// src/kutip_inti.rs — masukan yang dikutip di pesan galat. Runtime LLVM memakai SALINAN persis berkas ini.
+// inti/src/kutip_inti.rs — masukan yang dikutip di pesan galat; satu sumber untuk `jrgc` dan runtime LLVM.
 
 use alloc::format;
 use alloc::string::String;

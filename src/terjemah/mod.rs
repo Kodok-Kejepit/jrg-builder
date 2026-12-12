@@ -4,7 +4,7 @@
 use std::sync::atomic::{AtomicU8, Ordering};
 
 mod en;
-pub mod inti;
+pub use ::inti::terjemah_inti as inti;
 mod mesin;
 
 pub use mesin::{blob_tersaring, terjemah_ke_en};

@@ -315,6 +315,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "inti"
+version = "0.6.5"
+
+[[package]]
 name = "is_terminal_polyfill"
 version = "1.70.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -336,6 +340,7 @@ dependencies = [
  "cc",
  "clap",
  "indexmap",
+ "inti",
  "libc",
  "minifb",
  "smallvec",

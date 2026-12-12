@@ -3200,42 +3200,45 @@ pub extern "C" fn jrg_acak63() -> i64 {
 }
 
 // ── `json::` untuk backend LLVM: pengurai/penyandi bersama atas nilai bertag ──
-// `Canvas::` tanpa jembatan (dan saran field `json::merge`): `kompres.rs`, `saran_inti.rs` dan `canvas/` selain `mod.rs`/`matek.rs` SALINAN PERSIS milik `jrgc`.
-#[allow(dead_code)]
-mod kompres;
-#[allow(dead_code)]
-mod saran_inti;
+// `Canvas::` tanpa jembatan (dan saran field `json::merge`): `kompres`/`saran_inti` dari crate `inti`; `canvas/` selain `mod.rs`/`matek.rs` SALINAN PERSIS milik `jrgc`.
+#[allow(unused_imports)]
+use inti::kompres;
+#[allow(unused_imports)]
+use inti::saran_inti;
 mod canvas;
 // Jembatan mini: builtin murni (`numerik_inti`, `teks_inti`, `semver_inti`, `gzip_inti`, `xml_inti`, `url_inti`, `toml_inti`, `form_inti`, `web_inti`) atas `NilaiK` tanpa pustaka jembatan, juga di kernel `--bebas`.
-mod nilai_k;
-mod kalimat_inti;
+#[allow(unused_imports)]
+use inti::nilai_k;
+#[allow(unused_imports)]
+use inti::kalimat_inti;
 #[allow(dead_code)]
 mod numerik_inti;
-#[allow(dead_code)]
-mod teks_inti;
-#[allow(dead_code)]
-mod semver_inti;
-#[allow(dead_code)]
-mod gzip_inti;
-#[allow(dead_code)]
-mod xml_inti;
-#[allow(dead_code)]
-mod url_inti;
-#[allow(dead_code)]
-mod toml_inti;
-#[allow(dead_code)]
-mod form_inti;
+#[allow(unused_imports)]
+use inti::teks_inti;
+#[allow(unused_imports)]
+use inti::semver_inti;
+#[allow(unused_imports)]
+use inti::gzip_inti;
+#[allow(unused_imports)]
+use inti::xml_inti;
+#[allow(unused_imports)]
+use inti::url_inti;
+#[allow(unused_imports)]
+use inti::toml_inti;
+#[allow(unused_imports)]
+use inti::form_inti;
 #[allow(dead_code)]
 mod web_inti;
-#[allow(dead_code)]
-mod jalur_inti;
-#[allow(dead_code)]
-mod arsip_inti;
+#[allow(unused_imports)]
+use inti::jalur_inti;
+#[allow(unused_imports)]
+use inti::arsip_inti;
 mod mini;
-// `json_inti.rs` di sini SALINAN PERSIS `src/json_inti.rs` (dijaga tes di `tests/llvm_parity.rs`).
-mod json_inti;
-// `kutip_inti.rs` juga SALINAN PERSIS `src/kutip_inti.rs`.
-mod kutip_inti;
+// `json_inti`, `kutip_inti`, `regex_inti`, `terjemah_inti` dan inti jembatan mini lain: crate `inti` (sumber yang sama dengan `jrgc`).
+#[allow(unused_imports)]
+use inti::json_inti;
+#[allow(unused_imports)]
+use inti::kutip_inti;
 // `kripto_inti.rs` SALINAN PERSIS `src/kripto_inti.rs`; di sini tanpa jalur perangkat keras.
 #[allow(dead_code)]
 mod kripto_inti;
@@ -3346,8 +3349,8 @@ pub extern "C" fn jrg_kripto_os(ap: *const u8, an: i64, bp: *const u8, bn: i64, 
     }
 }
 
-// `regex_inti.rs` SALINAN PERSIS `src/stdlib/regex_inti.rs`: mesin `re::` tanpa jembatan.
-mod regex_inti;
+#[allow(unused_imports)]
+use inti::regex_inti;
 
 /// `lapis::os(30, pola, teks+pengganti, (byte teks << 3) | mode)`: 0/1 cocok pertama/semua ("kar kar byte byte"),
 /// 2 periksa pola, 3/4 ganti pertama/semua, 5 `split` (indeks karakter). Galat = -1 dan kalimat `regex.rs`.
@@ -3400,8 +3403,9 @@ pub extern "C" fn jrg_re_os(ap: *const u8, an: i64, bp: *const u8, bn: i64, i: i
     }
 }
 
-// `terjemah_inti.rs` SALINAN PERSIS `src/terjemah/inti.rs`; bahasa galat saat jalan di `bahasa.rs`.
-mod terjemah_inti;
+// Bahasa galat saat jalan di `bahasa.rs`, pencocoknya `inti::terjemah_inti`.
+#[allow(unused_imports)]
+use inti::terjemah_inti;
 mod bahasa;
 
 #[cfg(not(test))]

@@ -1,10 +1,8 @@
-// src/nilai_k.rs — nilai netral yang dibaca inti `no_std` bersama (`Canvas::`, `dok::` numerik).
-// SALINAN PERSISNYA di `runtime/src/nilai_k.rs`, dijaga tes; tiap mesin menerjemahkan nilainya sendiri ke sini.
+// inti/src/nilai_k.rs — nilai netral yang dibaca inti `no_std` bersama (`Canvas::`, `dok::` numerik).
+// Crate `inti`, berkas yang sama untuk `jrgc` dan runtime; tiap mesin menerjemahkan nilainya sendiri ke sini.
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-#[allow(unused_imports)]
-use crate::canvas::matek::*;
 
 /// Nilai JRG sejauh yang dibaca inti bersama (kanvas, numerik). `tampil` di `Struktur`/`Larik`/`Lain` cuma diisi untuk tempat teks
 /// yang DIRENDER (`tempat_teks`); di tempat lain kosong, karena tak pernah dibaca.
@@ -87,6 +85,11 @@ impl NilaiK {
 
 /// Pecahan seperti `Display` acuan: bulat ditulis `.0`, sisanya cara Rust.
 pub fn tampil_pecahan(n: f64) -> String {
-    if n.fract() == 0.0 && n.is_finite() { format!("{:.1}", n) } else { format!("{}", n) }
+    if bulat_hingga(n) { format!("{:.1}", n) } else { format!("{}", n) }
+}
+
+/// `n.fract() == 0.0 && n.is_finite()` tanpa `fract` (tidak ada di `core`): di atas 2^52 tiap pecahan hingga bulat.
+fn bulat_hingga(n: f64) -> bool {
+    n.is_finite() && (n >= 4503599627370496.0 || n <= -4503599627370496.0 || (n as i64) as f64 == n)
 }
 

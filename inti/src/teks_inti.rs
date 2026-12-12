@@ -1,5 +1,5 @@
-// src/teks_inti.rs — `dok::url_encode`/`url_decode` dan kembarannya `http::` atas nilai netral `NilaiK`, tanpa `std`.
-// SALINAN PERSISNYA di `runtime/src/teks_inti.rs`, dijaga tes: interpreter, VM dan jembatan mini runtime LLVM
+// inti/src/teks_inti.rs — `dok::url_encode`/`url_decode` dan kembarannya `http::` atas nilai netral `NilaiK`, tanpa `std`.
+// Crate `inti`: interpreter, VM dan jembatan mini runtime LLVM
 // (kernel `--bebas`) memakai satu definisi.
 use alloc::format;
 use alloc::string::String;

@@ -1,5 +1,5 @@
-// src/xml_inti.rs — `xml::` atas nilai netral `NilaiK`, tanpa `std`. SALINAN PERSISNYA di `runtime/src/xml_inti.rs`,
-// dijaga tes: interpreter, VM dan jembatan mini runtime LLVM (kernel `--bebas`) memakai satu pengurai dan penulis.
+// inti/src/xml_inti.rs — `xml::` atas nilai netral `NilaiK`, tanpa `std`, crate `inti`:
+// interpreter, VM dan jembatan mini runtime LLVM (kernel `--bebas`) memakai satu pengurai dan penulis.
 // DTD ditolak utuh (XXE, ledakan entitas); sarang, atribut ganda, rujukan karakter dan nama yang menyisipkan markup diperiksa.
 use alloc::collections::BTreeSet;
 use alloc::format;

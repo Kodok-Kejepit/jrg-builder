@@ -9,21 +9,21 @@ fn runtime() -> &'static str {
     static T: OnceLock<String> = OnceLock::new();
     T.get_or_init(|| {
         let mut s = String::new();
-        for isi in [include_str!("../../runtime/src/lib.rs"), include_str!("../../runtime/src/json_inti.rs"),
-                    include_str!("../../runtime/src/kutip_inti.rs"), include_str!("primitif.c"),
+        for isi in [include_str!("../../runtime/src/lib.rs"), include_str!("../../inti/src/json_inti.rs"),
+                    include_str!("../../inti/src/kutip_inti.rs"), include_str!("primitif.c"),
                     include_str!("korutin.c"), include_str!("jaga_stack.c"), include_str!("korutin_wasm.c"),
                     include_str!("../../runtime/src/canvas/mod.rs"), include_str!("../../runtime/src/canvas/layan.rs"),
-                    include_str!("../../runtime/src/canvas/png_baca.rs"), include_str!("../../runtime/src/kompres.rs"),
-                    include_str!("../../runtime/src/numerik_inti.rs"), include_str!("../../runtime/src/kalimat_inti.rs"),
-                    include_str!("../../runtime/src/teks_inti.rs"),
-                    include_str!("../../runtime/src/semver_inti.rs"),
-                    include_str!("../../runtime/src/gzip_inti.rs"),
-                    include_str!("../../runtime/src/xml_inti.rs"),
-                    include_str!("../../runtime/src/url_inti.rs"),
-                    include_str!("../../runtime/src/toml_inti.rs"),
-                    include_str!("../../runtime/src/form_inti.rs"),
-                    include_str!("../../runtime/src/web_inti.rs"), include_str!("../../runtime/src/jalur_inti.rs"),
-                    include_str!("../../runtime/src/arsip_inti.rs"),
+                    include_str!("../../runtime/src/canvas/png_baca.rs"), include_str!("../../inti/src/kompres.rs"),
+                    include_str!("../../runtime/src/numerik_inti.rs"), include_str!("../../inti/src/kalimat_inti.rs"),
+                    include_str!("../../inti/src/teks_inti.rs"),
+                    include_str!("../../inti/src/semver_inti.rs"),
+                    include_str!("../../inti/src/gzip_inti.rs"),
+                    include_str!("../../inti/src/xml_inti.rs"),
+                    include_str!("../../inti/src/url_inti.rs"),
+                    include_str!("../../inti/src/toml_inti.rs"),
+                    include_str!("../../inti/src/form_inti.rs"),
+                    include_str!("../../runtime/src/web_inti.rs"), include_str!("../../inti/src/jalur_inti.rs"),
+                    include_str!("../../inti/src/arsip_inti.rs"),
                     include_str!("../../runtime/src/mini.rs")] {
             literal(isi, &mut s);
         }

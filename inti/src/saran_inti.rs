@@ -1,5 +1,5 @@
-// src/saran_inti.rs — saran "maksudnya `X`?" atas nama yang salah eja. Tanpa `std`: SALINAN PERSISNYA di
-// `runtime/src/saran_inti.rs`, dijaga tes, karena `Canvas::` di biner LLVM menyarankan nama tombol dan mode
+// inti/src/saran_inti.rs — saran "maksudnya `X`?" atas nama yang salah eja. Tanpa `std` (crate `inti`): runtime
+// LLVM memakai berkas yang sama, karena `Canvas::` di biner LLVM menyarankan nama tombol dan mode
 // saat jalan dengan aturan yang sama.
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;

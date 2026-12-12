@@ -425,7 +425,6 @@ impl<T> Antrean<T> {
 mod uji_penjaga {
     /// Thread lepas yang tidak menjalankan kode JRG; alasannya di sampingnya.
     const BUKAN_AKTOR: &[(&str, &str)] = &[
-        ("src/stdlib/regex_inti.rs", "mengompilasi regex di stack besar, menunggu hasilnya"),
         ("src/stdlib/proses.rs", "pipa stdin/stdout program lain"),
     ];
     /// Situs VM yang belum menghitung aktornya; dikerjakan Agus. Entri yang sudah ber-`lahir` membuat tes ini merah.

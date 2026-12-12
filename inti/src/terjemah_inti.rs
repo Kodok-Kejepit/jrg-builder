@@ -1,5 +1,5 @@
-// src/terjemah/inti.rs — pencocok pola terjemahan tanpa `std`: dipakai `jrgc` dan, sebagai SALINAN PERSIS di
-// `runtime/src/terjemah_inti.rs` (dijaga tes), oleh biner `--emit-llvm`. Aturannya di dokumentasi/src/terjemah/mod.md.
+// inti/src/terjemah_inti.rs — pencocok pola terjemahan tanpa `std`: dipakai `jrgc` (sebagai `terjemah::inti`) dan
+// runtime biner `--emit-llvm`. Aturannya di dokumentasi/src/terjemah/mod.md.
 
 use alloc::format;
 use alloc::string::{String, ToString};

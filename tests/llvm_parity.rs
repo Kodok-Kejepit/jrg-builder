@@ -1907,47 +1907,21 @@ fn tiap_fungsi_lapis_bernama_builtin_yang_ada() {
     assert!(salah.is_empty(), "fungsi lapis tanpa builtin bernama sama: {:?}", salah);
 }
 
-/// Runtime LLVM menerjemahkan galatnya dengan SALINAN `src/terjemah/inti.rs` (Fase DWIBAHASA).
+/// Runtime LLVM memakai SALINAN berkas yang belum pindah ke crate `inti/`; keduanya harus sama bita demi bita.
 #[test]
-fn salinan_terjemah_inti_di_runtime_identik() {
-    assert!(include_str!("../src/terjemah/inti.rs") == include_str!("../runtime/src/terjemah_inti.rs"),
-        "runtime/src/terjemah_inti.rs berbeda dari src/terjemah/inti.rs — salin ulang: cp src/terjemah/inti.rs runtime/src/terjemah_inti.rs");
-}
-
-/// Runtime LLVM memakai SALINAN `json_inti.rs`; dua berkas itu harus sama bita demi bita.
-#[test]
-fn salinan_json_inti_di_runtime_identik() {
-    assert!(include_str!("../src/json_inti.rs") == include_str!("../runtime/src/json_inti.rs"),
-        "runtime/src/json_inti.rs berbeda dari src/json_inti.rs — salin ulang: cp src/json_inti.rs runtime/src/");
-    assert!(include_str!("../src/kutip_inti.rs") == include_str!("../runtime/src/kutip_inti.rs"),
-        "runtime/src/kutip_inti.rs berbeda dari src/kutip_inti.rs — salin ulang: cp src/kutip_inti.rs runtime/src/");
+fn salinan_di_runtime_identik() {
     assert!(include_str!("../src/kripto_inti.rs") == include_str!("../runtime/src/kripto_inti.rs"),
         "runtime/src/kripto_inti.rs berbeda dari src/kripto_inti.rs — salin ulang: cp src/kripto_inti.rs runtime/src/");
-    assert!(include_str!("../src/stdlib/regex_inti.rs") == include_str!("../runtime/src/regex_inti.rs"),
-        "runtime/src/regex_inti.rs berbeda dari src/stdlib/regex_inti.rs — salin ulang: cp src/stdlib/regex_inti.rs runtime/src/");
     // `Canvas::` tanpa jembatan: gambar dan kalimat galatnya satu definisi untuk empat mesin.
     for (asli, salinan, isi_asli, isi_salinan) in [
-        ("src/kompres.rs", "runtime/src/kompres.rs", include_str!("../src/kompres.rs"), include_str!("../runtime/src/kompres.rs")),
-        ("src/saran_inti.rs", "runtime/src/saran_inti.rs", include_str!("../src/saran_inti.rs"), include_str!("../runtime/src/saran_inti.rs")),
         ("src/canvas/inti.rs", "runtime/src/canvas/inti.rs", include_str!("../src/canvas/inti.rs"), include_str!("../runtime/src/canvas/inti.rs")),
         ("src/canvas/layan.rs", "runtime/src/canvas/layan.rs", include_str!("../src/canvas/layan.rs"), include_str!("../runtime/src/canvas/layan.rs")),
         ("src/canvas/lanjut.rs", "runtime/src/canvas/lanjut.rs", include_str!("../src/canvas/lanjut.rs"), include_str!("../runtime/src/canvas/lanjut.rs")),
         ("src/canvas/pena.rs", "runtime/src/canvas/pena.rs", include_str!("../src/canvas/pena.rs"), include_str!("../runtime/src/canvas/pena.rs")),
         ("src/canvas/png.rs", "runtime/src/canvas/png.rs", include_str!("../src/canvas/png.rs"), include_str!("../runtime/src/canvas/png.rs")),
         ("src/canvas/png_baca.rs", "runtime/src/canvas/png_baca.rs", include_str!("../src/canvas/png_baca.rs"), include_str!("../runtime/src/canvas/png_baca.rs")),
-        ("src/nilai_k.rs", "runtime/src/nilai_k.rs", include_str!("../src/nilai_k.rs"), include_str!("../runtime/src/nilai_k.rs")),
-        ("src/kalimat_inti.rs", "runtime/src/kalimat_inti.rs", include_str!("../src/kalimat_inti.rs"), include_str!("../runtime/src/kalimat_inti.rs")),
         ("src/numerik_inti.rs", "runtime/src/numerik_inti.rs", include_str!("../src/numerik_inti.rs"), include_str!("../runtime/src/numerik_inti.rs")),
-        ("src/teks_inti.rs", "runtime/src/teks_inti.rs", include_str!("../src/teks_inti.rs"), include_str!("../runtime/src/teks_inti.rs")),
-        ("src/gzip_inti.rs", "runtime/src/gzip_inti.rs", include_str!("../src/gzip_inti.rs"), include_str!("../runtime/src/gzip_inti.rs")),
-        ("src/xml_inti.rs", "runtime/src/xml_inti.rs", include_str!("../src/xml_inti.rs"), include_str!("../runtime/src/xml_inti.rs")),
-        ("src/url_inti.rs", "runtime/src/url_inti.rs", include_str!("../src/url_inti.rs"), include_str!("../runtime/src/url_inti.rs")),
-        ("src/toml_inti.rs", "runtime/src/toml_inti.rs", include_str!("../src/toml_inti.rs"), include_str!("../runtime/src/toml_inti.rs")),
-        ("src/form_inti.rs", "runtime/src/form_inti.rs", include_str!("../src/form_inti.rs"), include_str!("../runtime/src/form_inti.rs")),
         ("src/web_inti.rs", "runtime/src/web_inti.rs", include_str!("../src/web_inti.rs"), include_str!("../runtime/src/web_inti.rs")),
-        ("src/jalur_inti.rs", "runtime/src/jalur_inti.rs", include_str!("../src/jalur_inti.rs"), include_str!("../runtime/src/jalur_inti.rs")),
-        ("src/arsip_inti.rs", "runtime/src/arsip_inti.rs", include_str!("../src/arsip_inti.rs"), include_str!("../runtime/src/arsip_inti.rs")),
-        ("src/semver_inti.rs", "runtime/src/semver_inti.rs", include_str!("../src/semver_inti.rs"), include_str!("../runtime/src/semver_inti.rs")),
     ] {
         assert!(isi_asli == isi_salinan, "{} berbeda dari {} — salin ulang: cp {} {}", salinan, asli, asli, salinan);
     }
@@ -3048,7 +3022,7 @@ fn f128_di_llvm_tepat_dan_menolak_keras() {
     assert!(!ok && g.contains("tipe `f128` dimatikan di jalan ini"), "sakelar mati: {}", g);
 }
 
-/// **Aturan L tidak menembus ke isi wadah** (keputusan Agus 2026-12-12, `DIAGNOSTICS.md` #1408): `[x] == [0.1]` atas
+/// **Aturan L tidak menembus ke isi wadah** (keputusan Agus 2026-12-12, #1408): `[x] == [0.1]` atas
 /// `f32` membandingkan dengan `float` 0.1 seperti acuan; isi beda lebar dilebarkan per elemen; kotak `f32` lawan
 /// `float` dibandingkan nilainya. Dulu LLVM menjawab `(x, 1) == (0.1, 1)` true dan `[x] == [y]` menyempitkan `y`.
 #[test]

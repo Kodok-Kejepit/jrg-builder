@@ -1,5 +1,5 @@
-// src/kalimat_inti.rs — kalimat galat bersama yang juga dipakai inti `no_std` (`numerik_inti`).
-// SALINAN PERSISNYA di `runtime/src/kalimat_inti.rs`, dijaga tes; interpreter mengimpornya dari sini.
+// inti/src/kalimat_inti.rs — kalimat galat bersama yang juga dipakai inti `no_std` (`numerik_inti`).
+// Satu sumber untuk `jrgc` dan runtime (crate `inti`); interpreter mengimpornya dari sini.
 use alloc::format;
 use alloc::string::String;
 

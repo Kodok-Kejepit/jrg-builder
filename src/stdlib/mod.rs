@@ -17,7 +17,7 @@ pub mod proses;
 pub mod wasm;
 pub mod http;
 pub mod regex;
-pub mod regex_inti;
+pub use inti::regex_inti;
 pub mod future;
 mod kanvas;
 pub mod zip;

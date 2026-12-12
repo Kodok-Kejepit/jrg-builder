@@ -1,5 +1,5 @@
-// src/gzip_inti.rs — `gzip::` (RFC 1952) di atas DEFLATE `kompres` dan nilai netral `NilaiK`, tanpa `std`.
-// SALINAN PERSISNYA di `runtime/src/gzip_inti.rs`, dijaga tes: interpreter, VM, `tar::` dan jembatan mini runtime LLVM
+// inti/src/gzip_inti.rs — `gzip::` (RFC 1952) di atas DEFLATE `kompres` dan nilai netral `NilaiK`, tanpa `std`.
+// Crate `inti`: interpreter, VM, `tar::` dan jembatan mini runtime LLVM
 // (kernel `--bebas`) memakai satu pembongkar. Bom, kepala meluber, CRC/ISIZE bohong, ekor liar ditolak sejak lahir.
 use alloc::format;
 use alloc::string::String;

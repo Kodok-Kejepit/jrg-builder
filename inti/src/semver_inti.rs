@@ -1,5 +1,5 @@
-// src/semver_inti.rs — `semver::` SemVer 2.0.0 dan rentangnya atas nilai netral `NilaiK`, tanpa `std`.
-// SALINAN PERSISNYA di `runtime/src/semver_inti.rs`, dijaga tes: interpreter, VM, `jrgm` dan jembatan mini runtime LLVM
+// inti/src/semver_inti.rs — `semver::` SemVer 2.0.0 dan rentangnya atas nilai netral `NilaiK`, tanpa `std`.
+// Crate `inti`: interpreter, VM, `jrgm` dan jembatan mini runtime LLVM
 // (kernel `--bebas`) memakai satu pengurai. Bentuk yang dibaca lain oleh pengurai lain jadi `Err` (`dokumentasi/src/stdlib/semver.md`).
 use alloc::format;
 use alloc::string::{String, ToString};

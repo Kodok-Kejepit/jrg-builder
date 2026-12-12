@@ -1,5 +1,5 @@
-// src/jalur_inti.rs — aturan nama jalur relatif (penjaga `zip::`/`tar::`) dan `fs::safe_join`, tanpa `std`.
-// SALINAN PERSISNYA di `runtime/src/jalur_inti.rs`, dijaga tes. Sistem berkasnya dititipkan lewat `Berkas`, jadi
+// inti/src/jalur_inti.rs — aturan nama jalur relatif (penjaga `zip::`/`tar::`) dan `fs::safe_join`, tanpa `std`.
+// Satu sumber untuk `jrgc` dan runtime (crate `inti`). Sistem berkasnya dititipkan lewat `Berkas`, jadi
 // `jrgc` dan jembatan mini runtime (juga kernel `--bebas`) menjawab dengan satu definisi.
 use alloc::format;
 use alloc::string::{String, ToString};

@@ -1,6 +1,6 @@
-// src/form_inti.rs — badan formulir (`dok::form`, `dok::multipart`), nama berkas unggahan, jalur lokal, `Host`
-// (`dok::host_check`) atas nilai netral `NilaiK`, tanpa `std`. SALINAN PERSISNYA di `runtime/src/form_inti.rs`, dijaga
-// tes. Bentuk yang dibaca lain oleh pengurai lain (kelas pengurai multipart bahasa lain) jadi `Err`, bukan ditebak.
+// inti/src/form_inti.rs — badan formulir (`dok::form`, `dok::multipart`), nama berkas unggahan, jalur lokal, `Host`
+// (`dok::host_check`) atas nilai netral `NilaiK`, tanpa `std`, satu sumber untuk `jrgc` dan runtime (crate `inti`).
+// Bentuk yang dibaca lain oleh pengurai lain (kelas pengurai multipart bahasa lain) jadi `Err`, bukan ditebak.
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec;

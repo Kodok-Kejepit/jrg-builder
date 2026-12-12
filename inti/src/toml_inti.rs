@@ -1,5 +1,5 @@
-// src/toml_inti.rs — `toml::` TOML 1.0 atas nilai netral `NilaiK`, tanpa `std`. SALINAN PERSISNYA di
-// `runtime/src/toml_inti.rs`, dijaga tes: interpreter, VM, `jrgm.toml`/`jrgm.lock` dan jembatan mini runtime LLVM
+// inti/src/toml_inti.rs — `toml::` TOML 1.0 atas nilai netral `NilaiK`, tanpa `std`, crate `inti`:
+// interpreter, VM, `jrgm.toml`/`jrgm.lock` dan jembatan mini runtime LLVM
 // (kernel `--bebas`) memakai satu pengurai. Bentuk yang dibaca lain oleh pengurai lain jadi `Err`; sarang paling dalam 256.
 use alloc::collections::BTreeMap;
 use alloc::format;

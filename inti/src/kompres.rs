@@ -1,6 +1,6 @@
-// src/kompres.rs — DEFLATE (mampat dan bongkar), CRC32 dan Adler-32, tanpa dependensi.
+// inti/src/kompres.rs — DEFLATE (mampat dan bongkar), CRC32 dan Adler-32, tanpa dependensi.
 // Satu definisi untuk PNG (`canvas::png`, `canvas::png_baca`), `zip::` dan `crypto::crc32`.
-// SALINAN PERSISNYA di `runtime/src/kompres.rs` (runtime LLVM, `no_std`, untuk `Canvas::`), dijaga tes.
+// Crate `inti`: runtime LLVM (`no_std`, untuk `Canvas::`) memakai berkas yang sama.
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec;

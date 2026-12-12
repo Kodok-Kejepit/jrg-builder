@@ -1,5 +1,5 @@
-// src/json_inti.rs — SATU pengurai dan penyandi JSON: `json::parse`, `dok::json_decode`, dan
-// runtime backend LLVM (salinan persisnya di `runtime/src/json_inti.rs`, dijaga tes).
+// inti/src/json_inti.rs — SATU pengurai dan penyandi JSON: `json::parse`, `dok::json_decode`, dan
+// runtime backend LLVM (crate `inti`, berkas yang sama).
 // Ketat: yang bukan JSON ditolak dengan kalimat yang menyebut tempatnya, tidak ditebak.
 
 use alloc::format;

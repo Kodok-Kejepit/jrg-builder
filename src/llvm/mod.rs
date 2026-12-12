@@ -558,7 +558,9 @@ pub fn ensure_runtime(verbose: bool, target: Option<&str>) -> Result<PathBuf, St
         }
         let mut kini = SystemTime::UNIX_EPOCH;
         terbaru(&dir.join("src"), &mut kini);
-        kini > lib_mtime || [manifest.clone(), dir.join("Cargo.lock")].iter().any(|input| {
+        // Crate `inti` (`../inti`) ikut dikompilasi ke runtime: suntingannya juga membuat pustakanya basi.
+        terbaru(&dir.join("..").join("inti").join("src"), &mut kini);
+        kini > lib_mtime || [manifest.clone(), dir.join("Cargo.lock"), dir.join("..").join("inti").join("Cargo.toml")].iter().any(|input| {
             std::fs::metadata(input)
                 .and_then(|m| m.modified())
                 .unwrap_or(SystemTime::now())

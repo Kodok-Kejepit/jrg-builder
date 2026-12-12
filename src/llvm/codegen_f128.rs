@@ -329,12 +329,8 @@ impl Codegen {
     }
 
     /// Isi kotak bilangan sebagai `f128` (prasyarat `pakai_f128_bertag`): pecahan melebar tepat, bulat 64 bit tepat,
-    /// `i128` buram dibulatkan ke terdekat seperti telanjang (acuan `f128::naik`).
-    pub(crate) fn any_ke_f128(&mut self, v: &Val, tag: &Val, span: Span) -> Result<Val, String> {
-        Ok(self.any_ke_f128_rinci(v, tag, span)?.0)
-    }
-
-    /// `any_ke_f128` plus tempat `i1` "isinya bulat 128 bit" dan tempat `i128` isinya, untuk bandingan TEPAT.
+    /// `i128` buram dibulatkan ke terdekat seperti telanjang (acuan `f128::naik`); plus tempat `i1` "isinya bulat 128
+    /// bit" dan tempat `i128` isinya, untuk bandingan TEPAT.
     fn any_ke_f128_rinci(&mut self, v: &Val, tag: &Val, span: Span) -> Result<(Val, String, String), String> {
         let slot = self.alloca_raw("anyf128.", "fp128", Some(16));
         let lebar = self.alloca_raw("anyf128l.", "i1", Some(1));

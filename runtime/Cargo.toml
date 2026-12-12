@@ -10,6 +10,8 @@ crate-type = ["staticlib"]
 path       = "src/lib.rs"
 
 [dependencies]
+# Satu-satunya: inti bersama dengan `jrgc` (`../inti`, jalur lokal, tanpa std, tanpa dependensi).
+inti = { path = "../inti" }
 # Intentionally empty. The runtime is linked into every compiled JRG
 # program, so it must build with nothing but the Rust standard library —
 # no crates.io fetch should ever be required just to compile a JRG

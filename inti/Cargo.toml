@@ -1,0 +1,12 @@
+[package]
+name        = "inti"
+version     = "0.6.5"
+edition     = "2021"
+publish     = false
+description = "Inti bersama JRG tanpa std: satu sumber untuk jrgc dan runtime LLVM (jrgrt), nol dependensi."
+
+[lib]
+path = "src/lib.rs"
+
+# Sengaja kosong: runtime harus terbangun luring dengan pustaka standar Rust saja.
+[dependencies]

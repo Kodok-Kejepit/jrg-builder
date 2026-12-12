@@ -1,5 +1,5 @@
-// src/url_inti.rs — `url::` atas nilai netral `NilaiK`, tanpa `std`: SATU pengurai URL untuk pemakai, klien `http::`,
-// `dok::` dan jembatan mini runtime LLVM (kernel `--bebas`). SALINAN PERSISNYA di `runtime/src/url_inti.rs`, dijaga tes.
+// inti/src/url_inti.rs — `url::` atas nilai netral `NilaiK`, tanpa `std`: SATU pengurai URL untuk pemakai, klien `http::`,
+// `dok::` dan jembatan mini runtime LLVM (kernel `--bebas`). Crate `inti`, berkas yang sama.
 // Bentuk yang dibaca lain oleh pengurai lain ditolak (`dokumentasi/src/stdlib/url.md`).
 use alloc::format;
 use alloc::string::{String, ToString};
