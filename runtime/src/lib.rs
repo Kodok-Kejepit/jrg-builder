@@ -3450,6 +3450,8 @@ pub(crate) mod json_llvm {
                      (dua mesin lain menyimpannya di 128 bit)", n)),
             },
             Json::Float(f) => k(3, f.to_bits(), 0),
+            // Cuma dibuat penyandi; tidak pernah keluar dari `urai`.
+            Json::Angka(t) => ke_any(crate::json_inti::urai(&t).unwrap_or_else(|e| gagal(e))),
             Json::Str(s) => { let (p, n) = bocorkan(s); k(5, p, n) }
             Json::Arr(a) => {
                 let n = a.len();
@@ -3521,6 +3523,16 @@ pub(crate) mod json_llvm {
                 return None;
             }
             0 | 8 => Json::Null,
+            // `f128` (tag 14, pola bit di payload): digit terpendek `f128` apa adanya; NaN/tak hingga ditolak seperti
+            // `float` (kalimat acuan `src/stdlib/json.rs`).
+            14 => {
+                let bit = (a.a as u128) | ((a.b as u128) << 64);
+                let t = crate::format_f128_jrg(&bit);
+                if t.contains("NaN") || t.contains("inf") {
+                    gagal(crate::json_inti::pesan_tak_bisa(&t, crate::json_inti::JALAN_PECAHAN))
+                }
+                Json::Angka(t)
+            }
             _ => gagal("nilai ini (struct, tuple, enum, fungsi, atau handle) tidak punya padanan JSON di backend `--emit-llvm`".to_string()),
         })
     }

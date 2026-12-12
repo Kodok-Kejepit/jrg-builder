@@ -201,6 +201,7 @@ fn parse_json(s: &str) -> Result<VmValue, String> {
             Json::Bool(b) => VmValue::Bool(b),
             Json::Int(n) => VmValue::Int(n),
             Json::Float(f) => VmValue::Float(f),
+            Json::Angka(t) => ke_vm(crate::json_inti::urai(&t).expect("Json::Angka berisi angka JSON sah")),
             Json::Str(t) => VmValue::str(t),
             Json::Arr(a) => VmValue::array(a.into_iter().map(ke_vm).collect()),
             Json::Obj(o) => {
