@@ -1478,7 +1478,7 @@ impl Vm {
                     let (lit, lawan) = if arg & (1 << 31) != 0 { (n - 2, n - 1) } else { (n - 1, n - 2) };
                     match self.stack[lawan] {
                         VmValue::F32(_) => self.stack[lit] = self.const_at(arg & 0x7fff_ffff)?,
-                        // Di bawah `JRG_F128` versi `f128` literalnya konstanta sesudahnya (`kom_ekspresi`).
+                        // Kalau `f128` diterima, versi `f128` literalnya konstanta sesudahnya (`kom_ekspresi`).
                         VmValue::F128(_) => self.stack[lit] = self.const_at((arg & 0x7fff_ffff) + 1)?,
                         _ => {}
                     }

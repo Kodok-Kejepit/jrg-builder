@@ -10647,8 +10647,13 @@ fn f128_di_acuan_sama_dengan_llvm() {
             assert!(!ok && g.contains(kalimat), "{:?} harus gagal menyebut {:?}:\n{}{}", mesin, kalimat, k, g);
         }
         let (_, g, ok) = jalan("pub fn main() {\n    let a: f128 = 0.1\n    wok(a)\n}\n", "0", mesin);
-        assert!(!ok && g.contains("tipe `f128` belum ada"), "tanpa sakelar {:?}: {}", mesin, g);
+        assert!(!ok && g.contains("tipe `f128` dimatikan di jalan ini"), "sakelar mati {:?}: {}", mesin, g);
     }
+    // Nyala bawaan (P4.5) — kecuali `--jit`, yang dibekukan dan menolak dengan kalimatnya sendiri.
+    let (k, g, ok) = jalan("pub fn main() {\n    let a: f128 = 0.1\n    wok(a * 3)\n}\n", "", &[]);
+    assert!(ok && k == "0.30000000000000000000000000000000004\n", "bawaan: {}{}", k, g);
+    let (_, g, ok) = jalan("pub fn main() {\n    let a: f128 = 0.1\n    wok(a)\n}\n", "", &["--jit"]);
+    assert!(!ok && g.contains("tipe `f128` belum ada di `--jit`"), "--jit: {}", g);
 }
 
 /// Aturan L ekspresi konstan di tempat `f32` (keputusan 2026-12-12): `(0.1 + 0.1) * 0.1` dihitung per langkah di

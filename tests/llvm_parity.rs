@@ -3050,7 +3050,7 @@ fn f128_di_llvm_tepat_dan_menolak_keras() {
         assert!(!ok && g.contains(kalimat), "harus gagal menyebut {:?}:\n{}", kalimat, g);
     }
     let (_, g, ok) = jalan("pub fn main() {\n    let a: f128 = 0.1\n    wok(a)\n}\n", "0");
-    assert!(!ok && g.contains("tipe `f128` belum ada"), "tanpa sakelar: {}", g);
+    assert!(!ok && g.contains("tipe `f128` dimatikan di jalan ini"), "sakelar mati: {}", g);
 }
 
 /// **Aturan L tidak menembus ke isi wadah** (keputusan Agus 2026-12-12, `DIAGNOSTICS.md` #1408): `[x] == [0.1]` atas

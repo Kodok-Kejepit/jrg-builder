@@ -141,7 +141,7 @@ pub enum Value {
     Float(f64),
     /// Pecahan 32 bit (`f32` tertulis, rencana pecahan P2, hanya di bawah `JRG_F32=1`).
     F32(f32),
-    /// Pecahan 128 bit (`f128` tertulis, P4.4, di bawah `JRG_F128=1`): pola bit, tiap operasi lewat `crate::f128`.
+    /// Pecahan 128 bit (`f128` tertulis, P4.4–P4.5): pola bit, tiap operasi lewat `crate::f128`.
     F128(u128),
     Bool(bool),
     Rune(char),

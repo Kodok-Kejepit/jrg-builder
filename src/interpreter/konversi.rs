@@ -83,18 +83,18 @@ pub fn f32_sungguhan() -> bool {
     *S.get_or_init(|| std::env::var("JRG_F32").map_or(true, |v| v != "0"))
 }
 
-static F128_MESIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static F128_JIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Jalur native (`--emit-llvm`/`--emit-wasm`/`--bebas`/`--apk`) menyatakan diri SEBELUM mengurai: cuma ia yang punya
-/// `f128` (P4.3). Interpreter dan VM tetap menolak dengan kalimat P0 sampai P4.4, alih-alih menghitungnya 64 bit.
-pub fn izinkan_f128_mesin() { F128_MESIN.store(true, std::sync::atomic::Ordering::Relaxed) }
+/// `--jit` (dibekukan) tidak punya `f128` dan menyatakan diri SEBELUM mengurai; mesin lain punya (P4.5).
+pub fn tolak_f128_jit() { F128_JIT.store(true, std::sync::atomic::Ordering::Relaxed) }
 
-/// `f128` boleh ditulis: sakelar `JRG_F128=1` (mati bawaan sampai P4.5) DAN mesinnya punya `f128`.
-pub fn f128_diterima() -> bool {
+fn f128_sakelar() -> bool {
     static S: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *S.get_or_init(|| std::env::var("JRG_F128").is_ok_and(|v| v == "1"))
-        && F128_MESIN.load(std::sync::atomic::Ordering::Relaxed) && f32_sungguhan()
+    *S.get_or_init(|| std::env::var("JRG_F128").map_or(true, |v| v != "0")) && f32_sungguhan()
 }
+
+/// `f128` boleh ditulis: nyala bawaan sejak P4.5 (`JRG_F128=0` mematikan untuk mengukur), kecuali di `--jit`.
+pub fn f128_diterima() -> bool { f128_sakelar() && !F128_JIT.load(std::sync::atomic::Ordering::Relaxed) }
 
 /// `int` ke `f32`, dibulatkan ke terdekat (Prinsip 5) — sama dengan `sitofp … to float` di LLVM.
 pub fn bulat_ke_f32(n: i128) -> f32 { n as f32 }
@@ -359,9 +359,14 @@ pub fn pecahan32_dari_teks(teks: &str) -> Option<f32> { teks.parse::<f32>().ok()
 /// `f128` ditolak PARSER di posisi tipe mana pun sampai pecahan 128 bit dipasang (rencana pecahan, P0): dulu ketiga
 /// mesin menghitungnya diam-diam sebagai `float` 64 bit, jadi digit sesudah ke-16 salah tanpa pesan.
 pub fn pesan_f128_belum_ada() -> String {
-    "tipe `f128` belum ada — pecahan 128 bit belum dipasang di mesin mana pun, dan menghitungnya sebagai \
-     `float` 64 bit diam-diam memberi digit yang salah\n  \
-     bantuan: pakai `float` (pecahan 64 bit) untuk sekarang".to_string()
+    if !f128_sakelar() {
+        return "tipe `f128` dimatikan di jalan ini (`JRG_F128=0` atau `JRG_F32=0`) — menghitungnya sebagai `float` \
+                64 bit diam-diam akan memberi digit yang salah\n  \
+                bantuan: jalankan tanpa sakelar itu, atau pakai `float`".to_string();
+    }
+    "tipe `f128` belum ada di `--jit` — mesin JIT dibekukan, dan menghitungnya sebagai `float` 64 bit diam-diam \
+     akan memberi digit yang salah\n  \
+     bantuan: jalankan tanpa `--jit`, atau dengan `--vm`".to_string()
 }
 
 pub fn pesan_sasaran_cast_tak_sah(nama: &str) -> String {

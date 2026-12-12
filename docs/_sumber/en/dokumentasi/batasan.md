@@ -12,8 +12,8 @@ ringkas: The known shortcomings of JRG 0.6.5.
   [Control flow](kendali.html#for).
 - **A closure that calls itself** is never freed from memory. Use a named `fn`.
 - **Number widths cannot be chosen freely yet.** `int` is 128 bits on the interpreter, VM and JIT, and 64 bits on
-  `--emit-llvm`. User-chosen `i32`/`i64`/`i128` and `f32`/`f64`/`f128` are being designed, starting from the LLVM
-  backend.
+  `--emit-llvm`. User-chosen integer widths (`i32`/`i64`/`i128` as `int`) are being designed, starting from the
+  LLVM backend. The floats `f32`, `f64` and `f128` exist on every engine except `--jit`, which has no `f128`.
 
 ## Backend LLVM {#backend-llvm}
 

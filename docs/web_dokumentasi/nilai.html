@@ -522,7 +522,13 @@ x = x * <span class="k-ang">2</span>
 1000000 255 10
 0.30000000000000004</code></pre></figure>
 <p>Overflow never wraps silently. <code>170141183460469231731687303715884105727 + 1</code> is an error, and so is division by zero. For arithmetic that really should wrap (hashes, random generators), use <code>math::wrap_add</code>, <code>math::wrap_sub</code>, and <code>math::wrap_mul</code>.</p>
-<p>Fixed-width integer types exist too: <code>i8</code> to <code>i128</code>, <code>u8</code> to <code>u128</code>, <code>isize</code>, <code>usize</code>, and <code>byte</code> (a number 0–255). Floating point: <code>f32</code>, <code>f64</code>.</p>
+<p>Fixed-width integer types exist too: <code>i8</code> to <code>i128</code>, <code>u8</code> to <code>u128</code>, <code>isize</code>, <code>usize</code>, and <code>byte</code> (a number 0–255). Floating point: <code>f32</code>, <code>f64</code> (the same as <code>float</code>), and <code>f128</code> (quadruple precision, about 34 digits). A literal in an annotated place is rounded from its text to that place's width, and a wider float is never narrowed silently: an <code>f128</code> going into a <code>float</code> place is refused unless written <code>x as float</code>.</p>
+<figure class="kode" data-jalan><figcaption><span>pecahan.jrg</span></figcaption><pre><code><span class="k-kunci">let</span> a: f128 = <span class="k-ang">0.1</span>
+<span class="k-kunci">let</span> b: f128 = <span class="k-ang">0.2</span>
+<span class="k-fn">wok</span>(a + b, <span class="k-ang">0.1</span> + <span class="k-ang">0.2</span>)
+<span class="k-kunci">let</span> x: <span class="k-tipe">f32</span> = <span class="k-ang">0.1</span>
+<span class="k-fn">wok</span>(x, x <span class="k-kunci">as</span> <span class="k-tipe">float</span>, <span class="k-fn">typeof</span>(a))</code></pre><pre class="keluaran"><code>0.30000000000000000000000000000000004 0.30000000000000004
+0.1 0.10000000149011612 f128</code></pre></figure>
 <h2 id="text"><a class="jangkar" href="#text">Text</a></h2>
 <p><code>string</code> is UTF-8 text. Indices count characters, not bytes, and a single character has type <code>rune</code> (written <code>&#x27;a&#x27;</code>).</p>
 <figure class="kode" data-jalan><figcaption><span>text.jrg</span></figcaption><pre><code><span class="k-kunci">let</span> s = <span class="k-str">&quot;Hello&quot;</span>
@@ -601,7 +607,7 @@ int float string rune array dict</code></pre></figure>
   <input type="search" placeholder="Search the docs and the course…" aria-label="Search term">
   <ol class="hasil-cari"></ol>
 </div></div>
-<script defer src="../aset/cari.js?v=01a8efcb59"></script>
+<script defer src="../aset/cari.js?v=9e26110a1e"></script>
 <script defer src="../aset/situs.js?v=7600b30c04"></script>
 </body>
 </html>

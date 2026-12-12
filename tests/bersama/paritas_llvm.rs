@@ -7,6 +7,7 @@ const PARITAS_LLVM: &[(&str, &str)] = &[
     let t = 0.1
     let c: f32 = (t + 0.1) * 0.1
     wok(a, b, c)
+    wok(((0.1 + 0.1) * 0.1) as f32, ((t + 0.1) * 0.1) as f32, -(0.1 * 3.0) as f32)
 }"#),
     // #1376: badan loop yang memakai operasi wadah bawaan (`push`, `arr::skip`, `dict::set`, `sort`, `join`, `get_or`,
     // `unwrap_or`) dan konstruktor (`Some`) sekarang memenuhi syarat pemulihan/evakuasi — dulu ditolak analisis.

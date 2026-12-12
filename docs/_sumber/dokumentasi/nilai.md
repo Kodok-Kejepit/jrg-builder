@@ -53,7 +53,21 @@ dengan nol. Untuk aritmetika yang memang ingin membungkus (hash, pembangkit acak
 `math::wrap_sub`, dan `math::wrap_mul`.
 
 Tipe bulat berlebar tetap juga ada: `i8` sampai `i128`, `u8` sampai `u128`, `isize`, `usize`, dan `byte` (bilangan
-0–255). Pecahan: `f32`, `f64`.
+0–255). Pecahan: `f32`, `f64` (sama dengan `float`), dan `f128` (presisi empat kali, ±34 digit). Literal di tempat
+beranotasi dibulatkan dari teksnya ke lebar tempat itu, dan pecahan yang lebih lebar tidak pernah disempitkan
+diam-diam: `f128` ke tempat `float` ditolak, kecuali ditulis `x as float`.
+
+```jrg pecahan.jrg
+let a: f128 = 0.1
+let b: f128 = 0.2
+wok(a + b, 0.1 + 0.2)
+let x: f32 = 0.1
+wok(x, x as float, typeof(a))
+```
+```keluaran
+0.30000000000000000000000000000000004 0.30000000000000004
+0.1 0.10000000149011612 f128
+```
 
 ## Teks
 

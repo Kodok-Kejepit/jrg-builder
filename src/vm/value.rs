@@ -57,7 +57,7 @@ pub enum VmValue {
     F32(f32),
     /// Vektor SIMD (P3) — `Arc<Lajur>` yang sama dengan `Value::Vektor`.
     Vektor(Arc<Mutex<crate::simd::Lajur>>),
-    /// Pecahan 128 bit (P4.4, `JRG_F128=1`): pola bit, tiap operasi lewat `crate::f128`, sama dengan interpreter.
+    /// Pecahan 128 bit (P4.4–P4.5): pola bit, tiap operasi lewat `crate::f128`, sama dengan interpreter.
     F128(u128),
 }
 

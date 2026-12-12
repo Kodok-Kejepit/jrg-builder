@@ -54,7 +54,21 @@ For arithmetic that really should wrap (hashes, random generators), use `math::w
 `math::wrap_mul`.
 
 Fixed-width integer types exist too: `i8` to `i128`, `u8` to `u128`, `isize`, `usize`, and `byte` (a number 0–255).
-Floating point: `f32`, `f64`.
+Floating point: `f32`, `f64` (the same as `float`), and `f128` (quadruple precision, about 34 digits). A literal in an
+annotated place is rounded from its text to that place's width, and a wider float is never narrowed silently: an `f128`
+going into a `float` place is refused unless written `x as float`.
+
+```jrg pecahan.jrg
+let a: f128 = 0.1
+let b: f128 = 0.2
+wok(a + b, 0.1 + 0.2)
+let x: f32 = 0.1
+wok(x, x as float, typeof(a))
+```
+```keluaran
+0.30000000000000000000000000000000004 0.30000000000000004
+0.1 0.10000000149011612 f128
+```
 
 ## Text
 

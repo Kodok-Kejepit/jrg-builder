@@ -2275,6 +2275,8 @@ runtime:\n  %r = call i64 @jrg_upow_u64(i64 %b, i64 %e) cold\n  ret i64 %r\n}\n"
                 if let Expr::Literal(lit @ LitKind::Float(..), _) = e {
                     return self.codegen_literal(lit, Some(&JrgType::F32), span);
                 }
+                // Ekspresi konstan pecahan dihitung di lebar sasaran `as`, seperti tempat beranotasi (aturan L).
+                if pohon_pecahan_konstan(e) == Some(true) { return self.codegen_expr(e, Some(&JrgType::F32)); }
             }
             let v = self.codegen_expr(e, lebar.as_ref())?;
             let hasil = self.cast_eksplisit(&v, &s, span)?;

@@ -12,7 +12,8 @@ ringkas: Kekurangan JRG 0.6.5 yang sudah diketahui.
   [Kendali alur](kendali.html#for).
 - **Closure yang memanggil dirinya sendiri** tidak pernah dibebaskan dari memori. Pakai `fn` bernama.
 - **Lebar bilangan belum bisa dipilih bebas.** `int` di interpreter, VM dan JIT 128 bit, di `--emit-llvm` 64 bit.
-  Tipe `i32`/`i64`/`i128` dan `f32`/`f64`/`f128` yang dipilih sendiri sedang dirancang, mulai dari backend LLVM.
+  Tipe bulat yang dipilih sendiri (`i32`/`i64`/`i128` sebagai `int`) sedang dirancang, mulai dari backend LLVM.
+  Pecahan `f32`, `f64` dan `f128` sudah ada di semua mesin kecuali `--jit`, yang tidak punya `f128`.
 
 ## Backend LLVM {#backend-llvm}
 
