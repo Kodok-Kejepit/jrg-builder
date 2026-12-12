@@ -56,6 +56,18 @@ impl Interpreter {
         None
     }
 
+    #[cold]
+    pub(crate) fn literal_argumen_metode(&self, obj: &Value, method: &str, args: &[crate::parser::Expr], av: &mut [Value]) {
+        let milik = match obj {
+            Value::Struct { name, .. } => self.resolusi_metode(name, method),
+            Value::Enum { type_name, .. } => self.resolusi_metode(type_name, method),
+            _ => None,
+        };
+        if let Some(b) = milik.as_ref().and_then(|f| f.bentuk_f32.as_deref()) {
+            crate::interpreter::konversi::literal_argumen_geser(b, 1, args, av);
+        }
+    }
+
     pub(crate) fn eval_method(&mut self, obj: Value, method: &str, args: Vec<Value>) -> EvalResult {
         // Step 1: user-defined instance methods from impl blocks.
         // INHERITANCE: kalau tipenya sendiri tidak punya method ini, `resolusi_metode`

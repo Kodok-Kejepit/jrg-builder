@@ -1,6 +1,16 @@
 // Tabel bersama `tests/llvm_parity.rs` dan `tests/jit_parity.rs`; disisipkan lewat `include!`.
 
 const PARITAS_LLVM: &[(&str, &str)] = &[
+    // Aturan L argumen METHOD (diukur Yoga 2026-12-12): acuan dulu memberi float yang dilebarkan untuk `p.n(0.1)`.
+    ("aturan L argumen method f32 dan f128", r#"struct P { k: int }
+impl P {
+    fn m(self, x: f32) -> f32 { x * 3.0 }
+    fn n(self, x: f128) -> f128 { x * 3.0 }
+}
+pub fn main() {
+    let p = P { k: 1 }
+    wok(p.n(0.1), p.m((0.1 + 0.1) * 0.1), p.n(1.0 / 3.0), p.m(0.1))
+}"#),
     // P4.5 (2026-12-12): `f128` sungguhan, dulu ditolak parser (P0) — kedua program ini pindah dari tabel penolakan.
     ("f128 di anotasi dihitung 128 bit", "package main\npub fn main() { let c: f128 = 1.0 / 3.0\n wok(c) }"),
     ("f128 sebagai sasaran as dan parameter", "package main\nfn f(x: f128) { wok(x * 3) }\npub fn main() { wok(2 as f128)\n f(0.1) }"),

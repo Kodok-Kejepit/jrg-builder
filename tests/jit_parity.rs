@@ -34,10 +34,14 @@ fn jalankan(src: &str, arg: &[&str], env: &[(&str, &str)]) -> Hasil {
     }
 }
 
+/// `--jit` dibekukan dan menolak `f128` dengan kalimatnya sendiri (P4.5, diuji `f128_di_acuan_sama_dengan_llvm`),
+/// jadi kasus tabel yang menyebut `f128` tidak dijalankan lewat sini.
+fn bukan_f128(src: &str) -> bool { !src.contains("f128") }
+
 #[test]
 fn paritas_lewat_jit() {
     let mut gagal = Vec::new();
-    for (nama, src) in PARITAS {
+    for (nama, src) in PARITAS.iter().filter(|k| bukan_f128(k.1)) {
         let i = jalankan(src, &[], &[]);
         let j = jit_sama(src, &i, &[]);
         if i.sukses != j.sukses || i.stdout != j.stdout {
@@ -94,7 +98,7 @@ const STRES: (&str, &str) = ("JRG_JIT_AMBANG", "0");
 #[test]
 fn paritas_lewat_jit_stres() {
     let mut gagal = Vec::new();
-    for (nama, src) in PARITAS {
+    for (nama, src) in PARITAS.iter().filter(|k| bukan_f128(k.1)) {
         let i = jalankan(src, &[], &[]);
         let j = jit_sama(src, &i, &[STRES]);
         if i.sukses != j.sukses || i.stdout != j.stdout {
@@ -146,7 +150,7 @@ const ACAK: (&str, &str) = ("JRG_JIT_STRES", "deopt-acak");
 #[test]
 fn paritas_lewat_jit_deopt_acak() {
     let mut gagal = Vec::new();
-    for (nama, src) in PARITAS {
+    for (nama, src) in PARITAS.iter().filter(|k| bukan_f128(k.1)) {
         let i = jalankan(src, &[], &[]);
         let j = jit_sama(src, &i, &[STRES, ACAK]);
         if i.sukses != j.sukses || i.stdout != j.stdout {
@@ -187,7 +191,7 @@ const MODE_PAKSA: [&[(&str, &str)]; 2] = [&[STRES], &[STRES, ACAK]];
 #[test]
 fn paritas_llvm_lewat_jit() {
     let mut gagal = Vec::new();
-    for (nama, src) in PARITAS_LLVM {
+    for (nama, src) in PARITAS_LLVM.iter().filter(|k| bukan_f128(k.1)) {
         let i = jalankan(src, &[], &[]);
         for env in MODE_PAKSA {
             let j = jalankan(src, &["--jit"], env);
@@ -3574,7 +3578,7 @@ const JIR: (&str, &str) = ("JRG_JIT_JIR", "paksa");
 #[test]
 fn paritas_lewat_jir() {
     let mut gagal = Vec::new();
-    for (nama, src) in PARITAS {
+    for (nama, src) in PARITAS.iter().filter(|k| bukan_f128(k.1)) {
         let i = jalankan(src, &[], &[]);
         let j = jit_sama(src, &i, &[STRES, JIR]);
         if i.sukses != j.sukses || i.stdout != j.stdout {
@@ -3590,7 +3594,7 @@ fn paritas_lewat_jir() {
 #[test]
 fn paritas_lewat_penurun_langsung() {
     let mut gagal = Vec::new();
-    for (nama, src) in PARITAS {
+    for (nama, src) in PARITAS.iter().filter(|k| bukan_f128(k.1)) {
         let i = jalankan(src, &[], &[]);
         let j = jit_sama(src, &i, &[STRES, ("JRG_JIT_JIR", "mati")]);
         if i.sukses != j.sukses || i.stdout != j.stdout {

@@ -445,6 +445,7 @@ pub(crate) fn catat_metode_pemakai(file: &ParsedFile) {
                 Item::Impl(id) => {
                     for it in &id.items {
                         if let crate::parser::ImplItem::Method(fd) = it {
+                            crate::interpreter::konversi::daftar_metode_pecahan(fd);
                             m.insert(fd.name.clone());
                         }
                     }
@@ -452,6 +453,7 @@ pub(crate) fn catat_metode_pemakai(file: &ParsedFile) {
                 Item::Trait(td) => {
                     for it in &td.items {
                         if let crate::parser::TraitItem::Method(fd) = it {
+                            crate::interpreter::konversi::daftar_metode_pecahan(fd);
                             m.insert(fd.name.clone());
                         }
                     }
@@ -787,6 +789,7 @@ impl Compiler {
                 let methods = direct_methods.entry(type_name).or_default();
                 for impl_item in &impl_decl.items {
                     if let ImplItem::Method(fd) = impl_item {
+                        crate::interpreter::konversi::daftar_metode_pecahan(fd);
                         methods.insert(fd.name.clone(), fd.clone());
                     }
                 }
@@ -1485,7 +1488,10 @@ impl Compiler {
 
     /// N3 rencana pecahan: sebelum `Call`, literal pecahan argumen dicatat agar callee beranotasi `f32` menerimanya
     /// dibulatkan dari teks (`ArgumenF32`). Tanpa sakelar atau tanpa literal pecahan: tidak ada instruksi.
-    pub(super) fn argumen_f32(&mut self, args: &[Expr]) {
+    pub(super) fn argumen_f32(&mut self, args: &[Expr]) { self.argumen_f32_geser(args, 0) }
+
+    /// `argumen_f32` dengan argumen ke-`i` di parameter ke-`i + geser` (method: penerima di parameter 0).
+    pub(super) fn argumen_f32_geser(&mut self, args: &[Expr], geser: usize) {
         if !crate::interpreter::konversi::f32_sungguhan() { return; }
         use crate::interpreter::konversi as k;
         let f128 = k::f128_diterima();
@@ -1495,11 +1501,11 @@ impl Compiler {
                 let ci = self.chunk.add_constant(VmValue::F32(f));
                 // Versi `f128`-nya tepat sesudahnya (konstanta pecahan tidak dideduplikasi), dipakai `ArgumenF32`.
                 if f128 { self.chunk.add_constant(VmValue::F128(crate::f128::nilai_konstan(a).expect("pohon konstan"))); }
-                (i as u8, ci)
+                ((i + geser) as u8, ci)
             })
             .collect();
         if lit.is_empty() { return; }
-        self.chunk.arg_f32.push((args.len() as u32, lit));
+        self.chunk.arg_f32.push(((args.len() + geser) as u32, lit));
         let ix = (self.chunk.arg_f32.len() - 1) as u32;
         self.chunk.emit_arg(OpCode::ArgumenF32, ix);
     }

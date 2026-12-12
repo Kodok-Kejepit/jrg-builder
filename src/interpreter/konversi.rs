@@ -697,8 +697,14 @@ pub fn sempit_kembali(b: &(Vec<Option<TypeExpr>>, Option<TypeExpr>), r: &mut cra
 #[cold]
 #[inline(never)]
 pub fn literal_argumen(b: &(Vec<Option<TypeExpr>>, Option<TypeExpr>), args: &[crate::parser::Expr], av: &mut [Value]) {
+    literal_argumen_geser(b, 0, args, av)
+}
+
+/// `literal_argumen` dengan argumen ke-`i` di parameter ke-`i + geser` (method: `self` di parameter 0).
+pub fn literal_argumen_geser(b: &(Vec<Option<TypeExpr>>, Option<TypeExpr>), geser: usize, args: &[crate::parser::Expr],
+    av: &mut [Value]) {
     for (i, (e, v)) in args.iter().zip(av.iter_mut()).enumerate() {
-        if let Some(Some(t)) = b.0.get(i) {
+        if let Some(Some(t)) = b.0.get(i + geser) {
             // Ekspresi konstan juga (aturan L), sama dengan LLVM yang menghitung argumen di lebar parameternya.
             if anotasi_f32(t) {
                 if let Some(f) = literal_f32(e).or_else(|| konstan_f32(e)) { *v = Value::F32(f); }
@@ -707,6 +713,21 @@ pub fn literal_argumen(b: &(Vec<Option<TypeExpr>>, Option<TypeExpr>), args: &[cr
             }
         }
     }
+}
+
+/// Nama method yang punya parameter beranotasi `f32`/`f128` (registri PROSES, diisi pra-lintasan impl VM): situs
+/// `x.m(lit)` cuma memancarkan `ArgumenF32` untuk nama ini, jadi pola method yang dikenali JIT tidak terpecah.
+fn tabel_metode_pecahan() -> &'static std::sync::Mutex<std::collections::HashSet<String>> {
+    static T: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> = std::sync::OnceLock::new();
+    T.get_or_init(Default::default)
+}
+pub fn daftar_metode_pecahan(fd: &crate::parser::FnDecl) {
+    if fd.params.iter().any(|p| anotasi_f32(&p.ty) || anotasi_f128(&p.ty)) {
+        tabel_metode_pecahan().lock().unwrap_or_else(|p| p.into_inner()).insert(fd.name.clone());
+    }
+}
+pub fn metode_pecahan(nama: &str) -> bool {
+    tabel_metode_pecahan().lock().unwrap_or_else(|p| p.into_inner()).contains(nama)
 }
 
 /// N5 untuk VM: field beranotasi `f32` per nama struct (sudah diratakan dengan leluhurnya), registri PROSES — dibaca

@@ -475,6 +475,10 @@ impl Interpreter {
                 let ov = self.eval_expr(obj, env)?;
                 let mut av = Vec::with_capacity(args.len());
                 for a in args { av.push(self.eval_expr(a, env)?); }
+                // Aturan L argumen method milik program (sama dengan fungsi dan dengan LLVM); dingin untuk yang lain.
+                if crate::interpreter::konversi::f32_sungguhan() && !args.is_empty() {
+                    self.literal_argumen_metode(&ov, method, args, &mut av);
+                }
                 self.eval_method(ov, method, av)
             }
 

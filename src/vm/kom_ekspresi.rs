@@ -513,6 +513,7 @@ impl Compiler {
                         argc += 1;
                     }
                     self.chunk.emit_arg(OpCode::PeriksaArgMetode, ni | ((args.len() as u32) << 24));
+                    if crate::interpreter::konversi::metode_pecahan(method) { self.argumen_f32_geser(args, 1); }
                     self.chunk.emit_arg(OpCode::Call, argc);
                 }
             }
