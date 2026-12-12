@@ -29,7 +29,8 @@ pub(crate) fn nolkan_panik_tanpa_situs<'a>(def: &'a str, lapis: Option<&str>) ->
         if baris.starts_with("define ") {
             // Daun penjelajah C dan pembanding buram dipanggil dari panggilan `@jrg_*` yang sudah memasang situs.
             warisi = baris.contains("@md.") || baris.contains("@\"md.") || lapis.map_or(false, |l| baris.contains(l))
-                || baris.contains("@jrg_sama_daun") || baris.contains("@jrg_tampil_daun") || baris.contains("@sama.buram.");
+                || baris.contains("@jrg_sama_daun") || baris.contains("@jrg_tampil_daun") || baris.contains("@sama.buram.")
+                || baris.contains("@\"jrg_any_f128_");
         }
         if !warisi && baris.trim_start().starts_with("call void @jrg_panic") && !sebelum.contains("ptr @jrg_situs") {
             out.push_str("  store i32 0, ptr @jrg_situs\n");

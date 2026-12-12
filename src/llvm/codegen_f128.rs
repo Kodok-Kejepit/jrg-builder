@@ -346,6 +346,47 @@ impl Codegen {
         Ok(self.muat_f128(&slot))
     }
 
+    /// Sama dengan `biner_any_f128`, lewat pembantu `@jrg_any_f128_<op>` yang dipancarkan sekali per modul: situsnya
+    /// cuma pemeriksaan tag dan satu panggilan (dulu badannya terpancar di tiap situs operator bertag).
+    pub(crate) fn panggil_any_f128(&mut self, op: &BinaryOp, l: &Val, r: &Val, span: Span) -> Result<Option<Val>, String> {
+        if matches!(op, BinaryOp::Rem | BinaryOp::Pow) {
+            self.panik(&k::pesan_f128_belum(if *op == BinaryOp::Rem { "%" } else { "**" }));
+            return Ok(None);
+        }
+        let _ = span;
+        let nama = format!("jrg_any_f128_{}", nama_op(op));
+        if !self.is_fn_emitted_or_queued(&nama) {
+            self.tandai_fn_terpakai(&nama);
+            self.antre_fn(super::codegen::KerjaFn::AnyF128 { op: op.clone() });
+        }
+        let (pa, pb) = (self.alloca_typed("af128a.", &JrgType::Any), self.alloca_typed("af128b.", &JrgType::Any));
+        self.emit(format!("store %JrgAny {}, ptr {}", l.text, pa));
+        self.emit(format!("store %JrgAny {}, ptr {}", r.text, pb));
+        let ty = if hitung_op(op) { JrgType::F128 } else { JrgType::Bool };
+        let h = self.fresh("af128.");
+        self.emit(format!("{} = call {} @\"{}\"(ptr {}, ptr {})", h, ty.llvm_ty(), nama, pa, pb));
+        Ok(Some(Val { text: h, ty }))
+    }
+
+    /// Badan `@jrg_any_f128_<op>`; galatnya (bulat `i128` tak tepat) membawa situs pemanggil (`warisi_situs`).
+    pub(crate) fn pancarkan_any_f128(&mut self, op: &BinaryOp) -> Result<(), String> {
+        let ty = if hitung_op(op) { JrgType::F128 } else { JrgType::Bool };
+        self.mulai_fungsi_kosong(ty.clone());
+        let nol = Span { lo: crate::lexer::BytePos(0), hi: crate::lexer::BytePos(0), file_id: 0 };
+        let (a, b) = (self.load_place("%a", &JrgType::Any), self.load_place("%b", &JrgType::Any));
+        let (lt, rt) = (self.tag_any(&a), self.tag_any(&b));
+        let lama = std::mem::replace(&mut self.warisi_situs, true);
+        let r = self.biner_any_f128(op, &a, &b, &lt, &rt, nol);
+        self.warisi_situs = lama;
+        let h = r?.ok_or("jalur f128 bertag tanpa hasil")?;
+        self.terminate(format!("ret {} {}", ty.llvm_ty(), h.text));
+        let badan = self.take_function_body();
+        self.tambah_definisi(format!("define internal {} @\"jrg_any_f128_{}\"(ptr %a, ptr %b) {{\n{}}}\n",
+            ty.llvm_ty(), nama_op(op), badan));
+        self.selesai_fungsi_kosong();
+        Ok(())
+    }
+
     /// `op` atas dua kotak yang dinaikkan ke `f128` (`pakai_f128_bertag`): `+ - * /` dan bandingan seperti telanjang,
     /// `%`/`**` gagal keras saat jalan dengan kalimat yang sama. `None` = blok sudah ditutup oleh kegagalan.
     pub(crate) fn biner_any_f128(&mut self, op: &BinaryOp, l: &Val, r: &Val, lt: &Val, rt: &Val, span: Span)
@@ -359,5 +400,15 @@ impl Codegen {
             }
             _ => self.biner_f128(op, &a, &b, span).map(Some),
         }
+    }
+}
+
+fn hitung_op(op: &BinaryOp) -> bool { matches!(op, BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div) }
+
+fn nama_op(op: &BinaryOp) -> &'static str {
+    match op {
+        BinaryOp::Add => "add", BinaryOp::Sub => "sub", BinaryOp::Mul => "mul", BinaryOp::Div => "div",
+        BinaryOp::Eq => "eq", BinaryOp::Ne => "ne", BinaryOp::Lt => "lt", BinaryOp::Le => "le",
+        BinaryOp::Gt => "gt", BinaryOp::Ge => "ge", _ => "lain",
     }
 }

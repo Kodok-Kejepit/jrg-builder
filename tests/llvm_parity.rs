@@ -3034,6 +3034,9 @@ fn f128_di_llvm_tepat_dan_menolak_keras() {
         ("let a: f128 = 2.0\n    var c = [a, \"s\"]\n    wok(arr::sort(c))", "tidak bisa membandingkan `string` dengan `f128`"),
         ("let z: f128 = 0.0\n    wok(arr::sort([z / z, z]))", "tidak bisa membandingkan `f128` dengan `f128`"),
         ("let z: f128 = 0.0\n    wok(json::stringify([z / z]))", "`NaN` tidak punya padanan di JSON"),
+        // Galat dari pembantu `@jrg_any_f128_*` membawa situs pemanggilnya.
+        ("let a: f128 = 2.0\n    let n: i128 = 100000000000000000000000000000000001\n    var c = [n, \"s\"]\n    wok(c[0] + a)",
+         "|     wok(c[0] + a)"),
         ("let a: f128 = 2.0\n    let b: float = a", "nilai `f128` masuk ke tempat yang bertipe `float` — pecahan 128 bit tidak disempitkan diam-diam"),
         ("let n: i128 = 100000000000000000000000000000000001\n    let t: f128 = n",
          "tidak terwakili tepat di `f128` (terdekat `100000000000000000000000000000000000.0`)"),
@@ -3055,10 +3058,11 @@ fn pecahan_sempit_di_wadah_sama_dengan_acuan() {
         let g: float = 0.5\n    let t: f32 = 2.0\n\
         wok([x] == [0.1], [x, 1] == [0.1, 1], (x, 1) == (0.1, 1), x == 0.1, [x] == [y], [h] == [g], (h, 1) == (g, 1))\n\
         wok([x] < [0.2], [h] < [y], [t] == [2], (t, 0.5) == (2, 0.5), [t, 0.5] == [2, 0.5])\n\
-        var c = [x, h, \"s\"]\n    wok(c[0] == y, c[1] == 0.5, c[1] == g, c[1] == 1, c[0] == c[0], [c[1]] == [0.5])\n}\n";
+        var c = [x, h, \"s\"]\n    wok(c[0] == y, c[1] == 0.5, c[1] == g, c[1] == 1, c[0] == c[0], [c[1]] == [0.5])\n\
+        wok([[x]] == [[y]], [[h]] == [[g]], [[h], [t]] == [[g], [2.0]], [[h], [h]] < [[y], [g]], [(h, 1)] == [(g, 1)])\n}\n";
     let (i, l) = (jalankan_interp(src), jalankan_llvm(src));
     assert!(i.sukses, "acuan gagal:\n{}", i.galat);
     assert!(l.sukses, "LLVM gagal:\n{}", l.galat);
     assert_eq!(i.keluaran, l.keluaran, "acuan dan LLVM beda");
-    assert_eq!(i.keluaran, "false false false true false true true\ntrue false true true true\nfalse true true false true true");
+    assert_eq!(i.keluaran, "false false false true false true true\ntrue false true true true\nfalse true true false true true\nfalse true true false true");
 }

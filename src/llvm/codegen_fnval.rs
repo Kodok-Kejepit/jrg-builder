@@ -14,6 +14,7 @@ impl Codegen {
                 self.pancarkan_pembungkus(&pembungkus, &asli, &params, &ret),
             KerjaFn::TampilKotak => self.pancarkan_tampil_kotak(),
             KerjaFn::SamaDaun => self.pancarkan_sama_daun(),
+            KerjaFn::AnyF128 { op } => self.pancarkan_any_f128(&op),
             KerjaFn::Adaptor { nama, dari, ke } => self.pancarkan_adaptor(&nama, &dari, &ke),
             KerjaFn::Jembatan { nama, ty } => self.pancarkan_adaptor_jembatan(&nama, &ty),
             KerjaFn::Uji { badan, tes, span } => self.pancarkan_badan_uji(&badan, &tes, span),

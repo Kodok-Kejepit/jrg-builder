@@ -1094,7 +1094,7 @@ impl Codegen {
             let (ya, lanjut) = (self.fresh_label("aany.f128."), self.fresh_label("aany.bkn128."));
             self.terminate(format!("br i1 {}, label %{}, label %{}", q, ya, lanjut));
             self.start_block(ya);
-            if let Some(h) = self.biner_any_f128(op, &l, &r, &lt, &rt, span)? {
+            if let Some(h) = self.panggil_any_f128(op, &l, &r, span)? {
                 let kh = self.kotak_any(&h, span)?;
                 self.emit(format!("store %JrgAny {}, ptr {}", kh.text, slot));
                 self.terminate(format!("br label %{}", gab));
@@ -1370,7 +1370,7 @@ impl Codegen {
             let (ya, lanjut) = (self.fresh_label("uany.f128."), self.fresh_label("uany.bkn128."));
             self.terminate(format!("br i1 {}, label %{}, label %{}", q, ya, lanjut));
             self.start_block(ya);
-            if let Some(h) = self.biner_any_f128(op, &l, &r, &lt, &rt, span)? {
+            if let Some(h) = self.panggil_any_f128(op, &l, &r, span)? {
                 self.emit(format!("store i8 {}, ptr {}", h.text, slot));
                 self.terminate(format!("br label %{}", gab));
             }

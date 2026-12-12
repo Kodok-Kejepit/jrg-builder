@@ -416,7 +416,7 @@ impl Codegen {
                     let (ya, lanjut) = (self.fresh_label("anyeq.f128."), self.fresh_label("anyeq.bkn128."));
                     self.terminate(format!("br i1 {}, label %{}, label %{}", q, ya, lanjut));
                     self.start_block(ya);
-                    if let Some(h) = self.biner_any_f128(&crate::parser::BinaryOp::Eq, &l0, &r0, &lt, &rt, span)? {
+                    if let Some(h) = self.panggil_any_f128(&crate::parser::BinaryOp::Eq, &l0, &r0, span)? {
                         self.dan_ke_slot(slot, &h);
                         self.terminate(format!("br label %{}", l_gab));
                     }

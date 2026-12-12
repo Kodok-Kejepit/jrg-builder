@@ -83,6 +83,8 @@ pub enum KerjaFn {
     TampilKotak,
     /// `@jrg_sama_daun`: `==` dua kotak yang bukan array/dict, untuk penjelajah `jrg_sama_lukis`.
     SamaDaun,
+    /// `@jrg_any_f128_<op>(ptr, ptr)`: `op` atas dua kotak bilangan yang dinaikkan ke `f128`, sekali per modul.
+    AnyF128 { op: crate::parser::BinaryOp },
     /// Adaptor nilai fungsi `dari` -> `ke`: argumen dan hasilnya dikoersi (masuk/keluar kotak).
     Adaptor { nama: String, dari: JrgType, ke: JrgType },
     /// Pembanding tiga-arah untuk mengurutkan elemen bertipe `ty`.

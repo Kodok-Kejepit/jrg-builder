@@ -353,6 +353,9 @@ impl Codegen {
         self.loop_koleksi(&ptr, &len, elem, |cg, nilai| {
             let k = if nilai.ty == JrgType::Any && *ke != JrgType::Any {
                 cg.buka_any(&nilai, ke, crate::lexer::Span { lo: crate::lexer::BytePos(0), hi: crate::lexer::BytePos(0), file_id: 0 })?
+            } else if matches!(ke, JrgType::Slice(_) | JrgType::Tuple(_)) && nilai.ty != *ke {
+                // Isi bersarang beda lebar bilangan (`lebar_bersama`): dilebarkan per elemen.
+                cg.lebarkan(&nilai, ke)
             } else { cg.coerce(&nilai, ke) };
             if k.ty != *ke { return Err("elemen tidak bisa diubah".to_string()); }
             let i = cg.fresh("ktv.");

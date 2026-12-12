@@ -1512,9 +1512,28 @@ runtime:\n  %r = call i64 @jrg_upow_u64(i64 %b, i64 %e) cold\n  ret i64 %r\n}\n"
             let isi: Option<Vec<_>> = xs.iter().zip(ys).map(|(x, y)| if x == y { Some(x.clone()) } else { Self::lebar_bersama(x, y) }).collect();
             return isi.map(JrgType::Tuple);
         }
+        // Larik bersarang (`[[x]]` lawan `[[y]]`): isinya dilebarkan, hasilnya slice.
+        if let (JrgType::Array(x, _) | JrgType::Slice(x), JrgType::Array(y, _) | JrgType::Slice(y)) = (a, b) {
+            let e = if x == y { return None } else { Self::lebar_bersama(x, y)? };
+            return Some(JrgType::Slice(Box::new(e)));
+        }
         match (pecah(a), pecah(b)) {
             (Some(i), Some(j)) if i != j => Some(if i > j { a.clone() } else { b.clone() }),
             _ => Self::int_bersama(a, b),
+        }
+    }
+
+    /// Nilai dilebarkan ke `ke` (tipe dari `lebar_bersama`): skalar lewat koersi, tuple dan larik per elemen.
+    pub(crate) fn lebarkan(&mut self, v: &Val, ke: &JrgType) -> Val {
+        match (&v.ty, ke) {
+            (a, b) if a == b => v.clone(),
+            (JrgType::Tuple(_), JrgType::Tuple(_)) => self.lebarkan_tuple(v, ke),
+            (JrgType::Array(x, _) | JrgType::Slice(x), JrgType::Slice(y)) => {
+                let (x, y) = ((**x).clone(), (**y).clone());
+                let s = self.coerce_longgar(v, &JrgType::Slice(Box::new(x.clone())));
+                self.ubah_tiap_elemen(&s, &x, &y).unwrap_or(s)
+            }
+            _ => self.coerce_longgar(v, ke),
         }
     }
 
@@ -1526,7 +1545,7 @@ runtime:\n  %r = call i64 @jrg_upow_u64(i64 %b, i64 %e) cold\n  ret i64 %r\n}\n"
             let e = self.fresh("lbt.");
             self.emit(format!("{} = extractvalue {} {}, {}", e, v.ty.llvm_ty(), v.text, i));
             let ev = Val { text: e, ty: x.clone() };
-            let k = if x == y { ev } else if matches!(y, JrgType::Tuple(_)) { self.lebarkan_tuple(&ev, y) } else { self.coerce_longgar(&ev, y) };
+            let k = if x == y { ev } else { self.lebarkan(&ev, y) };
             let n = self.fresh("lbt.");
             self.emit(format!("{} = insertvalue {} {}, {} {}, {}", n, ke.llvm_ty(), acc, y.llvm_ty(), k.text, i));
             acc = n;
