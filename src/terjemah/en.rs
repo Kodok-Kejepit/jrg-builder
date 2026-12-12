@@ -828,8 +828,6 @@ pub(crate) static TABEL: &[(&str, &str)] = &[
     ("tulis `x as {}` kalau pembulatan memang dimaui", "write `x as {}` if rounding is really what you want"),
     ("nilai `f128` masuk ke tempat yang bertipe `{}` — pecahan 128 bit tidak disempitkan diam-diam",
      "an `f128` value goes into a place of type `{}` — a 128-bit float is not narrowed silently"),
-    ("tulis `x as {}` kalau pembulatan memang dimaui",
-     "write `x as {}` if rounding is really intended"),
     ("`{}` belum ada untuk `f128` — menghitungnya lewat `float` 64 bit diam-diam akan memberi digit yang salah",
      "`{}` does not exist yet for `f128` — computing it silently through a 64-bit `float` would give wrong digits"),
     ("tulis `x as float` kalau 53 bit cukup", "write `x as float` if 53 bits are enough"),
