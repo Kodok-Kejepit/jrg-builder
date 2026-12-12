@@ -175,6 +175,19 @@ pub fn anotasi_float(ty: &TypeExpr) -> bool {
         || matches!(ty, TypeExpr::Named(n) if matches!(n.name.as_str(), "float" | "f64") && n.args.is_empty())
 }
 
+/// Aturan L ekspresi konstan di tempat `f32` — badan yang sama dengan `f128` (`crate::f128::konstan_di`): literal
+/// dibulatkan dari teksnya ke `f32`, tiap langkah `+ - * /` di `f32`.
+pub fn konstan_f32(e: &crate::parser::Expr) -> Option<f32> {
+    use crate::parser::BinaryOp as B;
+    crate::f128::konstan_di(e, &crate::f128::Lebar {
+        literal: literal_f32,
+        bulat: bulat_ke_f32,
+        neg: |x: f32| -x,
+        op: |op, a: f32, b: f32| Some(match op { B::Add => a + b, B::Sub => a - b, B::Mul => a * b, B::Div => a / b,
+                                                  _ => return None }),
+    })
+}
+
 pub fn anotasi_f128(ty: &TypeExpr) -> bool {
     matches!(ty, TypeExpr::Primitive(PrimTy::F128)) || matches!(ty, TypeExpr::Named(n) if n.name == "f128" && n.args.is_empty())
 }
@@ -272,7 +285,7 @@ pub fn bulat_tepat_f32(n: i128) -> Result<f32, String> {
 pub fn sempitkan_ekspr(e: &crate::parser::Expr, v: Value, ty: &TypeExpr) -> Result<Value, String> {
     use crate::parser::Expr;
     if anotasi_f32(ty) {
-        if let Some(f) = literal_f32(e) { return Ok(Value::F32(f)); }
+        if let Some(f) = literal_f32(e).or_else(|| konstan_f32(e)) { return Ok(Value::F32(f)); }
     }
     // Aturan L ekspresi konstan (keputusan Agus 2026-12-12): `1.0 / 3.0` di tempat `f128` dihitung di `f128`.
     if anotasi_f128(ty) {

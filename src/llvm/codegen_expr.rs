@@ -74,9 +74,8 @@ fn pohon_literal_lebar(e: &Expr) -> bool {
 /// Aturan L ekspresi konstan — satu definisi dengan acuan (`crate::f128`).
 pub(crate) use crate::f128::pohon_pecahan_konstan;
 
-/// Lebar yang memakai aturan L ekspresi konstan di LLVM. `f32` menyusul bersama sisi acuan (P4.4), supaya tiga
-/// mesin berganti arti bersamaan.
-fn lebar_aturan_l(t: &JrgType) -> bool { *t == JrgType::F128 }
+/// Lebar yang memakai aturan L ekspresi konstan di LLVM: `f128` dan `f32`, bersamaan dengan acuan (2026-12-12).
+fn lebar_aturan_l(t: &JrgType) -> bool { matches!(t, JrgType::F128 | JrgType::F32) }
 
 /// Eksponen bulat negatif yang DITULIS (`2 ** -1`): hasilnya pecahan, seperti di dua mesin
 /// lain, dan tipenya bisa diputuskan saat kompilasi karena tandanya terlihat di sumber.

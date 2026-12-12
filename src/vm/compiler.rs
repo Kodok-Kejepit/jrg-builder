@@ -1500,7 +1500,7 @@ impl Compiler {
     pub(crate) fn kompil_bentuk(&mut self, e: &Expr, t: &TypeExpr, pemanggil: u32, sp: Option<crate::lexer::Span>) -> CR<()> {
         use crate::interpreter::konversi as k;
         if k::anotasi_f32(t) {
-            if let Some(f) = k::literal_f32(e) {
+            if let Some(f) = k::literal_f32(e).or_else(|| k::konstan_f32(e)) {
                 let ci = self.chunk.add_constant(VmValue::F32(f));
                 self.chunk.emit_arg(OpCode::Const, ci);
                 return Ok(());

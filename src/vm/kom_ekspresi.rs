@@ -756,6 +756,13 @@ impl Compiler {
                         return Ok(());
                     }
                 }
+                if crate::interpreter::konversi::f32_sungguhan() && crate::interpreter::konversi::anotasi_f32(ty) {
+                    if let Some(f) = crate::interpreter::konversi::konstan_f32(expr) {
+                        let ci = self.chunk.add_constant(VmValue::F32(f));
+                        self.chunk.emit_arg(OpCode::Const, ci);
+                        return Ok(());
+                    }
+                }
                 // Parser sudah menolak sasaran yang tidak bermakna, dengan kalimat
                 // yang sama untuk tiga mesin; ini cuma jaring pengaman.
                 let sasaran = sasaran_cast(ty).ok_or_else(|| CompileError::new(

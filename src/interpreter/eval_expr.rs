@@ -458,6 +458,9 @@ impl Interpreter {
                 if crate::interpreter::konversi::anotasi_f128(ty) {
                     if let Some(f) = crate::f128::nilai_konstan(expr) { return Ok(Value::F128(f)); }
                 }
+                if crate::interpreter::konversi::f32_sungguhan() && crate::interpreter::konversi::anotasi_f32(ty) {
+                    if let Some(f) = crate::interpreter::konversi::konstan_f32(expr) { return Ok(Value::F32(f)); }
+                }
                 let v = self.eval_expr(expr, env)?;
                 self.eval_cast(v, ty)
             }

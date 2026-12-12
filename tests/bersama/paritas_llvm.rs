@@ -1,6 +1,13 @@
 // Tabel bersama `tests/llvm_parity.rs` dan `tests/jit_parity.rs`; disisipkan lewat `include!`.
 
 const PARITAS_LLVM: &[(&str, &str)] = &[
+    ("aturan L ekspresi konstan f32: dihitung per langkah di f32", r#"pub fn main() {
+    let a: f32 = (0.1 + 0.1) * 0.1
+    let b: f32 = 1.0 + 2 / 3
+    let t = 0.1
+    let c: f32 = (t + 0.1) * 0.1
+    wok(a, b, c)
+}"#),
     // #1376: badan loop yang memakai operasi wadah bawaan (`push`, `arr::skip`, `dict::set`, `sort`, `join`, `get_or`,
     // `unwrap_or`) dan konstruktor (`Some`) sekarang memenuhi syarat pemulihan/evakuasi — dulu ditolak analisis.
     ("loop pembawa dengan operasi wadah dan konstruktor", "package main\npub fn main() {\n    var antre: []string = []\n    var peta = dict::new()\n    var tertinggi: Option<string> = None\n    for i in 0..60000 {\n        let k = \"k\" + str(i % 97)\n        antre = antre.push(k + \"!\" + str(i))\n        if len(antre) > 5 { antre = arr::skip(antre, 1) }\n        peta = dict::set(peta, k, str(i) + \"#\")\n        let urut = arr::sort([str(i % 7), str(i % 5), \"m\"])\n        tertinggi = Some(urut.join(\",\"))\n        let lama = peta.get_or(\"k1\", \"-\")\n        if i % 20000 == 0 { wok(i, lama, antre.first(), tertinggi.unwrap_or(\"?\")) }\n    }\n    wok(antre, dict::keys(peta).len(), peta[\"k3\"], tertinggi)\n}\n"),

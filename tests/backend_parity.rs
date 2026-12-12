@@ -10650,3 +10650,17 @@ fn f128_di_acuan_sama_dengan_llvm() {
         assert!(!ok && g.contains("tipe `f128` belum ada"), "tanpa sakelar {:?}: {}", mesin, g);
     }
 }
+
+/// Aturan L ekspresi konstan di tempat `f32` (keputusan 2026-12-12): `(0.1 + 0.1) * 0.1` dihitung per langkah di
+/// `f32` dari teks tiap literal (`0.020000001`), bukan di `float` lalu disempitkan (`0.02`). Sub-pohon bulat
+/// tetap bulat; ekspresi yang memuat nama tidak terkena.
+#[test]
+fn aturan_l_konstan_f32_di_dua_mesin() {
+    let src = "pub fn main() {\n    let a: f32 = (0.1 + 0.1) * 0.1\n    let b: f32 = 1.0 + 2 / 3\n\
+        let t = 0.1\n    let c: f32 = (t + 0.1) * 0.1\n    wok(a, b, c, ((0.1 + 0.1) * 0.1) as f32)\n}\n";
+    for vm in [false, true] {
+        let h = jalankan(src, vm);
+        assert!(h.sukses, "vm={}: {}", vm, h.keluaran);
+        assert_eq!(h.keluaran, "0.020000001 1.0 0.02 0.020000001", "vm={}", vm);
+    }
+}

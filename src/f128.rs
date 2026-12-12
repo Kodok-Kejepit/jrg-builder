@@ -103,41 +103,59 @@ pub fn pohon_pecahan_konstan(e: &Expr) -> Option<bool> {
     }
 }
 
-/// Nilai ekspresi konstan di tempat `f128`: literal pecahan dari teksnya, sub-pohon bulat tetap aritmetika bulat
-/// (`1.0 + 2 / 3` = `1.0`). `None` kalau bukan ekspresi konstan, atau sub-pohon bulatnya gagal (meluap, bagi nol) —
-/// jalur biasa yang lalu melapor dengan kalimatnya sendiri.
-pub fn nilai_konstan(e: &Expr) -> Option<u128> {
-    if pohon_pecahan_konstan(e) != Some(true) { return None; }
-    fn bulat(e: &Expr) -> Option<i128> {
-        match e {
-            Expr::Literal(LitKind::Int(n, _), _) => i128::try_from(*n).ok(),
-            Expr::Unary { op: UnaryOp::Neg, expr, .. } => bulat(expr)?.checked_neg(),
-            Expr::Binary { op, lhs, rhs, .. } => {
-                let (a, b) = (bulat(lhs)?, bulat(rhs)?);
-                match op {
-                    BinaryOp::Add => a.checked_add(b), BinaryOp::Sub => a.checked_sub(b),
-                    BinaryOp::Mul => a.checked_mul(b), _ => if b == 0 { None } else { a.checked_div(b) },
-                }
+/// Aritmetika sub-pohon bulat sebuah ekspresi konstan (`2 / 3` = `0`); `None` kalau meluap atau bagi nol.
+fn konstan_bulat(e: &Expr) -> Option<i128> {
+    match e {
+        Expr::Literal(LitKind::Int(n, _), _) => i128::try_from(*n).ok(),
+        Expr::Unary { op: UnaryOp::Neg, expr, .. } => konstan_bulat(expr)?.checked_neg(),
+        Expr::Binary { op, lhs, rhs, .. } => {
+            let (a, b) = (konstan_bulat(lhs)?, konstan_bulat(rhs)?);
+            match op {
+                BinaryOp::Add => a.checked_add(b), BinaryOp::Sub => a.checked_sub(b),
+                BinaryOp::Mul => a.checked_mul(b), _ => if b == 0 { None } else { a.checked_div(b) },
             }
-            _ => None,
         }
+        _ => None,
     }
-    fn pecahan(e: &Expr) -> Option<u128> {
+}
+
+/// Satu lebar pecahan untuk aturan L ekspresi konstan: literal dari teksnya, bulat ke terdekat, negasi, `+ - * /`
+/// dibulatkan sekali tiap langkah di lebar itu.
+pub struct Lebar<T> {
+    pub literal: fn(&Expr) -> Option<T>,
+    pub bulat: fn(i128) -> T,
+    pub neg: fn(T) -> T,
+    pub op: fn(&BinaryOp, T, T) -> Option<T>,
+}
+
+/// Nilai ekspresi konstan di tempat selebar `w` (aturan L, keputusan 2026-12-12): sub-pohon bulat tetap aritmetika
+/// bulat (`1.0 + 2 / 3` = `1.0`). `None` kalau bukan ekspresi konstan, atau sub-pohon bulatnya gagal — jalur biasa
+/// yang lalu melapor dengan kalimatnya sendiri. Satu badan untuk semua lebar dan semua mesin acuan.
+pub fn konstan_di<T: Copy>(e: &Expr, w: &Lebar<T>) -> Option<T> {
+    if pohon_pecahan_konstan(e) != Some(true) { return None; }
+    fn jalan<T: Copy>(e: &Expr, w: &Lebar<T>) -> Option<T> {
         match pohon_pecahan_konstan(e)? {
-            false => Some(naik(Angka::Bulat(bulat(e)?))),
+            false => Some((w.bulat)(konstan_bulat(e)?)),
             true => match e {
-                Expr::Literal(LitKind::Float(v, l), _) => Some(dari_literal(*v, l.teks.as_deref())),
-                Expr::Unary { expr, .. } => pecahan(expr).map(neg),
-                Expr::Binary { op, lhs, rhs, .. } => match biner(op, pecahan(lhs)?, pecahan(rhs)?)? {
-                    Ok(Hasil::F128(x)) => Some(x),
-                    _ => None,
-                },
+                Expr::Literal(..) => (w.literal)(e),
+                Expr::Unary { expr, .. } => jalan(expr, w).map(w.neg),
+                Expr::Binary { op, lhs, rhs, .. } => (w.op)(op, jalan(lhs, w)?, jalan(rhs, w)?),
                 _ => None,
             },
         }
     }
-    pecahan(e)
+    jalan(e, w)
 }
+
+pub const LEBAR: Lebar<u128> = Lebar {
+    literal: literal,
+    bulat: |n| naik(Angka::Bulat(n)),
+    neg,
+    op: |op, a, b| match biner(op, a, b)? { Ok(Hasil::F128(x)) => Some(x), _ => None },
+};
+
+/// Nilai ekspresi konstan di tempat `f128`.
+pub fn nilai_konstan(e: &Expr) -> Option<u128> { konstan_di(e, &LEBAR) }
 
 /// Teks ke `f128` (`"0.1" as f128`): tata bahasa dan kalimat galatnya dari `teks_ke_float`, nilainya dibulatkan SEKALI.
 pub fn dari_teks(s: &str) -> Result<u128, String> {
