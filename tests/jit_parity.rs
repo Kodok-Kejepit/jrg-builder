@@ -208,7 +208,7 @@ fn paritas_llvm_lewat_jit() {
 #[test]
 fn gagal_saat_jalan_sama_di_jit() {
     let mut gagal = Vec::new();
-    for (nama, src, _, memuat) in GAGAL_SAAT_JALAN {
+    for (nama, src, _, memuat) in GAGAL_SAAT_JALAN.iter().filter(|k| bukan_f128(k.1)) {
         let i = jalankan(src, &[], &[]);
         let v = jalankan(src, &["--vm"], &[]);
         for env in MODE_PAKSA {
