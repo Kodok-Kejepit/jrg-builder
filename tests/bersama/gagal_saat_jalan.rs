@@ -1,6 +1,13 @@
 // Tabel bersama `tests/llvm_parity.rs` dan `tests/jit_parity.rs`; disisipkan lewat `include!`.
 
 const GAGAL_SAAT_JALAN: &[(&str, &str, &str, &str)] = &[
+    // Statistik atas `f128` (2026-12-13): LLVM dulu menjawab `mean` lewat `float`, disempitkan diam-diam.
+    ("statistik atas f128 ditolak, bukan disempitkan",
+     "fn main() {\n let zs: []f128 = [0.1, 0.2]\n wok(arr::sum(zs))\n wok(arr::mean(zs))\n}", "0.30000000000000000000000000000000004",
+     "`arr::mean` belum ada untuk `f128`"),
+    ("median atas f128 dalam bentuk method ditolak",
+     "fn main() {\n let zs: []f128 = [0.1, 0.2]\n wok(zs.product())\n wok(zs.median())\n}", "0.020000000000000000000000000000000003",
+     "`arr::median` belum ada untuk `f128`"),
     // #1365: `time::sleep`/`sleep`/`time::sleep_ms` atas teks dan `bool` — dulu LLVM menjalankannya diam-diam (`as float`).
     ("time::sleep atas teks", "fn main() {\n wok(\"a\")\n time::sleep(\"0\")\n wok(\"b\")\n}", "a", "butuh angka, dapat `string`"),
     ("sleep atas bool", "fn main() {\n wok(\"a\")\n sleep(true)\n wok(\"b\")\n}", "a", "butuh angka, dapat `bool`"),

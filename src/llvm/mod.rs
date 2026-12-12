@@ -764,7 +764,23 @@ pub fn compile_ir_to_native(
     match options.lto {
         LtoMode::Off => {}
         LtoMode::Thin => {
+            // Tembolok ThinLTO (R4b): build ulang program yang sama tidak mengoptimalkan ulang modul C runtime.
             cmd.arg("-flto=thin");
+            if let Ok(d) = crate::host::dir_pribadi("thinlto") {
+                let kebijakan = "cache_size_bytes=1g:prune_after=336h";
+                match (linker_flavor, lld.is_some()) {
+                    (TargetLinkerFlavor::Elf, true) => {
+                        cmd.arg(format!("-Wl,--thinlto-cache-dir={}", d.display()))
+                            .arg(format!("-Wl,--thinlto-cache-policy={}", kebijakan));
+                    }
+                    (TargetLinkerFlavor::Elf, false) => {
+                        cmd.arg(format!("-Wl,-plugin-opt,cache-dir={}", d.display()))
+                            .arg(format!("-Wl,-plugin-opt,cache-policy={}", kebijakan));
+                    }
+                    (TargetLinkerFlavor::Darwin, _) => { cmd.arg(format!("-Wl,-cache_path_lto,{}", d.display())); }
+                    (TargetLinkerFlavor::Msvc, _) => {}
+                }
+            }
         }
         LtoMode::Full => {
             cmd.arg("-flto");
@@ -1218,6 +1234,7 @@ mod tests {
                 full_buffered_stdout: true,
                 ptr32: false,
                 bebas: false,
+                fp128_bawaan: false,
             },
         )
         .unwrap();

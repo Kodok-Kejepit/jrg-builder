@@ -589,7 +589,15 @@ impl Codegen {
     pub(crate) fn kata_buram(&mut self, t: &JrgType) -> i32 {
         let no = match self.tipe_buram.iter().position(|x| x == t) {
             Some(i) => i,
-            None => { self.tipe_buram.push(t.clone()); self.tipe_buram.len() - 1 }
+            None => {
+                self.tipe_buram.push(t.clone());
+                // Kata buram `i128` untuk pembanding C (`jrg_kata_i128`, dipanggil lewat simbol `weak`).
+                if *t == JrgType::I128 {
+                    let kata = TAG_BURAM | ((self.tipe_buram.len() as i32) << 8);
+                    self.tambah_definisi(format!("define i32 @jrg_kata_i128() nounwind readnone {{\n  ret i32 {}\n}}\n", kata));
+                }
+                self.tipe_buram.len() - 1
+            }
         };
         TAG_BURAM | ((no as i32 + 1) << 8)
     }

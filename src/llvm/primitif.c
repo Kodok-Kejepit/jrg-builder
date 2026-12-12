@@ -370,10 +370,32 @@ static const char *const JRG_NAMA_TAG[] = { "nil", "bool", "int", "float", "rune
 int jrg_f128_banding(unsigned __int128 a, unsigned __int128 b);
 unsigned __int128 jrg_f128_dari_f64(double d);
 unsigned __int128 jrg_f128_dari_i128(__int128 v);
+__int128 jrg_f128_ke_i128(unsigned __int128 a, int *status);
+// Kata buram `i128` milik modul program (`kata_buram`); tanpa `i128` buram simbolnya tidak ada.
+__attribute__((weak)) int32_t jrg_kata_i128(void);
+static int jrg_any_lebar(const JrgAny *a) { return jrg_kata_i128 && a->tag == jrg_kata_i128(); }
+static __int128 jrg_any_isi_lebar(const JrgAny *a) {
+    const void *p;
+    __int128 n;
+    memcpy(&p, &a->isi, sizeof p);
+    memcpy(&n, p, sizeof n);
+    return n;
+}
 static unsigned __int128 jrg_any_f128(const JrgAny *a) {
     unsigned __int128 r;
     if ((a->tag & 255) == 14) { memcpy(&r, &a->isi, sizeof r); return r; }
+    if (jrg_any_lebar(a)) return jrg_f128_dari_i128(jrg_any_isi_lebar(a));
     return a->tag == 2 ? jrg_f128_dari_i128(a->isi.i) : jrg_f128_dari_f64(a->isi.f);
+}
+// Bulat 128 bit lawan `f128` TEPAT (`f128::urutan_angka`): -1/0/1, 2 NaN. Pembulatan monoton, jadi cuma seri
+// yang dibandingkan lewat potongan bulat `f` (di luar 128 bit: `f` menang kalau positif).
+static int32_t jrg_banding_lebar(__int128 n, unsigned __int128 f) {
+    int32_t r = jrg_f128_banding(jrg_f128_dari_i128(n), f);
+    if (r != 0) return r;
+    int s;
+    __int128 t = jrg_f128_ke_i128(f, &s);
+    if (s != 0) return (f >> 127) ? 1 : -1;
+    return (n > t) - (n < t);
 }
 
 // Golongan yang saling terbanding: 1 angka, 2 bool, 3 rune, 4 teks; 0 tidak terbanding.
@@ -385,7 +407,7 @@ static int jrg_any_golongan(const JrgAny *a) {
         case 1: return 2;
         case 4: return 3;
         case 5: return 4;
-        default: return 0;
+        default: return jrg_any_lebar(a) ? 1 : 0;
     }
 }
 
@@ -406,6 +428,17 @@ static int jrg_any_banding(const JrgAny *a, const JrgAny *b) {
         case 4: return (a->isi.r > b->isi.r) - (a->isi.r < b->isi.r);
         case 5: return jrg_peta_banding(a->isi.s.ptr, a->isi.s.len, b->isi.s.ptr, b->isi.s.len);
         default: break;
+    }
+    // Bulat 128 bit buram: lawan bulat dibandingkan sebagai `i128`, lawan pecahan TEPAT lewat `f128` (pecahan apa pun
+    // naik ke `f128` tanpa pembulatan).
+    if (jrg_any_lebar(a) || jrg_any_lebar(b)) {
+        int la = jrg_any_lebar(a), lb = jrg_any_lebar(b);
+        if ((la || a->tag == 2) && (lb || b->tag == 2)) {
+            __int128 x = la ? jrg_any_isi_lebar(a) : a->isi.i, y = lb ? jrg_any_isi_lebar(b) : b->isi.i;
+            return (x > y) - (x < y);
+        }
+        int32_t r = la ? jrg_banding_lebar(jrg_any_isi_lebar(a), jrg_any_f128(b)) : -jrg_banding_lebar(jrg_any_isi_lebar(b), jrg_any_f128(a));
+        return r == 2 || r == -2 ? 0 : r;
     }
     // Campuran dengan `f128` dinaikkan ke `f128` (aturan telanjang); NaN sudah disaring golongan.
     if (a->tag == 14 || b->tag == 14) { int32_t r = jrg_f128_banding(jrg_any_f128(a), jrg_any_f128(b)); return r == 2 ? 0 : r; }

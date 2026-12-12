@@ -1,6 +1,6 @@
-// src/llvm/codegen_f128.rs — `f128` di LLVM (`JRG_F128=1`, P4.3): nilai `fp128` di IR, tiap operasinya panggilan
-// `@jrg_f128_*_p` atas PENUNJUK (`pecahan128.c`, tampil di `pecahan.c`) — tidak pernah `fadd fp128`, jadi tanpa libgcc
-// dan ABI-nya sama di semua sasaran. Rancangannya di `dokumentasi/src/llvm/rencana-pecahan-simd.md` (P4).
+// src/llvm/codegen_f128.rs — `f128` di LLVM: nilai `fp128` di IR; `+ - * /` dan bandingan `fadd fp128` dkk. di sasaran
+// ber-builtins TF (`fp128_bawaan`, bit-identik dengan pecahan128.c), selain itu dan operasi lain `@jrg_f128_*_p` atas
+// PENUNJUK (`pecahan128.c`). Rancangannya di `dokumentasi/src/llvm/rencana-pecahan-simd.md` (P4).
 
 use super::codegen::{Codegen, Val};
 use super::types::JrgType;
@@ -85,8 +85,14 @@ impl Codegen {
         Val { text: r, ty: ke.clone() }
     }
 
-    /// Urutan dua `f128` dari C: -1, 0, 1, atau 2 kalau ada NaN.
+    /// Urutan dua `f128`: -1, 0, 1, atau 2 kalau ada NaN.
     pub(crate) fn banding_f128(&mut self, a: &Val, b: &Val) -> String {
+        if self.options.fp128_bawaan {
+            self.pastikan_fp128_bawaan();
+            let c = self.fresh("f128c.");
+            self.emit(format!("{} = call i32 @jrg.fp128.banding(fp128 {}, fp128 {})", c, a.text, b.text));
+            return c;
+        }
         let (pa, pb) = (self.tempat_f128(a), self.tempat_f128(b));
         self.ensure_extern("declare i32 @jrg_f128_banding_p(ptr, ptr)", "jrg_f128_banding_p");
         let c = self.fresh("f128c.");
@@ -104,21 +110,10 @@ impl Codegen {
             BinaryOp::Mul => "jrg_f128_mul_p", BinaryOp::Div => "jrg_f128_div_p",
             BinaryOp::Eq | BinaryOp::Ne | BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge => {
                 let c = self.banding_f128(&a, &b);
-                let h = self.fresh("f128b.");
-                match op {
-                    BinaryOp::Eq => self.emit(format!("{} = icmp eq i32 {}, 0", h, c)),
-                    BinaryOp::Ne => self.emit(format!("{} = icmp ne i32 {}, 0", h, c)),
-                    BinaryOp::Lt => self.emit(format!("{} = icmp eq i32 {}, -1", h, c)),
-                    BinaryOp::Gt => self.emit(format!("{} = icmp eq i32 {}, 1", h, c)),
-                    // -1, 0 → 0, 1 setelah +1; 1 dan NaN (2) tidak.
-                    BinaryOp::Le => {
-                        let g = self.fresh("f128b.");
-                        self.emit(format!("{} = add i32 {}, 1", g, c));
-                        self.emit(format!("{} = icmp ult i32 {}, 2", h, g));
-                    }
-                    _ => self.emit(format!("{} = icmp ult i32 {}, 2", h, c)),
-                }
-                return Ok(self.from_i1(&h));
+                // Bulat 128 bit lawan `f128` dibandingkan TEPAT (`f128::urutan_angka`), bukan lewat pembulatannya.
+                let c = if lv.ty == JrgType::I128 { self.banding_bulat_tepat(&c, lv, &b, false) }
+                        else if rv.ty == JrgType::I128 { self.banding_bulat_tepat(&c, rv, &a, true) } else { c };
+                return Ok(self.jawab_banding_f128(op, &c));
             }
             BinaryOp::Rem | BinaryOp::Pow => {
                 let apa = if *op == BinaryOp::Rem { "%" } else { "**" };
@@ -126,6 +121,13 @@ impl Codegen {
             }
             _ => return Err(tolak(op)),
         };
+        if self.options.fp128_bawaan {
+            self.pastikan_fp128_bawaan();
+            let r = self.fresh("f128.");
+            let nama = &f["jrg_f128_".len()..f.len() - 2];
+            self.emit(format!("{} = call fp128 @jrg.fp128.{}(fp128 {}, fp128 {})", r, nama, a.text, b.text));
+            return Ok(Val { text: r, ty: JrgType::F128 });
+        }
         let (pa, pb) = (self.tempat_f128(&a), self.tempat_f128(&b));
         let keluar = self.alloca_raw("f128.", "fp128", Some(16));
         self.ensure_extern(&format!("declare void @{}(ptr, ptr, ptr)", f), f);
@@ -327,9 +329,16 @@ impl Codegen {
     }
 
     /// Isi kotak bilangan sebagai `f128` (prasyarat `pakai_f128_bertag`): pecahan melebar tepat, bulat 64 bit tepat,
-    /// `i128` buram harus tepat (kalimat `pesan_bulat_tak_tepat`).
+    /// `i128` buram dibulatkan ke terdekat seperti telanjang (acuan `f128::naik`).
     pub(crate) fn any_ke_f128(&mut self, v: &Val, tag: &Val, span: Span) -> Result<Val, String> {
+        Ok(self.any_ke_f128_rinci(v, tag, span)?.0)
+    }
+
+    /// `any_ke_f128` plus tempat `i1` "isinya bulat 128 bit" dan tempat `i128` isinya, untuk bandingan TEPAT.
+    fn any_ke_f128_rinci(&mut self, v: &Val, tag: &Val, span: Span) -> Result<(Val, String, String), String> {
         let slot = self.alloca_raw("anyf128.", "fp128", Some(16));
+        let lebar = self.alloca_raw("anyf128l.", "i1", Some(1));
+        let isi = self.alloca_raw("anyf128n.", "i128", Some(16));
         let l = |cg: &mut Codegen, s: &str| cg.fresh_label(s);
         let (l14, lflt, lint, llbr, gab) =
             (l(self, "akf.f128."), l(self, "akf.flt."), l(self, "akf.int."), l(self, "akf.lbr."), l(self, "akf.gab."));
@@ -338,12 +347,15 @@ impl Codegen {
         for (blok, ty) in [(l14, JrgType::F128), (lflt, JrgType::pecahan_bawaan()), (lint, JrgType::int_bawaan()), (llbr, JrgType::I128)] {
             self.start_block(blok);
             let x = self.buka_any(v, &ty, span)?;
-            let f = if ty == JrgType::I128 { self.bulat_ke_f128_tepat(&x) } else { self.ke_f128(&x).expect("bilangan") };
+            let f = self.ke_f128(&x).expect("bilangan");
             self.emit(format!("store fp128 {}, ptr {}, align 16", f.text, slot));
+            let bulat = ty == JrgType::I128;
+            self.emit(format!("store i1 {}, ptr {}", bulat, lebar));
+            if bulat { self.emit(format!("store i128 {}, ptr {}, align 16", x.text, isi)); }
             self.terminate(format!("br label %{}", gab));
         }
         self.start_block(gab);
-        Ok(self.muat_f128(&slot))
+        Ok((self.muat_f128(&slot), lebar, isi))
     }
 
     /// Sama dengan `biner_any_f128`, lewat pembantu `@jrg_any_f128_<op>` yang dipancarkan sekali per modul: situsnya
@@ -392,11 +404,34 @@ impl Codegen {
     pub(crate) fn biner_any_f128(&mut self, op: &BinaryOp, l: &Val, r: &Val, lt: &Val, rt: &Val, span: Span)
         -> Result<Option<Val>, String>
     {
-        let (a, b) = (self.any_ke_f128(l, lt, span)?, self.any_ke_f128(r, rt, span)?);
+        let ((a, la, na), (b, lb, nb)) = (self.any_ke_f128_rinci(l, lt, span)?, self.any_ke_f128_rinci(r, rt, span)?);
         match op {
             BinaryOp::Rem | BinaryOp::Pow => {
                 self.panik(&k::pesan_f128_belum(if *op == BinaryOp::Rem { "%" } else { "**" }));
                 Ok(None)
+            }
+            BinaryOp::Eq | BinaryOp::Ne | BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge => {
+                // Sisi yang isinya bulat 128 bit dibandingkan TEPAT (`f128::urutan_angka`).
+                let slot = self.alloca_raw("abk.", "i32", Some(4));
+                let c0 = self.banding_f128(&a, &b);
+                self.emit(format!("store i32 {}, ptr {}", c0, slot));
+                for (pl, pn, lawan, balik) in [(la, na, &b, false), (lb, nb, &a, true)] {
+                    let (q, ya, lanjut) = (self.fresh("abk."), self.fresh_label("abk.ya."), self.fresh_label("abk.lj."));
+                    self.emit(format!("{} = load i1, ptr {}", q, pl));
+                    self.terminate(format!("br i1 {}, label %{}, label %{}", q, ya, lanjut));
+                    self.start_block(ya);
+                    let n = self.fresh("abk.");
+                    self.emit(format!("{} = load i128, ptr {}, align 16", n, pn));
+                    let kini = self.fresh("abk.");
+                    self.emit(format!("{} = load i32, ptr {}", kini, slot));
+                    let c = self.banding_bulat_tepat(&kini, &Val { text: n, ty: JrgType::I128 }, lawan, balik);
+                    self.emit(format!("store i32 {}, ptr {}", c, slot));
+                    self.terminate(format!("br label %{}", lanjut));
+                    self.start_block(lanjut);
+                }
+                let c = self.fresh("abk.");
+                self.emit(format!("{} = load i32, ptr {}", c, slot));
+                Ok(Some(self.jawab_banding_f128(op, &c)))
             }
             _ => self.biner_f128(op, &a, &b, span).map(Some),
         }
@@ -410,5 +445,82 @@ fn nama_op(op: &BinaryOp) -> &'static str {
         BinaryOp::Add => "add", BinaryOp::Sub => "sub", BinaryOp::Mul => "mul", BinaryOp::Div => "div",
         BinaryOp::Eq => "eq", BinaryOp::Ne => "ne", BinaryOp::Lt => "lt", BinaryOp::Le => "le",
         BinaryOp::Gt => "gt", BinaryOp::Ge => "ge", _ => "lain",
+    }
+}
+
+impl Codegen {
+    /// `@jrg.fp128.{add,sub,mul,div,banding}`, sekali per modul: `weak_odr` supaya tes pembanding bisa memanggilnya,
+    /// `alwaysinline` supaya biayanya nol. LLVM menurunkannya ke `__addtf3`/`__lttf2`… (bit-identik, lihat rancangan).
+    pub(crate) fn pastikan_fp128_bawaan(&mut self) {
+        if !self.declared_externs.insert("jrg.fp128".to_string()) { return; }
+        let mut d = String::new();
+        for (op, ins) in [("add", "fadd"), ("sub", "fsub"), ("mul", "fmul"), ("div", "fdiv")] {
+            d += &format!("define weak_odr fp128 @jrg.fp128.{op}(fp128 %a, fp128 %b) alwaysinline nounwind readnone {{\n\
+                entry:\n  %r = {ins} fp128 %a, %b\n  ret fp128 %r\n}}\n");
+        }
+        d += "define weak_odr i32 @jrg.fp128.banding(fp128 %a, fp128 %b) alwaysinline nounwind readnone {\n\
+            entry:\n  %u = fcmp uno fp128 %a, %b\n  %l = fcmp olt fp128 %a, %b\n  %g = fcmp ogt fp128 %a, %b\n\
+            %c1 = select i1 %g, i32 1, i32 0\n  %c2 = select i1 %l, i32 -1, i32 %c1\n  %c = select i1 %u, i32 2, i32 %c2\n\
+            ret i32 %c\n}\n";
+        self.tambah_definisi(d);
+    }
+}
+
+impl Codegen {
+    /// Kode urutan (-1, 0, 1, 2 = NaN) ke jawaban operator banding, aturan `f128::jawab_banding`.
+    pub(crate) fn jawab_banding_f128(&mut self, op: &BinaryOp, c: &str) -> Val {
+        let h = self.fresh("f128b.");
+        match op {
+            BinaryOp::Eq => self.emit(format!("{} = icmp eq i32 {}, 0", h, c)),
+            BinaryOp::Ne => self.emit(format!("{} = icmp ne i32 {}, 0", h, c)),
+            BinaryOp::Lt => self.emit(format!("{} = icmp eq i32 {}, -1", h, c)),
+            BinaryOp::Gt => self.emit(format!("{} = icmp eq i32 {}, 1", h, c)),
+            // -1, 0 → 0, 1 setelah +1; 1 dan NaN (2) tidak.
+            BinaryOp::Le => {
+                let g = self.fresh("f128b.");
+                self.emit(format!("{} = add i32 {}, 1", g, c));
+                self.emit(format!("{} = icmp ult i32 {}, 2", h, g));
+            }
+            _ => self.emit(format!("{} = icmp ult i32 {}, 2", h, c)),
+        }
+        self.from_i1(&h)
+    }
+
+    /// Urutan TEPAT bulat 128 bit `n` lawan `f128` `f` (`f128::urutan_angka`). `c` urutan pembulatan `n` lawan `f`
+    /// (urutan tulis; `balik` = `f` di kiri): pembulatan monoton, jadi `c` ≠ 0 sudah benar; `c` = 0 berarti `f` bulat,
+    /// dibandingkan lewat potongannya ke `i128` (di luar 128 bit: `f` lebih besar kalau positif).
+    pub(crate) fn banding_bulat_tepat(&mut self, c: &str, n: &Val, f: &Val, balik: bool) -> String {
+        let slot = self.alloca_raw("bbt.", "i32", Some(4));
+        self.emit(format!("store i32 {}, ptr {}", c, slot));
+        let (nol, perbaiki, gab) = (self.fresh("bbt."), self.fresh_label("bbt.fix."), self.fresh_label("bbt.gab."));
+        self.emit(format!("{} = icmp eq i32 {}, 0", nol, c));
+        self.terminate(format!("br i1 {}, label %{}, label %{}", nol, perbaiki, gab));
+        self.start_block(perbaiki);
+        let pf = self.tempat_f128(f);
+        let r = self.alloca_raw("bbt.", "i128", Some(16));
+        self.ensure_extern("declare i32 @jrg_f128_ke_i128_p(ptr, ptr)", "jrg_f128_ke_i128_p");
+        let v: Vec<String> = (0..9).map(|_| self.fresh("bbt.")).collect();
+        self.emit(format!("{} = call i32 @jrg_f128_ke_i128_p(ptr {}, ptr {})", v[0], r, pf));
+        self.emit(format!("{} = load i128, ptr {}, align 16", v[1], r));
+        let (a, b) = if balik { (v[1].clone(), n.text.clone()) } else { (n.text.clone(), v[1].clone()) };
+        self.emit(format!("{} = icmp slt i128 {}, {}", v[2], a, b));
+        self.emit(format!("{} = icmp sgt i128 {}, {}", v[3], a, b));
+        self.emit(format!("{} = select i1 {}, i32 1, i32 0", v[4], v[3]));
+        self.emit(format!("{} = select i1 {}, i32 -1, i32 {}", v[5], v[2], v[4]));
+        // Di luar 128 bit (status bukan 0): `n` < `f` kalau `f` positif.
+        let fb = self.fresh("bbt.");
+        self.emit(format!("{} = bitcast fp128 {} to i128", fb, f.text));
+        self.emit(format!("{} = icmp slt i128 {}, 0", v[6], fb));
+        let (kecil, besar) = if balik { ("1", "-1") } else { ("-1", "1") };
+        self.emit(format!("{} = select i1 {}, i32 {}, i32 {}", v[7], v[6], besar, kecil));
+        let luar = self.fresh("bbt.");
+        self.emit(format!("{} = icmp ne i32 {}, 0", luar, v[0]));
+        self.emit(format!("{} = select i1 {}, i32 {}, i32 {}", v[8], luar, v[7], v[5]));
+        self.emit(format!("store i32 {}, ptr {}", v[8], slot));
+        self.terminate(format!("br label %{}", gab));
+        self.start_block(gab);
+        let h = self.fresh("bbt.");
+        self.emit(format!("{} = load i32, ptr {}", h, slot));
+        h
     }
 }

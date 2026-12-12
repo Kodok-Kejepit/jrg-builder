@@ -50,6 +50,9 @@ pub struct CodegenOptions {
     pub ptr32: bool,
     /// Kernel tanpa sistem operasi (`--bebas`): `asli::` boleh dipakai.
     pub bebas: bool,
+    /// `+ - * /` dan bandingan `f128` lewat `fadd fp128` dkk. (`__addtf3` compiler-rt/libgcc) — cuma sasaran yang pasti
+    /// punya builtins TF (Linux/Android x86_64/aarch64, wasm32, `--bebas`); lainnya `pecahan128.c`.
+    pub fp128_bawaan: bool,
 }
 
 /// Keadaan `defer` satu fungsi.

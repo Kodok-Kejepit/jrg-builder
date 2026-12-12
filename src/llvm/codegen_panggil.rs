@@ -379,6 +379,11 @@ impl Codegen {
                 return self.char_at_langsung(&s, &i);
             }
             let pertama = args.first().and_then(|a| self.peek_expr_type(a));
+            // Statistik atas `[]f128` belum ada (lapisnya lewat `float`): gagal SAAT JALAN dengan kalimat acuan.
+            if ns == "arr" && matches!(item, "mean" | "median" | "variance" | "std_dev")
+                && matches!(&pertama, Some(JrgType::Array(e, _) | JrgType::Slice(e)) if **e == JrgType::F128) {
+                return self.gagal_sesudah_argumen(&crate::interpreter::konversi::pesan_f128_belum(&format!("arr::{}", item)), args);
+            }
             if let Some(kunci) = self.kunci_lapis_menurut(ns, item, pertama.as_ref()) {
                 // `rune` di `str::` adalah teks satu karakter, seperti acuan: `::str(r)` sebelum masuk lapis.
                 let args: Vec<Expr> = args.iter().map(|a| match (ns, self.peek_expr_type(a)) {
@@ -1265,6 +1270,10 @@ impl Codegen {
                     let jalur = Expr::PathExpr { segments: vec!["arr".to_string(), "flat_map".to_string()], span };
                     let panggil = Expr::Call { func: Box::new(jalur), args: vec![penerima, args[0].clone()], span };
                     return self.codegen_expr(&panggil, _expected);
+                }
+                if ns == Some("arr") && matches!(method, "mean" | "median" | "variance" | "std_dev")
+                    && matches!(&oty, JrgType::Array(e, _) | JrgType::Slice(e) if **e == JrgType::F128) {
+                    return self.gagal_sesudah_argumen(&crate::interpreter::konversi::pesan_f128_belum(&format!("arr::{}", method)), args);
                 }
                 // Urutan argumen bentuk method ini beda dengan namespace-nya (`interpreter::value::maks_arg_metode`).
                 let kunci_metode = (ns == Some("arr") && ["fill", "starts_with", "ends_with"].contains(&method))

@@ -409,6 +409,10 @@ fn run_sumber(nama: &str, src: String, dir: PathBuf, cli: &Cli) -> Result<(), Ve
                 full_buffered_stdout: effective_full_buffered_stdout,
                 ptr32: cli.emit_wasm,
                 bebas: cli.bebas,
+                fp128_bawaan: cli.emit_wasm || cli.bebas || cli.apk.is_some() || match &cli.target {
+                    None => cfg!(all(any(target_os = "linux", target_os = "android"), any(target_arch = "x86_64", target_arch = "aarch64"))),
+                    Some(t) => (t.starts_with("x86_64") || t.starts_with("aarch64")) && t.contains("linux"),
+                },
             },
             &jalur_impor,
         ).map_err(|errs| {

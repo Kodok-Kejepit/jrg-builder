@@ -194,11 +194,16 @@ impl Codegen {
             self.emit(format!("store %JrgAny {}, ptr {}", awal.text, akum));
             let pesan = crate::interpreter::pesan_elemen_bukan_angka(&format!("arr::{}", nama), "\u{1}");
             self.loop_koleksi(&ptr, &len, &elem, |cg, nilai| {
+                // Bilangan apa pun yang dijumlah acuan: `int`, `float`, `f32`, `f128`.
                 let t = cg.tag_any(&nilai);
-                let (b, c, d) = (cg.fresh("suma."), cg.fresh("suma."), cg.fresh("suma."));
-                cg.emit(format!("{} = icmp ne i32 {}, {}", b, t.text, super::codegen_any::TAG_INT));
-                cg.emit(format!("{} = icmp ne i32 {}, {}", c, t.text, super::codegen_any::TAG_FLOAT));
-                cg.emit(format!("{} = and i1 {}, {}", d, b, c));
+                let mut d = "true".to_string();
+                for tag in [super::codegen_any::TAG_INT, super::codegen_any::TAG_FLOAT, super::codegen_any::TAG_F32,
+                            super::codegen_any::TAG_F128] {
+                    let (q, r) = (cg.fresh("suma."), cg.fresh("suma."));
+                    cg.emit(format!("{} = icmp ne i32 {}, {}", q, t.text, tag));
+                    cg.emit(format!("{} = and i1 {}, {}", r, d, q));
+                    d = r;
+                }
                 let kotak = nilai.clone();
                 let pola = pesan.clone();
                 cg.gagal_bila(&d, |cg| cg.panik_tipe_any(&kotak, |t| pola.replace('\u{1}', t)));
@@ -210,6 +215,20 @@ impl Codegen {
                 Ok(())
             })?;
             return Ok(self.load_place(&akum, &JrgType::Any));
+        }
+        // `[]f128`: dilipat kiri ke kanan dengan operator `f128` (`biner_f128`), seperti `float`.
+        if elem == JrgType::F128 {
+            let (ptr, len) = self.bagian_koleksi_pub(&koleksi, &elem);
+            let akum = self.alloca_raw("sumq.", "fp128", Some(16));
+            let awal = super::codegen_f128::konstanta_f128(if kali { 0x3fff_u128 << 112 } else { 0 });
+            self.emit(format!("store fp128 {}, ptr {}, align 16", awal, akum));
+            self.loop_koleksi(&ptr, &len, &elem, |cg, nilai| {
+                let lama = cg.load_place(&akum, &JrgType::F128);
+                let baru = cg.biner_f128(if kali { &BinaryOp::Mul } else { &BinaryOp::Add }, &lama, &nilai, span)?;
+                cg.emit(format!("store fp128 {}, ptr {}, align 16", baru.text, akum));
+                Ok(())
+            })?;
+            return Ok(self.load_place(&akum, &JrgType::F128));
         }
         if !elem.is_numeric() {
             return Err(super::galat::tandai(span, format!(
@@ -243,7 +262,10 @@ impl Codegen {
         // Jarum dari golongan lain (`arr::contains(["a"], 1)`) `false` seperti acuan, dulu ditolak saat kompilasi;
         // bulat lawan pecahan dibandingkan sebagai pecahan (dulu `arr::contains([1, 2], 1.5)` menjawab `true`).
         if let Some(v) = Self::banding_beda_golongan(&BinaryOp::Eq, &elem, &x.ty) { return Ok(v); }
-        let campur = x.ty.is_numeric() && elem.is_numeric() && x.ty.is_float() != elem.is_float();
+        let angka = |t: &JrgType| t.is_numeric() || *t == JrgType::F128;
+        // `f128` lawan bilangan lain: dibandingkan apa adanya (bulat raksasa TEPAT, `f128::urutan_angka`).
+        let campur = (x.ty.is_numeric() && elem.is_numeric() && x.ty.is_float() != elem.is_float())
+            || (x.ty != elem && angka(&x.ty) && angka(&elem) && (x.ty == JrgType::F128 || elem == JrgType::F128));
         // Bulat beda tanda/lebar (`[]uint` lawan `-1`): dibandingkan nilainya di tipe yang memuat keduanya, bukan
         // jarumnya dipaksa ke tipe elemen (dulu gagal "tidak muat di `u64`").
         let bersama = Self::int_bersama(&x.ty, &elem).filter(|_| x.ty != elem);

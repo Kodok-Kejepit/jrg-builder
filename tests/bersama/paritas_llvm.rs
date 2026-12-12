@@ -1,6 +1,39 @@
 // Tabel bersama `tests/llvm_parity.rs` dan `tests/jit_parity.rs`; disisipkan lewat `include!`.
 
 const PARITAS_LLVM: &[(&str, &str)] = &[
+    // Bulat 128 bit lawan `f128` TEPAT (`f128::urutan_angka`, 2026-12-13): LLVM bertag dulu menolak, `sort`/`max` di C
+    // tidak mengenal `i128` buram; `arr::sum`/`product` atas `[]f128` dulu ditolak saat kompilasi.
+    ("bulat raksasa lawan f128 dibandingkan tepat", r#"pub fn main() {
+    let n: i128 = 100000000000000000000000000000000001
+    let m: f128 = 100000000000000000000000000000000000.0
+    wok(n > m, n == m, n != m, m < n, m == n, n < (0.1 as f128))
+    wok(arr::sort([n, m]), arr::max([m, n]), [n].contains(m))
+    let zs: []f128 = [0.1, 0.2, 0.7]
+    wok(arr::sum(zs), arr::product(zs), arr::sum([1, zs[0]]), zs.sum())
+}"#),
+    ("bulat raksasa lawan f128: bertag, tepi 2^127, NaN, urutan campur", r#"pub fn main() {
+    let n: i128 = 100000000000000000000000000000000001
+    let m: f128 = 100000000000000000000000000000000000.0
+    let z: i128 = -100000000000000000000000000000000001
+    let mz: f128 = -100000000000000000000000000000000000.0
+    let mx: i128 = 170141183460469231731687303715884105727
+    let p2: f128 = 170141183460469231731687303715884105728.0
+    let k: i128 = -170141183460469231731687303715884105728
+    let nan: f128 = 0.0 / 0.0
+    wok(z < mz, z == mz, mz > z, mx < p2, mx == p2, p2 > mx, n <= m, m >= n)
+    wok(n == nan, n != nan, n < nan, nan >= n)
+    var c = [n, "s"]
+    var d = [z, mx, "s"]
+    wok(c[0] < (0.1 as f128), c[0] > m, c[0] == m, m < c[0], d[0] < mz, d[1] < p2, d[1] == p2, c[0] != nan)
+    wok(c[0] + m, c[0] * m)
+    wok(arr::sort([n, 1.5, m, 3, k]), arr::min([m, n, 2.5]), arr::max([1.0e40, n]))
+    wok(arr::sort([2.0e38, n, k, -2.0e38]))
+}"#),
+    ("arr::sum dan statistik atas f32", r#"pub fn main() {
+    let ys: []f32 = [0.1, 0.2, 0.7]
+    wok(arr::sum(ys), arr::product(ys), ys.sum(), arr::sum([0.5, ys[0]]))
+    wok(arr::mean(ys), arr::median(ys), arr::std_dev(ys), arr::variance(ys))
+}"#),
     // Aturan L argumen METHOD (diukur Yoga 2026-12-12): acuan dulu memberi float yang dilebarkan untuk `p.n(0.1)`.
     ("aturan L argumen method f32 dan f128", r#"struct P { k: int }
 impl P {

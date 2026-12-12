@@ -1447,9 +1447,12 @@ pub fn main() {
 // Program yang jalan di DUA mesin dengan jawaban berbeda, ditemukan lewat
 // sapuan. Yang salah LLVM-nya (acuan sumber kebenaran); ditutup di fase LLVM.
 const DIVERGENSI_LLVM: &[(&str, &str, &str, &str)] = &[
-    // (`int` 64 bit yang membungkus, #346, ditutup di Fase LEBAR-LLVM.)
-    // (Literal bulat yang menyesuaikan diri di tempat pecahan, ditutup di Fase KEPUTUSAN-1:
-    // LLVM sekarang menolaknya, entrinya di `BELUM_DIDUKUNG_LLVM`.)
+    // (Ditutup: `int` 64 bit membungkus, #346, Fase LEBAR-LLVM; literal bulat di tempat pecahan, Fase KEPUTUSAN-1.)
+    // Lama, diukur 2026-12-13: acuan tidak tahu jenis elemen larik kosong (nolnya bulat), LLVM menjawab dari tipe
+    // larik. Jalan keluarnya di `antrean-fase.md` "Jumlah larik pecahan kosong".
+    ("jumlah larik pecahan kosong: acuan 0, LLVM 0.0",
+     "pub fn main() {\n let e: []float = []\n let g: []f32 = []\n let q: []f128 = []\n wok(arr::sum(e), arr::product(e), arr::sum(g), arr::sum(q))\n}",
+     "0 1 0 0", "0.0 1.0 0.0 0.0"),
 ];
 
 /// Ditolak acuan, DITERIMA LLVM dengan jawaban salah — cerminan `VM_LEBIH_PERMISIF`,
@@ -3034,9 +3037,6 @@ fn f128_di_llvm_tepat_dan_menolak_keras() {
         ("let a: f128 = 2.0\n    var c = [a, \"s\"]\n    wok(arr::sort(c))", "tidak bisa membandingkan `string` dengan `f128`"),
         ("let z: f128 = 0.0\n    wok(arr::sort([z / z, z]))", "tidak bisa membandingkan `f128` dengan `f128`"),
         ("let z: f128 = 0.0\n    wok(json::stringify([z / z]))", "`NaN` tidak punya padanan di JSON"),
-        // Galat dari pembantu `@jrg_any_f128_*` membawa situs pemanggilnya.
-        ("let a: f128 = 2.0\n    let n: i128 = 100000000000000000000000000000000001\n    var c = [n, \"s\"]\n    wok(c[0] + a)",
-         "|     wok(c[0] + a)"),
         ("let a: f128 = 2.0\n    let b: float = a", "nilai `f128` masuk ke tempat yang bertipe `float` — pecahan 128 bit tidak disempitkan diam-diam"),
         ("let n: i128 = 100000000000000000000000000000000001\n    let t: f128 = n",
          "tidak terwakili tepat di `f128` (terdekat `100000000000000000000000000000000000.0`)"),
@@ -3066,3 +3066,99 @@ fn pecahan_sempit_di_wadah_sama_dengan_acuan() {
     assert_eq!(i.keluaran, l.keluaran, "acuan dan LLVM beda");
     assert_eq!(i.keluaran, "false false false true false true true\ntrue false true true true\nfalse true true false true true\nfalse true true false true");
 }
+
+/// `fp128` bawaan (`fadd fp128` → `__addtf3` dkk., `CodegenOptions::fp128_bawaan`) bit-identik dengan pecahan128.c —
+/// yang juga dipakai acuan lewat `pecahan_c` — atas korpus tetap 1 juta pasangan per operasi: ±0, subnormal, batas
+/// luap, tak hingga, NaN, seri tepat-setengah, operan berdekatan. Pembantunya diambil dari IR program yang SEBENARNYA.
+#[test]
+fn fp128_bawaan_bit_identik_dengan_pecahan128() {
+    if !ada_clang() { eprintln!("lewati: clang tidak ada"); return; }
+    if !(cfg!(target_os = "linux") && cfg!(any(target_arch = "x86_64", target_arch = "aarch64"))) {
+        eprintln!("lewati: sasaran ini memakai pecahan128.c untuk semua operasi f128"); return;
+    }
+    let dir = std::env::temp_dir().join(format!("jrg-fp128-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let src = dir.join("p.jrg");
+    std::fs::write(&src, "fn main() {\n    let a: f128 = 1.5\n    let b: f128 = 0.25\n    wok(a + b, a - b, a * b, a / b, a < b)\n}\n").unwrap();
+    let keluar = Command::new(jrgc()).arg(&src).args(["--emit-llvm", "--no-run", "-o"]).arg(dir.join("p")).env("JRG_F128", "1")
+        .output().unwrap();
+    assert!(keluar.status.success(), "jrgc gagal:\n{}", String::from_utf8_lossy(&keluar.stderr));
+    let ir = std::fs::read_to_string(dir.join("p.ll")).unwrap();
+    let mut pembantu = String::new();
+    for (i, _) in ir.match_indices("define weak_odr ") {
+        let badan = &ir[i..];
+        if !badan.split('(').next().unwrap_or("").contains("@jrg.fp128.") { continue; }
+        pembantu += &badan[..badan.find("\n}\n").unwrap() + 3];
+    }
+    for op in ["add", "sub", "mul", "div", "banding"] {
+        assert!(pembantu.contains(&format!("@jrg.fp128.{op}(")), "pembantu `jrg.fp128.{op}` tidak ada di IR:\n{}", pembantu);
+    }
+    std::fs::write(dir.join("pembantu.ll"), pembantu).unwrap();
+    std::fs::write(dir.join("uji.c"), PENGGERAK_FP128).unwrap();
+    let clang = std::env::var("JRGC_CLANG").unwrap_or_else(|_| "clang".to_string());
+    let akar = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let b = Command::new(&clang).arg("-O2").arg("-Wno-override-module").arg(dir.join("uji.c")).arg(dir.join("pembantu.ll"))
+        .arg(akar.join("src/llvm/pecahan128.c")).arg("-o").arg(dir.join("uji")).output().unwrap();
+    assert!(b.status.success(), "clang gagal:\n{}", String::from_utf8_lossy(&b.stderr));
+    let j = Command::new(dir.join("uji")).arg("1000000").output().unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let teks = String::from_utf8_lossy(&j.stdout);
+    assert!(j.status.success(), "fp128 bawaan beda dengan pecahan128.c:\n{}", teks);
+    assert_eq!(teks.matches("beda 0").count(), 5, "laporan penguji:\n{}", teks);
+}
+
+const PENGGERAK_FP128: &str = r#"
+#include <stdio.h>
+#include <stdlib.h>
+typedef unsigned __int128 u128; typedef unsigned long long u64;
+u128 jrg_f128_add(u128, u128); u128 jrg_f128_sub(u128, u128); u128 jrg_f128_mul(u128, u128); u128 jrg_f128_div(u128, u128);
+int jrg_f128_banding(u128, u128);
+/* Pembantu IR: `fp128` lewat register sama dengan `__float128`; bit diteruskan lewat union. */
+typedef union { __float128 f; u128 b; } F;
+__float128 ir_add(__float128, __float128) __asm__("jrg.fp128.add");
+__float128 ir_sub(__float128, __float128) __asm__("jrg.fp128.sub");
+__float128 ir_mul(__float128, __float128) __asm__("jrg.fp128.mul");
+__float128 ir_div(__float128, __float128) __asm__("jrg.fp128.div");
+int ir_banding(__float128, __float128) __asm__("jrg.fp128.banding");
+static u64 s0 = 0x9E3779B97F4A7C15ull, s1 = 0xD1B54A32D192ED03ull;
+static u64 acak(void) { u64 a = s0, b = s1; s0 = b; a ^= a << 23; s1 = a ^ b ^ (a >> 17) ^ (b >> 26); return s1 + b; }
+static int nan_(u128 x) { return ((x >> 112) & 0x7fff) == 0x7fff && (x << 16); }
+static u128 nilai(void) {
+    u128 t = (u128)(acak() & 1) << 127, m = ((u128)acak() << 64 | acak()) & (((u128)1 << 112) - 1);
+    switch (acak() % 12) {
+    case 0: return t;
+    case 1: return t | m;
+    case 2: return t | ((u128)0x7fff << 112);
+    case 3: return t | ((u128)0x7fff << 112) | (m | 1);
+    case 4: return t | ((u128)(acak() % 3) << 112) | m;
+    case 5: return t | ((u128)(0x7ffe - acak() % 3) << 112) | m;
+    case 6: return t | ((u128)(16383 + acak() % 8) << 112) | (m & ~(((u128)1 << (acak() % 112)) - 1));
+    default: return t | ((u128)(acak() % 0x7fff) << 112) | m;
+    }
+}
+int main(int argc, char **argv) {
+    long n = atol(argv[1]); int gagal = 0;
+    const char *nama[] = { "+", "-", "*", "/", "banding" };
+    for (int op = 0; op < 5; op++) {
+        long beda = 0;
+        for (long i = 0; i < n; i++) {
+            F a, b; a.b = nilai(); b.b = nilai();
+            if (acak() % 8 == 0) b.b = a.b ^ (acak() & 1);
+            if (op == 4) { if (jrg_f128_banding(a.b, b.b) != ir_banding(a.f, b.f)) beda++; continue; }
+            u128 r; F q;
+            switch (op) { case 0: r = jrg_f128_add(a.b, b.b); q.f = ir_add(a.f, b.f); break;
+                          case 1: r = jrg_f128_sub(a.b, b.b); q.f = ir_sub(a.f, b.f); break;
+                          case 2: r = jrg_f128_mul(a.b, b.b); q.f = ir_mul(a.f, b.f); break;
+                          default: r = jrg_f128_div(a.b, b.b); q.f = ir_div(a.f, b.f); }
+            /* Payload NaN boleh beda (libgcc meneruskannya; tidak teramati di JRG). */
+            if (r != q.b && !(nan_(r) && nan_(q.b))) {
+                if (beda++ < 3) printf("%s a=%016llx%016llx b=%016llx%016llx: pecahan %016llx%016llx, ir %016llx%016llx\n", nama[op],
+                    (u64)(a.b >> 64), (u64)a.b, (u64)(b.b >> 64), (u64)b.b, (u64)(r >> 64), (u64)r, (u64)(q.b >> 64), (u64)q.b);
+            }
+        }
+        printf("%s beda %ld\n", nama[op], beda);
+        gagal |= beda != 0;
+    }
+    return gagal;
+}
+"#;
