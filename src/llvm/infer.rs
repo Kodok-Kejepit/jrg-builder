@@ -915,17 +915,34 @@ impl Codegen {
                 let b = self.tipe_ekspresi(else_, lokal, subst, nama_diri)?;
                 sepakat([Some(a), Some(b)].into_iter())
             }
+            // Cabang yang pasti menurut tipe statis (`typeof(d) == "enum:Option"` atas `int`): cuma itu yang diturunkan.
+            Expr::If(i) if i.init.is_none() && matches!(self.cabang_statis(i, lokal), Some(Some(_))) => {
+                let b = self.cabang_statis(i, lokal)??;
+                self.tipe_ekor_murni(b, lokal, subst, nama_diri).filter(|t| *t != JrgType::Never)
+            }
             Expr::If(i) => {
                 let mut blok = vec![&i.then];
                 blok.extend(i.else_ifs.iter().map(|(_, _, b)| b));
                 blok.push(i.else_.as_ref()?);
                 sepakat(blok.into_iter().map(|b| self.tipe_ekor_murni(b, lokal, subst, nama_diri)))
+                    .filter(|t| *t != JrgType::Never)
             }
             // Lengan yang polanya MENGIKAT nama digugurkan: tipe nama itu tidak ada di `lokal`,
             // dan nama luar bernama sama akan dibaca sebagai gantinya.
             Expr::Match { scrutinee, arms, .. } => {
                 let ts = self.tipe_ekspresi(scrutinee, lokal, subst, nama_diri);
-                sepakat(arms.iter().map(|a| {
+                // Lengan `None` telanjang tidak bertipe sendiri (seperti ternary): lengan lain yang memberi, dan
+                // kalau semuanya menyimpang (`Some(d) => panik(..)`) hasilnya `Option<any>`.
+                let kosong = |a: &crate::parser::MatchArm| a.guard.is_none() && match &a.body {
+                    MatchBody::Expr(e) => match &**e {
+                        Expr::Ident(n, _) => n == "None",
+                        Expr::PathExpr { segments, .. } => segments.len() == 2 && segments[0] == "Option" && segments[1] == "None",
+                        _ => false,
+                    },
+                    MatchBody::Block(_) => false,
+                };
+                let ada_kosong = arms.iter().any(kosong);
+                let hasil = sepakat(arms.iter().filter(|a| !kosong(a)).map(|a| {
                     if a.guard.is_some() { return None; }
                     // Lengan yang polanya mengikat nama: tipenya dibaca dari tipe skrutini
                     // (`Some(v)` atas `Option<int>`); pola yang tidak dipahami digugurkan.
@@ -937,10 +954,20 @@ impl Codegen {
                     };
                     let lokal = dalam.as_ref().unwrap_or(lokal);
                     match &a.body {
-                        MatchBody::Expr(e) => self.tipe_ekspresi(e, lokal, subst, nama_diri),
+                        MatchBody::Expr(e) => self.tipe_cabang(e, lokal, subst, nama_diri),
                         MatchBody::Block(b) => self.tipe_ekor_murni(b, lokal, subst, nama_diri),
                     }
-                }))
+                }));
+                if !ada_kosong { return hasil.filter(|t| *t != JrgType::Never); }
+                match hasil? {
+                    JrgType::Never => {
+                        let nama = crate::llvm::mangle::mangle_option(&JrgType::Any);
+                        self.opsi_tertunda.borrow_mut().insert(nama.clone(), JrgType::Any);
+                        Some(JrgType::Enum(nama))
+                    }
+                    t @ JrgType::Enum(_) if matches!(&t, JrgType::Enum(n) if n.starts_with("Option$")) => Some(t),
+                    _ => None,
+                }
             }
 
             _ => None,
@@ -975,8 +1002,30 @@ impl Codegen {
     fn tipe_ekor_murni(&self, b: &Block, lokal: &Lokal, subst: &TypeSubst, nama_diri: &str)
         -> Option<JrgType>
     {
-        if !b.stmts.is_empty() { return None; }
-        self.tipe_ekspresi(b.tail.as_ref()?, lokal, subst, nama_diri)
+        // `if` yang pasti TIDAK diambil (`typeof(d) == ".."` atas `int`, tanpa `else`) tidak berefek: dilewati.
+        let mati = |st: &Stmt| {
+            let i = match st { Stmt::If(i) => i, Stmt::Expr(e) => match &**e { Expr::If(i) => i, _ => return false }, _ => return false };
+            i.init.is_none() && matches!(self.cabang_statis(i, lokal), Some(None))
+        };
+        if !b.stmts.iter().all(mati) { return None; }
+        self.tipe_cabang(b.tail.as_ref()?, lokal, subst, nama_diri)
+    }
+
+    /// Tipe ekor sebuah CABANG: `panik(..)` bawaan (bukan `fn panik` milik program) `Never`, jadi tidak ikut menentukan
+    /// (`Some(d) => panik(..)`, `if c { d } else { panik(..) }`). Cuma di cabang: di tempat lain `Never` jadi `ret void undef`.
+    fn tipe_cabang(&self, e: &Expr, lokal: &Lokal, subst: &TypeSubst, nama_diri: &str) -> Option<JrgType> {
+        let panik = matches!(e, Expr::Call { func, .. } if matches!(&**func, Expr::Ident(n, _) if n == "panik"))
+            && !lokal.contains_key("panik") && !self.tables.functions.contains_key("panik");
+        if panik { return Some(JrgType::Never); }
+        // `if` di cabang: cabangnya sendiri boleh `Never`, yang memutuskan lengan lain.
+        let Expr::If(i) = e else { return self.tipe_ekspresi(e, lokal, subst, nama_diri) };
+        if i.init.is_none() {
+            if let Some(Some(b)) = self.cabang_statis(i, lokal) { return self.tipe_ekor_murni(b, lokal, subst, nama_diri); }
+        }
+        let mut blok = vec![&i.then];
+        blok.extend(i.else_ifs.iter().map(|(_, _, b)| b));
+        blok.push(i.else_.as_ref()?);
+        sepakat(blok.into_iter().map(|b| self.tipe_ekor_murni(b, lokal, subst, nama_diri)))
     }
 }
 

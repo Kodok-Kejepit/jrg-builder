@@ -210,6 +210,7 @@ fn generate_ir_inti(
     cg.enqueue_fn("main", &main_decl, TypeSubst::new(), "main".to_string(), None);
     cg.drain_worklist();
     cg.rakit_desk();
+    cg.perbesar_enum_layouts();
 
     if !cg.errors.is_empty() {
         let mut errs = cg.errors.clone();

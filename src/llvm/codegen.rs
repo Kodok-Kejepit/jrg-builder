@@ -936,6 +936,9 @@ impl Codegen {
             };
             self.types.register_enum(layout);
             self.option_args.insert(name.clone(), t.clone());
+            // Instans yang isinya menyebut instans INI (`Option$Option$i64` dari penyimpul sebelum `Option$i64`
+            // terdaftar) dulu terukur dengan isi 4 byte: diperbesar sekarang, isinya sudah dikenal.
+            self.perbesar_enum_layouts();
         }
         name
     }
@@ -956,6 +959,7 @@ impl Codegen {
             };
             self.types.register_enum(layout);
             self.result_args.insert(name.clone(), (t.clone(), e.clone()));
+            self.perbesar_enum_layouts();
         }
         name
     }
@@ -1076,6 +1080,28 @@ impl Codegen {
         let mut berubah = false;
         for nama in semua { berubah |= self.types.kotakkan_siklus(&nama); }
         if berubah { self.recompute_enum_layouts(); }
+    }
+
+    /// Seperti `recompute_enum_layouts`, tapi tidak pernah mengecilkan (`Option$nil` sengaja bermuatan).
+    pub(crate) fn perbesar_enum_layouts(&mut self) {
+        for _ in 0..self.types.enums.len().saturating_add(1) {
+            let mut berubah = false;
+            let names: Vec<String> = self.types.enums.keys().cloned().collect();
+            for name in names {
+                let Some(layout) = self.types.enums.get(&name).cloned() else { continue };
+                let tys: Vec<JrgType> = layout.variants.iter().map(|v| payload_as_jrgtype(&v.payload)).collect();
+                let b = tys.iter().map(|t| self.types.sizeof(t)).max().unwrap_or(0);
+                let a = tys.iter().map(|t| self.types.alignof(t)).max().unwrap_or(1).max(1);
+                if let Some(e) = self.types.enums.get_mut(&name) {
+                    if b > e.payload_bytes || a > e.payload_align {
+                        e.payload_bytes = e.payload_bytes.max(b);
+                        e.payload_align = e.payload_align.max(a);
+                        berubah = true;
+                    }
+                }
+            }
+            if !berubah { break; }
+        }
     }
 
     pub(crate) fn recompute_enum_layouts(&mut self) {

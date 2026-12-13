@@ -707,6 +707,16 @@ impl Codegen {
             return Ok(Val::unit());
         }
 
+        // Kondisi pasti (`typeof(d) == ".."`): cuma cabang yang diambil yang menentukan jenisnya — cabang mati
+        // berjenis lain (`d: int`) dulu memaksa slot `int` atas nilai `None`/`panik` lengan lain.
+        if s.init.is_none() {
+            let pilih = match self.kondisi_statis_kini(&s.cond) {
+                Some(true) => Some(&s.then),
+                Some(false) if s.else_ifs.is_empty() => s.else_.as_ref(),
+                _ => None,
+            };
+            if let Some(b) = pilih { return self.codegen_expr(&Expr::Block(b.clone()), expected); }
+        }
         self.push_scope();
         if let Some(init) = &s.init {
             self.codegen_stmt(init)?;

@@ -7628,4 +7628,27 @@ pub fn main() {
     wok(p, len(p[0]), p[1][1])
 }
 "#),
+("cabang typeof pasti di lengan match, lengan panik, Option<Option<..>> lewat fungsi", r#"
+package main
+fn rata(o) {
+    match o {
+        Some(d) => if typeof(d) == "enum:Option" { d } else { panik("bukan") },
+        None => None,
+    }
+}
+fn rata2(o) {
+    match o {
+        Some(d) => { if typeof(d) == "enum:Option" { return d }
+                     panik("bukan") }
+        None => None,
+    }
+}
+fn sia(o) { match o { Some(d) => panik("x"), None => None } }
+fn id(o) { return o }
+pub fn main() {
+    wok(rata(Some(Some(5))), rata2(Some(Some("a"))), id(Some(Some(3))))
+    wok(tangkap(|| rata(Some(5))).is_err(), tangkap(|| rata2(Some(5))).is_err())
+    wok(sia(None), tangkap(|| sia(Some(1))).is_err())
+}
+"#),
 ];

@@ -1,10 +1,9 @@
-# Berkas `stdlib/uji/uji_<modul>.jrg` yang belum jalan di LLVM: <modul> <golongan> (sapuan Yoga 2026-12-13): A unary `-`
-# atas bertag, B `return` di badan match/for, C larik kosong diduga satu jenis, D dict literal campur, E field int+float,
-# F bukan-fungsi ditolak saat kompilasi, G bertag ke builtin koleksi (`arr::concat`). Dibaca sapu_penuh.sh dan sapu_sanitasi.sh.
-functional B
+# Berkas `stdlib/uji/uji_<modul>.jrg` yang belum jalan di LLVM: <modul> <golongan> (sapuan Yoga 2026-12-13): A unary `-` atas
+# bertag, D dict literal campur, E field int+float, F bukan-fungsi ditolak saat kompilasi, G bertag ke builtin koleksi
+# (`arr::concat`), H closure dipanggil dengan jenis argumen lain (`m(1)` lalu `m("1")`). Dibaca sapu_penuh.sh dan sapu_sanitasi.sh.
+functional F,H
 heap A,F
-option B
-result B
+option F
 tabel D
 teks A,G
 uang E
