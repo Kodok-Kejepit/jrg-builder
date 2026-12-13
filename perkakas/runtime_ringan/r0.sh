@@ -27,11 +27,16 @@ for f in "$AKAR"/benchmarks/llvm/*.jrg; do
     valgrind --tool=callgrind --callgrind-out-file="$OUT/$k.cg" "$OUT/$k" >/dev/null 2>&1
     callgrind_annotate --inclusive=no --threshold=100 "$OUT/$k.cg" > "$OUT/$k.txt" 2>/dev/null
     # Baris fungsi: `Ir (pct%)  berkas:fungsi [objek]`. Runtime = C `jrg_*` dan Rust `jrgrt::`; `jrg.*` milik IR program.
+    # Runtime menurut ASAL, bukan awalan: fungsi yang di-`define` IR program sendiri (`@jrg_ganti_teks`,
+    # `@jrg.hitung_karakter`, …) milik program walau bernama `jrg_`; sisanya `jrg_*`/`jrgrt::` dari pustaka runtime.
+    grep -o '^define[^@]*@"\{0,1\}[^("]*' "$OUT/$k.ll" | sed 's/.*@"\{0,1\}//' > "$OUT/$k.ir_milik"
     awk 'BEGIN{t=0; r=0; l=0}
+         FNR==NR { milik[$0]=1; next }
          /PROGRAM TOTALS/{gsub(",","",$1); t=$1}
          /^ *[0-9,]+ \(/{ n=$0; sub(/ \[.*/,"",n); sub(/^[^:]*:/,"",n); ir=$1; gsub(",","",ir)
+           if (n in milik) next
            if (n ~ /^jrg_/ || n ~ /jrgrt::/) { r+=ir; if (c<3) { top=top n " "; c++ } }
            else if (n ~ /^(__)?(mem|str|malloc|free|realloc|calloc|_int_malloc|_int_free)/) l+=ir }
-         END{ printf "%s|%s|%.1f|%s|%.1f|%s", t, r, (t>0?100*r/t:0), l, (t>0?100*l/t:0), top }' "$OUT/$k.txt" > "$OUT/$k.ringkas"
+         END{ printf "%s|%s|%.1f|%s|%.1f|%s", t, r, (t>0?100*r/t:0), l, (t>0?100*l/t:0), top }' "$OUT/$k.ir_milik" "$OUT/$k.txt" > "$OUT/$k.ringkas"
     echo "| $k | $jam | $(tr '|' '\n' < "$OUT/$k.ringkas" | paste -sd'|' | sed 's/|/ | /g') |"
 done

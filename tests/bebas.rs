@@ -714,3 +714,19 @@ fn konsol_layar_atas_variabel_bool() {
     let h = jalankan("package main\npub fn main() {\n    let b = true\n    asli::konsol_layar(b)\n    asli::konsol_layar(!b)\n    wok(\"ok\")\n}\n", &["--bebas"]);
     assert!(h.keluaran.contains("ok"), "{}{}", h.keluaran, h.galat);
 }
+
+/// Kalimat jembatan MINI (builtin murni tanpa pustaka `jrgc`) di kernel berbahasa Inggris: tabel terjemah kernel
+/// membawa unit `mini` (`llvm::terjemah::Jembatan::Mini`), jadi potongannya terjemahan seperti acuan.
+#[test]
+fn kalimat_jembatan_mini_berbahasa_inggris() {
+    if !ada_qemu() { eprintln!("dilewati: qemu-system-x86_64 tidak ada"); return; }
+    let dir = std::env::temp_dir().join(format!("jrg-uji-bebas-mini-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let f = dir.join("kernel.jrg");
+    std::fs::write(&f, "fn main() -> Result<int, string> {\n    wok(\"mulai\")\n    let v = toml::parse(\"a = \")?\n    Ok(0)\n}\n").unwrap();
+    let out = Command::new(jrgc()).arg(&f).arg("--bebas").env("JRG_BAHASA", "en").env("JRG_SOPAN", "1")
+        .stdin(Stdio::null()).output().unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let semua = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(semua.contains("mulai") && semua.contains("toml::parse: baris 1: a value is missing after `=`"), "{}", semua);
+}

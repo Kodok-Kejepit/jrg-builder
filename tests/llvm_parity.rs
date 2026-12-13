@@ -1568,6 +1568,37 @@ fn divergensi_llvm_yang_diketahui_masih_ada() {
 /// Kosong; disimpan supaya kekecualian berikutnya punya tempat yang jelas.
 const KECUALI_TERBUANG: &[(&str, &str)] = &[];
 
+/// Tabel terjemah biner: utuh (`jrgc` lengkap) cuma kalau pustaka jembatan ikut ditautkan — keputusan yang sama dengan
+/// penaut (`llvm::jembatan_ditautkan`), dibaca sesudah seluruh codegen (panggilan jembatan di fungsi terakhir ikut).
+#[test]
+fn tabel_terjemah_utuh_cuma_kalau_pustaka_jembatan_tertaut() {
+    if lewati_tanpa_clang("tabel_terjemah_utuh_cuma_kalau_pustaka_jembatan_tertaut") { return; }
+    let utuh = jrgc::terjemah::blob_tersaring(|_| true).len() + 1;
+    let dir = dir_uji("tabel_jembatan");
+    let ukur = |nama: &str, src: &str| -> (usize, bool, bool) {
+        let f = dir.join(format!("{}.jrg", nama));
+        std::fs::write(&f, src).unwrap();
+        let bin = dir.join(nama);
+        let o = Command::new(jrgc()).arg(&f).args(["--emit-llvm", "--no-run", "-o"]).arg(&bin).env("JRG_SOPAN", "1")
+            .output().expect("jalankan jrgc");
+        assert!(o.status.success(), "{}: {}", nama, String::from_utf8_lossy(&o.stderr));
+        let ll = std::fs::read_to_string(bin.with_extension("ll")).expect("baca IR");
+        let n = ll.split("@jrg_terjemah_teks = private constant [").nth(1).and_then(|r| r.split(' ').next())
+            .and_then(|t| t.parse().ok()).expect("tabel terjemah di IR");
+        let tertaut = Command::new("ldd").arg(&bin).output().map(|o| String::from_utf8_lossy(&o.stdout).contains("libjrgjembatan"))
+            .unwrap_or(false);
+        (n, ll.contains("@jrg_jembatan("), tertaut)
+    };
+    // Pintu titipan (`::typeof`/`::tampil`) men-`declare` jembatan, tapi pustakanya tidak ditautkan.
+    let konformans = std::fs::read_to_string("tests/conformance/collections.jrg").unwrap();
+    let (n, declare, tertaut) = ukur("titipan", &konformans);
+    assert!(declare && !tertaut && n < utuh / 4, "titipan: tabel {} dari {}, declare {}, tertaut {}", n, utuh, declare, tertaut);
+    let akhir = "package main\npub fn main() { wok(ringkas(\"x\")) }\nfn ringkas(s: string) -> string { dok::escape_html(s) }\n";
+    let (n, _, tertaut) = ukur("pustaka", akhir);
+    assert!(tertaut && n == utuh, "pustaka: tabel {} (utuh {}), tertaut {}", n, utuh, tertaut);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Pesan `assert` milik program dalam mode Inggris: awalannya diterjemahkan, teks pemakainya utuh, di tiga mesin.
 #[test]
 fn pesan_assert_milik_program_utuh_di_mode_inggris() {

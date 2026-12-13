@@ -29,8 +29,8 @@ const UNIT: &[(&str, &str, &str)] = &[
     unit!("xml_inti", "inti/src/xml_inti.rs"),
 ];
 
-/// Akar yang selalu tertaut. `mini` (jembatan mini) TIDAK: ia cuma dicapai lewat `jrg_jembatan`, dan biner yang
-/// men-`declare`-nya membawa tabel utuh. `canvas` jadi akar kalau IR memanggil `@jrg_kanvas_*`.
+/// Akar yang selalu tertaut. `mini` (jembatan mini) cuma kalau ia bisa menjawab tanpa pustaka (`Jembatan::Mini`).
+/// `canvas` jadi akar kalau IR memanggil `@jrg_kanvas_*`.
 const AKAR: &[&str] = &["lib", "bahasa", "primitif", "korutin", "jaga_stack", "korutin_wasm", "android", "lebar", "ryu",
     "pecahan", "pecahan128"];
 
@@ -113,11 +113,17 @@ fn literal(isi: &str, out: &mut String) {
     }
 }
 
+/// Jembatan biner ini. `Pustaka`: `libjrgjembatan` (`jrgc` utuh) ditautkan, tabel utuh. `Mini`: kernel `--bebas`, jembatan
+/// mini runtime menjawab builtin murninya sendiri. `Tidak`: `@jrg_jembatan` cuma pintu titipan, tak ada kalimat dari sana.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Jembatan { Pustaka, Mini, Tidak }
+
 /// Global tabel untuk `jrg_terjemah_pasang`: pola dari konstanta biner ini dan unit runtime yang TERTAUT, plus pola
 /// "sambungan" (cuma terbaca di gabungan seluruh runtime). Biner berjembatan (memuat `jrgc` utuh) membawa tabel utuh;
 /// alasannya di dokumentasi/src/llvm/terjemah.md.
-pub(crate) fn definisi(konstanta: &[(String, Vec<u8>)], externs: &std::collections::HashSet<String>) -> String {
-    let jembatan = externs.contains("jrg_jembatan");
+pub(crate) fn definisi(konstanta: &[(String, Vec<u8>)], externs: &std::collections::HashSet<String>,
+                        jb: Jembatan) -> String {
+    let jembatan = jb == Jembatan::Pustaka;
     let mut program = String::new();
     for (_, b) in konstanta {
         program.push_str(&String::from_utf8_lossy(b));
@@ -125,6 +131,7 @@ pub(crate) fn definisi(konstanta: &[(String, Vec<u8>)], externs: &std::collectio
     }
     let mut akar = AKAR.to_vec();
     if externs.iter().any(|e| e.starts_with("jrg_kanvas_")) { akar.push("canvas"); }
+    if jb == Jembatan::Mini && externs.contains("jrg_jembatan") { akar.push("mini"); }
     let tertaut = terjangkau(&akar);
     let rt = teks_unit(|n| tertaut.contains(&n));
     let (penuh, per_berkas) = semua();

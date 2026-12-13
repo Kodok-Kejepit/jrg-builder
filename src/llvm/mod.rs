@@ -88,6 +88,11 @@ pub static PAKAI_JEMBATAN: std::sync::atomic::AtomicBool = std::sync::atomic::At
 /// tetap ditautkan di biner biasa, tapi tidak membuat kernel `--bebas` menolak programnya.
 pub static JEMBATAN_CADANGAN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Pustaka jembatan ikut ditautkan biner biasa (bukan `--bebas`): SATU jawaban untuk penaut dan tabel terjemah.
+pub(crate) fn jembatan_ditautkan() -> bool {
+    PAKAI_JEMBATAN.load(std::sync::atomic::Ordering::Relaxed) || JEMBATAN_CADANGAN.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::SystemTime;
@@ -741,7 +746,7 @@ pub fn compile_ir_to_native(
         None => (tulis_jaga_stack()?, true),
     };
     cmd.arg(&clang_input).arg(&jaga).arg(&runtime_lib).arg(&opt_flag);
-    if PAKAI_JEMBATAN.load(std::sync::atomic::Ordering::Relaxed) || JEMBATAN_CADANGAN.load(std::sync::atomic::Ordering::Relaxed) {
+    if jembatan_ditautkan() {
         let lib = ensure_jembatan(verbose)?;
         let dir = lib.parent().map(|d| d.display().to_string()).unwrap_or_default();
         cmd.arg(&lib).arg(format!("-Wl,-rpath,{}", dir));
