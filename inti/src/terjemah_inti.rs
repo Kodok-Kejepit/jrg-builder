@@ -40,6 +40,20 @@ pub fn urai_en(en: &str, n_lubang: usize) -> (Vec<&str>, Vec<usize>) {
 }
 
 /// Kunci urut pola: panjang teks Indonesianya tanpa isian. Yang lebih berat dicoba lebih dulu, seri menurut urutan tabel.
+/// Sidik penerjemah (FNV-1a 64 atas bita sumber TABEL dan pencocok), satu definisi untuk `jrgc` dan `build.rs` jembatan:
+/// ia jadi nama simbol `jrg_jembatan_terjemah_<sidik>`, jadi jembatan versi lain tidak tertaut.
+pub const fn sidik(bagian: &[&[u8]]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut i = 0;
+    while i < bagian.len() {
+        let b = bagian[i];
+        let mut j = 0;
+        while j < b.len() { h = (h ^ b[j] as u64).wrapping_mul(0x0100_0000_01b3); j += 1; }
+        i += 1;
+    }
+    h
+}
+
 pub fn bobot(id: &str) -> usize { id.split("{}").map(str::len).sum() }
 
 /// Pola dari pasangan (Indonesia, Inggris), yang paling panjang lebih dulu.

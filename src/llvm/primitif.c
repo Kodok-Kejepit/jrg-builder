@@ -1210,6 +1210,9 @@ int32_t jrg_buram_ke_bertanda(const JrgAny *a, JrgAny *out) {
     return 1;
 }
 
+// Penerjemah `jrgc` di jembatan (`jrg_jembatan_terjemah_<sidik>`); IR biner berpustaka mendefinisikannya kuat.
+__attribute__((weak)) const void *jrg_terjemah_lain = 0;
+
 __attribute__((weak)) int32_t jrg_jembatan_panggil(const char *, int64_t, const JrgAny *, int64_t, JrgAny *, const JrgKait *);
 void jrg_flush(int32_t);
 // Tampil nilai berulang secara linear (#1396). Di badan `@tampil.tipe.T`, tampilan anak bertipe berulang diganti

@@ -15,6 +15,9 @@ path = "src/lib.rs"
 [dependencies]
 jrgc = { path = "..", default-features = false, features = ["canvas"] }
 
+[build-dependencies]
+inti = { path = "../inti" }
+
 [target.'cfg(unix)'.dependencies]
 libc = "=0.2.186"
 

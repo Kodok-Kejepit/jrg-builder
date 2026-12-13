@@ -113,17 +113,20 @@ fn literal(isi: &str, out: &mut String) {
     }
 }
 
-/// Jembatan biner ini. `Pustaka`: `libjrgjembatan` (`jrgc` utuh) ditautkan, tabel utuh. `Mini`: kernel `--bebas`, jembatan
+/// Sidik penerjemah `jrgc` (`inti::terjemah_inti::sidik`; daftar berkasnya sama dengan `jembatan/build_sidik.rs`).
+pub(crate) const SIDIK: u64 = ::inti::terjemah_inti::sidik(&[include_bytes!("../terjemah/en.rs"),
+    include_bytes!("../terjemah/mesin.rs"), include_bytes!("../../inti/src/terjemah_inti.rs")]);
+
+/// Jembatan biner ini. `Pustaka`: `libjrgjembatan` (`jrgc` utuh) ditautkan dan menerjemahkan (`jrg_terjemah_lain`). `Mini`: kernel `--bebas`, jembatan
 /// mini runtime menjawab builtin murninya sendiri. `Tidak`: `@jrg_jembatan` cuma pintu titipan, tak ada kalimat dari sana.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Jembatan { Pustaka, Mini, Tidak }
 
 /// Global tabel untuk `jrg_terjemah_pasang`: pola dari konstanta biner ini dan unit runtime yang TERTAUT, plus pola
-/// "sambungan" (cuma terbaca di gabungan seluruh runtime). Biner berjembatan (memuat `jrgc` utuh) membawa tabel utuh;
-/// alasannya di dokumentasi/src/llvm/terjemah.md.
+/// "sambungan" (cuma terbaca di gabungan seluruh runtime). Biner berpustaka jembatan menyerahkan penerjemahan ke `jrgc`
+/// di jembatan; alasannya di dokumentasi/src/llvm/terjemah.md.
 pub(crate) fn definisi(konstanta: &[(String, Vec<u8>)], externs: &std::collections::HashSet<String>,
                         jb: Jembatan) -> String {
-    let jembatan = jb == Jembatan::Pustaka;
     let mut program = String::new();
     for (_, b) in konstanta {
         program.push_str(&String::from_utf8_lossy(b));
@@ -137,14 +140,20 @@ pub(crate) fn definisi(konstanta: &[(String, Vec<u8>)], externs: &std::collectio
     let (penuh, per_berkas) = semua();
     let ada = |t: &str, id: &str| id.split("{}").all(|s| s.is_empty() || t.contains(s));
     let blob = crate::terjemah::blob_tersaring(|id| {
-        jembatan || id.split("{}").all(|s| s.is_empty() || rt.contains(s) || program.contains(s))
+        id.split("{}").all(|s| s.is_empty() || rt.contains(s) || program.contains(s))
             || (ada(penuh, id) && !per_berkas.iter().any(|t| ada(t, id)))
     });
     let mut teks: Vec<u8> = blob.into_bytes();
     let n = teks.len();
     teks.push(0);
-    format!("@jrg_terjemah_teks = private constant [{} x i8] c\"{}\"\n@jrg_terjemah_n = private constant i64 {}\n",
-        teks.len(), teks.iter().map(|b| format!("\\{:02X}", b)).collect::<String>(), n)
+    let mut ir = format!("@jrg_terjemah_teks = private constant [{} x i8] c\"{}\"\n@jrg_terjemah_n = private constant i64 {}\n",
+        teks.len(), teks.iter().map(|b| format!("\\{:02X}", b)).collect::<String>(), n);
+    // Sidik di nama simbol: jembatan versi lain tidak tertaut, `.so` yang ditukar ditolak pemuat sebelum `main`.
+    if jb == Jembatan::Pustaka {
+        ir.push_str(&format!("declare ptr @jrg_jembatan_terjemah_{s:016x}(ptr, i64, ptr)\n\
+            @jrg_terjemah_lain = global ptr @jrg_jembatan_terjemah_{s:016x}\n", s = SIDIK));
+    }
+    ir
 }
 
 #[cfg(test)]

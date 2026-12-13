@@ -1568,11 +1568,11 @@ fn divergensi_llvm_yang_diketahui_masih_ada() {
 /// Kosong; disimpan supaya kekecualian berikutnya punya tempat yang jelas.
 const KECUALI_TERBUANG: &[(&str, &str)] = &[];
 
-/// Tabel terjemah biner: utuh (`jrgc` lengkap) cuma kalau pustaka jembatan ikut ditautkan — keputusan yang sama dengan
-/// penaut (`llvm::jembatan_ditautkan`), dibaca sesudah seluruh codegen (panggilan jembatan di fungsi terakhir ikut).
+/// Tabel terjemah biner selalu tersaring; biner yang menautkan pustaka jembatan (keputusan penaut,
+/// `llvm::jembatan_ditautkan`, dibaca sesudah seluruh codegen: panggilan di fungsi terakhir ikut) memakai `jrgc` di sana.
 #[test]
-fn tabel_terjemah_utuh_cuma_kalau_pustaka_jembatan_tertaut() {
-    if lewati_tanpa_clang("tabel_terjemah_utuh_cuma_kalau_pustaka_jembatan_tertaut") { return; }
+fn tabel_terjemah_menurut_pustaka_jembatan() {
+    if lewati_tanpa_clang("tabel_terjemah_menurut_pustaka_jembatan") { return; }
     let utuh = jrgc::terjemah::blob_tersaring(|_| true).len() + 1;
     let dir = dir_uji("tabel_jembatan");
     let ukur = |nama: &str, src: &str| -> (usize, bool, bool) {
@@ -1587,7 +1587,7 @@ fn tabel_terjemah_utuh_cuma_kalau_pustaka_jembatan_tertaut() {
             .and_then(|t| t.parse().ok()).expect("tabel terjemah di IR");
         let tertaut = Command::new("ldd").arg(&bin).output().map(|o| String::from_utf8_lossy(&o.stdout).contains("libjrgjembatan"))
             .unwrap_or(false);
-        (n, ll.contains("@jrg_jembatan("), tertaut)
+        (n, ll.contains("@jrg_jembatan("), tertaut && ll.contains("@jrg_terjemah_lain = global"))
     };
     // Pintu titipan (`::typeof`/`::tampil`) men-`declare` jembatan, tapi pustakanya tidak ditautkan.
     let konformans = std::fs::read_to_string("tests/conformance/collections.jrg").unwrap();
@@ -1595,7 +1595,70 @@ fn tabel_terjemah_utuh_cuma_kalau_pustaka_jembatan_tertaut() {
     assert!(declare && !tertaut && n < utuh / 4, "titipan: tabel {} dari {}, declare {}, tertaut {}", n, utuh, declare, tertaut);
     let akhir = "package main\npub fn main() { wok(ringkas(\"x\")) }\nfn ringkas(s: string) -> string { dok::escape_html(s) }\n";
     let (n, _, tertaut) = ukur("pustaka", akhir);
-    assert!(tertaut && n == utuh, "pustaka: tabel {} (utuh {}), tertaut {}", n, utuh, tertaut);
+    assert!(tertaut && n < utuh / 4, "pustaka: tabel {} dari {}, tertaut + penerjemah {}", n, utuh, tertaut);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Biner berpustaka jembatan menerjemahkan lewat `jrgc` di jembatan (`jrg_terjemah_lain`), yang lain lewat tabel
+/// tersaringnya: kalimat RUNTIME dan kalimat JEMBATAN di mode `en` sama dengan acuan di keduanya.
+#[test]
+fn terjemah_lewat_jembatan_sama_dengan_acuan() {
+    if lewati_tanpa_clang("terjemah_lewat_jembatan_sama_dengan_acuan") { return; }
+    let dir = dir_uji("terjemah_jembatan");
+    let kasus = [
+        ("pustaka_runtime", "pub fn main() {\n    wok(dok::escape_html(\"<\"))\n    let a = [1]\n    wok(a[5])\n}\n", true),
+        ("pustaka_jembatan", "pub fn main() -> Result<int, string> {\n    wok(dok::escape_html(\"<\"))\n    let v = toml::parse(\"a = \")?\n    Ok(0)\n}\n", true),
+        ("tanpa_jembatan", "pub fn main() {\n    let a = [1]\n    wok(a[5])\n}\n", false),
+    ];
+    let mut beda = Vec::new();
+    for (nama, src, pustaka) in kasus {
+        let f = dir.join(format!("{}.jrg", nama));
+        std::fs::write(&f, src).unwrap();
+        let bin = dir.join(nama);
+        let o = Command::new(jrgc()).arg(&f).args(["--emit-llvm", "--no-run", "-o"]).arg(&bin).env("JRG_SOPAN", "1")
+            .output().expect("jalankan jrgc");
+        assert!(o.status.success(), "{}: {}", nama, String::from_utf8_lossy(&o.stderr));
+        let ll = std::fs::read_to_string(bin.with_extension("ll")).unwrap();
+        assert_eq!(ll.contains("@jrg_terjemah_lain = global"), pustaka, "{}: penerjemah jembatan", nama);
+        let galat = |c: &mut Command| {
+            let o = c.env("JRG_BAHASA", "en").env("JRG_SOPAN", "1").output().unwrap();
+            String::from_utf8_lossy(&o.stderr).lines().find(|l| l.starts_with("error:")).unwrap_or("").to_string()
+        };
+        let llvm = galat(&mut Command::new(&bin));
+        let acuan = galat(Command::new(jrgc()).arg(&f));
+        if llvm != acuan || acuan.is_empty() || jrgc::terjemah::terjemah_ke_en(&acuan) != acuan { beda.push(format!("{}:\n  llvm  {}\n  acuan {}", nama, llvm, acuan)); }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(beda.is_empty(), "{}", beda.join("\n"));
+}
+
+/// Jembatan yang sidik penerjemahnya lain DITOLAK: penaut gagal, dan `.so` yang ditukar sesudah penautan ditolak
+/// pemuat sebelum `main` (rujukannya relokasi data) — tak pernah jalan dengan tabel tersaring dan baris Indonesia.
+#[test]
+fn jembatan_beda_sidik_ditolak_penaut_dan_pemuat() {
+    if lewati_tanpa_clang("jembatan_beda_sidik_ditolak_penaut_dan_pemuat") { return; }
+    let dir = dir_uji("sidik_jembatan");
+    let so_asli = jrgc::llvm::ensure_jembatan(false).expect("jembatan");
+    let so = dir.join("libjrgjembatan.so");
+    std::fs::copy(&so_asli, &so).unwrap();
+    let pembungkus = dir.join("clang_tukar.sh");
+    std::fs::write(&pembungkus, format!("#!/bin/sh\na=\"\"\nfor x in \"$@\"; do case \"$x\" in *libjrgjembatan.so) x=\"{d}/libjrgjembatan.so\";; \
+        -Wl,-rpath,*) x=\"-Wl,-rpath,{d}\";; esac; a=\"$a '$x'\"; done\neval exec clang $a\n", d = dir.display())).unwrap();
+    Command::new("chmod").arg("+x").arg(&pembungkus).status().unwrap();
+    let f = dir.join("p.jrg");
+    std::fs::write(&f, "pub fn main() {\n    wok(dok::escape_html(\"<\"))\n}\n").unwrap();
+    let bangun = |keluar: &str| Command::new(jrgc()).arg(&f).args(["--emit-llvm", "--no-run", "-o"]).arg(dir.join(keluar))
+        .env("JRGC_CLANG", &pembungkus).env("JRG_SOPAN", "1").output().unwrap();
+    assert!(bangun("p").status.success(), "tautan ke salinan jembatan yang sama harus jalan");
+    let stub = dir.join("stub.c");
+    std::fs::write(&stub, "int jrg_jembatan_panggil(void){return 0;}\nconst char *jrg_jembatan_terjemah_0000000000000000(void){return 0;}\n").unwrap();
+    assert!(Command::new("clang").args(["-shared", "-fPIC"]).arg(&stub).arg("-o").arg(&so).status().unwrap().success());
+    let jalan = Command::new(dir.join("p")).output().unwrap();
+    let e = String::from_utf8_lossy(&jalan.stderr);
+    assert!(!jalan.status.success() && e.contains("jrg_jembatan_terjemah_") && jalan.stdout.is_empty(), "pemuat: {}", e);
+    let o = bangun("p2");
+    let e = String::from_utf8_lossy(&o.stderr);
+    assert!(!o.status.success() && e.contains("jrg_jembatan_terjemah_"), "penaut: {}", e);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

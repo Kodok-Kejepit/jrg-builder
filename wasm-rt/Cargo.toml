@@ -16,6 +16,9 @@ path = "../runtime/src/lib.rs"
 jrgc = { path = "..", default-features = false }
 inti = { path = "../inti" }
 
+[build-dependencies]
+inti = { path = "../inti" }
+
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(jrg_gabung)'] }
 

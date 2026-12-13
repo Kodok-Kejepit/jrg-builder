@@ -15,6 +15,11 @@ extern "C" {
     fn fclose(f: *mut c_void) -> i32;
 }
 
+extern "C" {
+    /// Penerjemah `jrgc` di jembatan, null kalau pustakanya tidak ditautkan (`primitif.c` weak, IR mendefinisikannya).
+    static jrg_terjemah_lain: Option<unsafe extern "C" fn(*const u8, i64, *mut i64) -> *const u8>;
+}
+
 static mut TABEL: (*const u8, i64) = (core::ptr::null(), 0);
 /// 0 = belum dibaca, 1 = Indonesia, 2 = Inggris.
 static mut BAHASA: u8 = 0;
@@ -83,6 +88,11 @@ pub fn inggris() -> bool {
 pub fn t(teks: &str) -> String {
     if !inggris() { return teks.to_owned(); }
     unsafe {
+        if let Some(f) = jrg_terjemah_lain {
+            let mut n = 0i64;
+            let p = f(teks.as_ptr(), teks.len() as i64, &mut n);
+            return core::str::from_utf8(core::slice::from_raw_parts(p, n.max(0) as usize)).unwrap_or(teks).to_owned();
+        }
         let p = &mut *core::ptr::addr_of_mut!(POLA);
         if p.is_none() {
             let (ptr, n) = TABEL;

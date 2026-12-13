@@ -724,7 +724,7 @@ fn kalimat_jembatan_mini_berbahasa_inggris() {
     std::fs::create_dir_all(&dir).unwrap();
     let f = dir.join("kernel.jrg");
     std::fs::write(&f, "fn main() -> Result<int, string> {\n    wok(\"mulai\")\n    let v = toml::parse(\"a = \")?\n    Ok(0)\n}\n").unwrap();
-    let out = Command::new(jrgc()).arg(&f).arg("--bebas").env("JRG_BAHASA", "en").env("JRG_SOPAN", "1")
+    let out = Command::new(jrgc()).arg(&f).arg("--bebas").arg("-o").arg(dir.join("kernel.elf")).env("JRG_BAHASA", "en").env("JRG_SOPAN", "1")
         .stdin(Stdio::null()).output().unwrap();
     let _ = std::fs::remove_dir_all(&dir);
     let semua = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));

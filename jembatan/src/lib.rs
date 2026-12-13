@@ -763,3 +763,14 @@ pub extern "C" fn jrg_kanvas_saji_tutup(id: i64) { penyaji(id, |s| s.saji.tutup(
 pub extern "C" fn jrg_kanvas_saji_layar() -> i32 {
     jrgc::canvas::punya_jendela() as i32 | (jrgc::canvas::layar_sentuh() as i32) << 1
 }
+
+/// Penerjemah biner berpustaka (`llvm::terjemah::Jembatan::Pustaka`): runtime menyerahkan kalimat galat utuh ke `jrgc`
+/// (TABEL lengkap) alih-alih membawa tabelnya sendiri. Nama ekspornya bersidik (`build_sidik.rs`).
+unsafe fn terjemah_untuk_runtime(p: *const u8, n: i64, keluar: *mut i64) -> *const u8 {
+    let teks = std::str::from_utf8(std::slice::from_raw_parts(p, n.max(0) as usize)).unwrap_or("");
+    let s = jrgc::terjemah::terjemah_ke_en(teks);
+    *keluar = s.len() as i64;
+    Box::leak(s.into_boxed_str()).as_ptr()
+}
+
+include!(concat!(env!("OUT_DIR"), "/sidik_terjemah.rs"));
