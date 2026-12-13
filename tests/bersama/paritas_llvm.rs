@@ -7651,4 +7651,15 @@ pub fn main() {
     wok(sia(None), tangkap(|| sia(Some(1))).is_err())
 }
 "#),
+("negasi atas nilai bertag: bulat, pecahan, f32, bukan angka gagal saat jalan", r#"
+package main
+pub fn main() {
+    let a = [1, "x", 2.5, true, -0.0]
+    wok(-a[0], -a[2], -a[4])
+    let b: f32 = 1.5
+    let c = [b, "y"]
+    wok(-c[0], [3, 1, 2].map(|x| -x))
+    wok(tangkap(|| -a[3]).is_err(), tangkap(|| -a[1]).is_err())
+}
+"#),
 ];

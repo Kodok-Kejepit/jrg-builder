@@ -1079,6 +1079,41 @@ impl Codegen {
 }
 
 impl Codegen {
+    /// `-x` atas nilai bertag: bulat (luapan diperiksa), pecahan, `f32`, `f128` menurut tagnya; yang lain gagal saat
+    /// jalan dengan kalimat acuan (`pesan_op_unary`), menyebut tipenya — dulu ditolak saat kompilasi.
+    pub(crate) fn negasi_any(&mut self, v: &Val, span: Span) -> Result<Val, String> {
+        let k = self.kotak_any(v, span)?;
+        let tag = self.tag_any(&k);
+        let slot = self.alloca_typed("nany.", &JrgType::Any);
+        let gab = self.fresh_label("nany.gab.");
+        let tolak = self.fresh_label("nany.tolak.");
+        let jenis = [(TAG_INT, JrgType::int_bawaan()), (TAG_FLOAT, JrgType::pecahan_bawaan()),
+            (TAG_F32, JrgType::F32), (TAG_F128, JrgType::F128)];
+        let label: Vec<String> = jenis.iter().map(|_| self.fresh_label("nany.j.")).collect();
+        let kasus: String = jenis.iter().zip(&label).map(|((t, _), l)| format!(" i32 {}, label %{}", t, l)).collect();
+        self.terminate(format!("switch i32 {}, label %{} [{} ]", tag.text, tolak, kasus));
+        for ((_, ty), l) in jenis.iter().zip(label) {
+            self.start_block(l);
+            let x = self.buka_any(&k, ty, span)?;
+            let h = if ty.is_int() { self.negasi_terperiksa(&x, 4) }
+                else if *ty == JrgType::F128 { self.negasi_f128(&x) }
+                else {
+                    let r = self.fresh("neg.");
+                    self.emit(format!("{} = fneg{} {} {}", r, self.fast_math_flag(), ty.llvm_ty(), x.text));
+                    Val { text: r, ty: ty.clone() }
+                };
+            let kh = self.kotak_any(&h, span)?;
+            self.emit(format!("store %JrgAny {}, ptr {}", kh.text, slot));
+            self.terminate(format!("br label %{}", gab));
+        }
+        self.start_block(tolak);
+        let nama = self.typeof_any(&k)?;
+        let pola = crate::interpreter::pesan_op_unary("-", super::codegen_konversi::PENANDA);
+        self.panik_sisip(&pola, &super::codegen_konversi::Cetak::Teks(nama));
+        self.start_block(gab);
+        Ok(self.load_place(&slot, &JrgType::Any))
+    }
+
     /// Operator aritmetika ketika salah satu sisinya sebuah kotak.
     pub fn arith_any(
         &mut self, op: &crate::parser::BinaryOp, lv: &Val, rv: &Val, span: Span,

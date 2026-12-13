@@ -342,6 +342,8 @@ impl Codegen {
                     Ok(Val { text: r, ty: v.ty })
                 } else if v.ty.is_int() {
                     Ok(self.negasi_terperiksa(&v, 4))
+                } else if v.ty == JrgType::Any {
+                    self.negasi_any(&v, span)
                 } else {
                     Err(format!("operator unary `-` tidak berlaku untuk tipe `{}`", v.ty))
                 }
