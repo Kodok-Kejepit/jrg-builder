@@ -1,0 +1,91 @@
+package main
+import "std/iterator"
+
+fn test_potong_dan_jendela() {
+    assert_eq(iterator::chunk([1, 2, 3, 4, 5], 2), Ok([[1, 2], [3, 4], [5]]))
+    assert(iterator::chunk([1], 0).is_err())
+    assert_eq(iterator::window([1, 2, 3], 2), Ok([[1, 2], [2, 3]]))
+    assert_eq(iterator::window([1], 2), Ok([]))
+    assert(iterator::window([1], 0).is_err())
+    assert_eq(iterator::step_by([0, 1, 2, 3, 4], 2), [0, 2, 4])
+    assert(tangkap(|| iterator::step_by([1], 0)).is_err())
+    assert_eq(iterator::chunk_by([1, 1, 2, 3, 3], |x| x), [[1, 1], [2], [3, 3]])
+    assert_eq(iterator::chunk_by([], |x| x), [])
+}
+
+fn test_pasangan() {
+    assert_eq(iterator::zip([1, 2, 3], ["a", "b"]), [(1, "a"), (2, "b")])
+    assert_eq(iterator::unzip([(1, "a"), (2, "b")]), ([1, 2], ["a", "b"]))
+    assert_eq(iterator::enumerate(["x", "y"]), [(0, "x"), (1, "y")])
+    assert_eq(iterator::intersperse([1, 2, 3], 0), [1, 0, 2, 0, 3])
+    assert_eq(iterator::chain([1], [2, 3]), [1, 2, 3])
+    assert_eq(iterator::chain_all([[1], [], [2, 3]]), [1, 2, 3])
+    assert_eq(iterator::flatten([[1, 2], [3]]), [1, 2, 3])
+    assert_eq(iterator::flat_map([1, 2], |x| [x, x * 10]), [1, 10, 2, 20])
+}
+
+fn test_saring_dan_cari() {
+    let a = [1, 2, 3, 4, 5]
+    assert_eq(iterator::take_while(a, |x| x < 3), [1, 2])
+    assert_eq(iterator::drop_while(a, |x| x < 3), [3, 4, 5])
+    assert_eq(iterator::drop_while(a, |x| x < 99), [])
+    assert_eq(iterator::find(a, |x| x > 2), Some(3))
+    assert_eq(iterator::find_last(a, |x| x < 4), Some(3))
+    assert_eq(iterator::position(a, |x| x == 4), Some(3))
+    assert_eq(iterator::find(a, |x| x > 9), None)
+    assert(iterator::all(a, |x| x > 0))
+    assert(iterator::any(a, |x| x == 5))
+    assert(!iterator::any([], |x| true))
+    assert_eq(iterator::count(a, |x| x % 2 == 1), 3)
+    assert_eq(iterator::filter_map(a, |x| x % 2 == 0 $ Some(x * x) : None), [4, 16])
+    assert_eq(iterator::partition(a, |x| x > 3), [[4, 5], [1, 2, 3]])
+}
+
+fn test_lipat_dan_ringkas() {
+    let a = [3, 1, 2]
+    assert_eq(iterator::map(a, |x| x + 1), [4, 2, 3])
+    assert_eq(iterator::filter(a, |x| x != 1), [3, 2])
+    assert_eq(iterator::reduce(a, |s, x| s + x, 0), 6)
+    assert_eq(iterator::fold(a, |s, x| s * x, 1), 6)
+    assert_eq(iterator::scan(a, |s, x| s + x, 0), [0, 3, 4, 6])
+    assert_eq(iterator::sum_by(a, |x| x * 2), 12)
+    assert_eq(iterator::min_by(["ccc", "a", "bb"], |s| len(s)), Some("a"))
+    assert_eq(iterator::max_by(["ccc", "a", "bb"], |s| len(s)), Some("ccc"))
+    assert_eq(iterator::min_by([], |s| s), None)
+    assert(tangkap(|| iterator::min_by([1.0, 2.0], |x| math::NAN)).is_err())
+    assert_eq(iterator::unique([1, 2, 1, 3, 2]), [1, 2, 3])
+    assert_eq(iterator::reverse([1, 2, 3]), [3, 2, 1])
+    assert_eq(iterator::first([7, 8]), Some(7))
+    assert_eq(iterator::last([7, 8]), Some(8))
+    assert_eq(iterator::first([]), None)
+    assert(iterator::is_empty([]))
+    assert_eq(iterator::count_all([1, 2]), 2)
+    assert_eq(iterator::tabulate(4, |i| i * i), [0, 1, 4, 9])
+    assert(tangkap(|| iterator::tabulate(-1, |i| i)).is_err())
+    var dilihat = []
+    iterator::each(a, |x| { dilihat = arr::push(dilihat, x) })
+    assert_eq(dilihat, a)
+}
+
+fn test_kelompok_dan_hitung() {
+    let g = iterator::group_by(["apel", "anggur", "bit"], |s| str::char_at(s, 0))
+    assert_eq(g["a"], ["apel", "anggur"])
+    assert_eq(g["b"], ["bit"])
+    let t = iterator::tally(["x", "y", "x"])
+    assert_eq(t["x"], 2)
+    assert_eq(t["y"], 1)
+}
+
+fn test_ambil_dan_lewati() {
+    assert_eq(iterator::take([1, 2, 3], 2), [1, 2])
+    assert_eq(iterator::take([1, 2, 3], 9), [1, 2, 3])
+    assert_eq(iterator::skip([1, 2, 3], 1), [2, 3])
+    assert_eq(iterator::skip([1, 2, 3], 9), [])
+    assert(tangkap(|| iterator::take([1, 2], -1)).is_err())
+    assert(tangkap(|| iterator::skip([1, 2], -1)).is_err())
+}
+
+fn test_bukan_fungsi_ditolak() {
+    assert(tangkap(|| iterator::map([1], 2)).is_err())
+    assert(tangkap(|| iterator::find([1], "x")).is_err())
+}

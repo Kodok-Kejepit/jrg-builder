@@ -1,0 +1,35 @@
+package main
+import "std/csv"
+
+fn test_urai_dengan_kutip() {
+    assert_eq(csv::parse("a,b\n1,2"), [["a", "b"], ["1", "2"]])
+    assert_eq(csv::parse("a,b\n"), [["a", "b"]])
+    assert_eq(csv::parse("\"x,y\",\"say \"\"hi\"\"\"\n"), [["x,y", "say \"hi\""]])
+    assert_eq(csv::parse("\"baris\nbaru\",z"), [["baris\nbaru", "z"]])
+    assert_eq(csv::parse("a,b\r\nc,d\re,f"), [["a", "b"], ["c", "d"], ["e", "f"]])
+    assert_eq(csv::parse("a,,b"), [["a", "", "b"]])
+    assert_eq(csv::parse(""), [])
+    assert_eq(csv::parse_with("a;b", ';'), [["a", "b"]])
+}
+
+fn test_kutip_rusak_ditolak() {
+    assert(tangkap(|| csv::parse("\"tak ditutup")).is_err())
+    assert(tangkap(|| csv::parse("a\"b,c\"d")).is_err())
+}
+
+fn test_susun_bolak_balik() {
+    let data = [["nama", "catatan"], ["Ani", "suka, kopi"], ["Budi", "kata \"ya\""], ["C", "dua\nbaris"]]
+    let t = csv::format(data)
+    assert_eq(csv::parse(t), data)
+    assert_eq(csv::format([[1, 2.5, true]]), "1,2.5,true")
+    assert_eq(csv::format_with([["a;b", "c"]], ';'), "\"a;b\";c")
+}
+
+fn test_dict() {
+    let d = csv::to_dicts([["a", "b"], ["1", "2"], ["3"]])
+    assert_eq(len(d), 2)
+    assert_eq(d[0]["b"], "2")
+    assert_eq(d[1]["b"], "")
+    assert_eq(csv::from_dicts(["a", "b"], d), [["a", "b"], ["1", "2"], ["3", ""]])
+    assert_eq(csv::to_dicts([]), [])
+}

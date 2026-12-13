@@ -53,11 +53,14 @@ pub fn curry2(f) {
 /// Ingat jawaban tiap argumen, jadi pemanggilan kedua tidak menghitung ulang.
 pub fn memoize(f) {
     _wajib_fungsi("functional::memoize", 1, f)
+    // Kunci dict cuma memilih ember: `1`, `"1"` dan `["1"]` tampil sama, jadi argumen dicocokkan lagi lewat `==`.
     var cache = dict::new()
     return |x| {
-        if dict::has(cache, x) { return dict::get_or(cache, x, nil) }
+        let k = typeof(x) + ":" + str(x)
+        let ember = dict::get_or(cache, k, [])
+        for _, p in ember { if p.0 == x { return p.1 } }
         let y = f(x)
-        cache = dict::set(cache, x, y)
+        cache = dict::set(cache, k, arr::push(ember, (x, y)))
         return y
     }
 }

@@ -1418,5 +1418,7 @@ thread_local! {
 }
 
 /// Paling banyak isi `CADANGAN_TEKS`, dan kapasitas teks terbesar yang disimpan (yang lebih besar dilepas biasa).
+#[cfg_attr(not(feature = "jit"), allow(dead_code))]
 pub(crate) const CADANGAN_TEKS_MAKS: usize = 16;
+#[cfg_attr(not(feature = "jit"), allow(dead_code))]
 pub(crate) const CADANGAN_TEKS_BYTE: usize = 256;

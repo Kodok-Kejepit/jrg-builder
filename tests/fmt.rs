@@ -2223,7 +2223,7 @@ mod sunting {
             .filter(|p| p.extension().is_some_and(|x| x == "jrg"))
             .collect();
         berkas.sort();
-        assert!(berkas.len() >= 23, "berkas uji std tinggal {}", berkas.len());
+        assert!(berkas.len() >= 37, "berkas uji std tinggal {}", berkas.len());
         let mut jumlah = 0usize;
         for f in &berkas {
             for vm in [false, true] {
@@ -2241,7 +2241,7 @@ mod sunting {
                 }
             }
         }
-        assert!(jumlah >= 85, "tes modul std tinggal {} (sebelumnya 85)", jumlah);
+        assert!(jumlah >= 138, "tes modul std tinggal {} (sebelumnya 138)", jumlah);
     }
 
     /// Nama yang tidak dideklarasikan dilaporkan `--periksa` — semuanya, dengan barisnya, di

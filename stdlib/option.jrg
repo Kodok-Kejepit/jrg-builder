@@ -51,7 +51,9 @@ pub fn ok_or(o, pesan) {
 /// `Option` di dalam `Option` jadi satu lapis.
 pub fn flatten(o) {
     match o {
-        Some(dalam) => dalam,
+        Some(dalam) => if typeof(dalam) == "enum:Option" { dalam } else {
+            panik("option::flatten: isinya harus Option, dapat `" + typeof(dalam) + "` — `Some(x)` yang bukan Option di dalam Option sudah satu lapis")
+        },
         None        => None,
     }
 }

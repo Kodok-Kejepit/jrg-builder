@@ -1,0 +1,102 @@
+package main
+import "std/teks"
+
+fn test_satu_kosakata_dua_bentuk() {
+    let a = teks::dari([3, 1, 2])
+    let s = teks::dari("halo")
+    assert_eq(a.panjang(), 3)
+    assert_eq(s.panjang(), 4)
+    assert_eq(s.balik().jadi_teks(), "olah")
+    assert_eq(a.urut().daftar(), [1, 2, 3])
+    assert_eq(a.urut_turun().daftar(), [3, 2, 1])
+    assert_eq(fmt::sprint(a), "[3, 1, 2]")
+    assert_eq(fmt::sprint(s), "halo")
+    assert_eq(teks::dari("é東").panjang(), 2)
+    assert(teks::kosong().kosong())
+    assert_eq(teks::teks_kosong().tambah('a').jadi_teks(), "a")
+    assert_eq(teks::angka(2, 5).daftar(), [2, 3, 4])
+    assert_eq(teks::ulang("x", 3).daftar(), ["x", "x", "x"])
+    assert(tangkap(|| teks::ulang("x", -1)).is_err())
+}
+
+fn test_ambil_tanpa_nil() {
+    let a = teks::dari([10, 20, 30])
+    assert_eq(a.ambil(0), Some(10))
+    assert_eq(a.ambil(-1), Some(30))
+    assert_eq(a.ambil(3), None)
+    assert_eq(a.ambil(-4), None)
+    assert_eq(a.ambil_atau(9, 0), 0)
+    assert_eq(a.pertama(), Some(10))
+    assert_eq(a.terakhir(), Some(30))
+    assert_eq(teks::kosong().pertama(), None)
+    assert_eq(a.cari(20), Some(1))
+    assert_eq(a.cari(99), None)
+    assert(a.punya(30))
+}
+
+fn test_ubah_dan_tolak_yang_tidak_terjadi() {
+    let a = teks::dari([1, 2, 3])
+    assert_eq(a.tambah(4).daftar(), [1, 2, 3, 4])
+    assert_eq(a.tambah_depan(0).daftar(), [0, 1, 2, 3])
+    assert_eq(a.gabung([4]).daftar(), [1, 2, 3, 4])
+    assert_eq(a.sisip(1, 9).daftar(), [1, 9, 2, 3])
+    assert_eq(a.sisip(3, 9).daftar(), [1, 2, 3, 9])
+    assert_eq(a.buang(-1).daftar(), [1, 2])
+    assert(tangkap(|| a.buang(99)).is_err())
+    assert(tangkap(|| a.sisip(99, 0)).is_err())
+    assert(tangkap(|| teks::kosong().buang(0)).is_err())
+    assert_eq(a.buang_nilai(2).daftar(), [1, 3])
+    assert_eq(a.saring(|x| x > 1).daftar(), [2, 3])
+    assert_eq(a.buang_jika(|x| x > 1).daftar(), [1])
+    assert_eq(a.peta(|x| x * 2).daftar(), [2, 4, 6])
+    assert(tangkap(|| a.peta(5)).is_err())
+    assert_eq(a.ambil_awal(2).daftar(), [1, 2])
+    assert_eq(a.lewati(2).daftar(), [3])
+    assert(tangkap(|| a.ambil_awal(-1)).is_err())
+    assert_eq(a.potong(1, 3).daftar(), [2, 3])
+    assert_eq(teks::dari([[1, 2], 3]).ratakan().daftar(), [1, 2, 3])
+    assert_eq(teks::dari([1, 1, 2]).unik().daftar(), [1, 2])
+}
+
+fn test_hitung_dan_ringkas() {
+    let a = teks::dari([4, 1, 7])
+    assert_eq(a.jumlah(), 12)
+    assert_eq(teks::kosong().jumlah(), 0)
+    assert_eq(a.rata(), 4.0)
+    assert(tangkap(|| teks::kosong().rata()).is_err())
+    assert_eq(a.terkecil(), Some(1))
+    assert_eq(a.terbesar(), Some(7))
+    assert_eq(teks::kosong().terkecil(), None)
+    assert_eq(a.hitung(|x| x > 2), 2)
+    assert(a.ada_yang(|x| x == 7))
+    assert(a.semua(|x| x > 0))
+    assert_eq(a.lipat(0, |s, x| s + x), 12)
+    assert_eq(a.urut_pakai(|x| -x).daftar(), [7, 4, 1])
+    assert_eq(a.sambung("-"), "4-1-7")
+}
+
+fn test_operasi_huruf() {
+    let s = teks::dari("  Halo Dunia ")
+    assert_eq(s.rapikan().jadi_teks(), "Halo Dunia")
+    assert_eq(teks::dari("ab").besar().jadi_teks(), "AB")
+    assert_eq(teks::dari("AB").kecil().jadi_teks(), "ab")
+    assert_eq(teks::dari("a-b").ganti("-", "+").jadi_teks(), "a+b")
+    assert_eq(teks::dari("a,b").pisah(",").daftar(), ["a", "b"])
+    assert_eq(teks::dari("satu dua").kata().daftar(), ["satu", "dua"])
+    assert(teks::dari("halo").mulai_dengan("ha"))
+    assert(teks::dari("halo").akhir_dengan("lo"))
+    assert(teks::dari("halo").memuat("al"))
+}
+
+fn test_operasi_huruf_atas_bukan_teks_ditolak() {
+    let a = teks::dari([1, 2])
+    assert(tangkap(|| a.besar()).is_err())
+    assert(tangkap(|| a.kecil()).is_err())
+    assert(tangkap(|| a.rapikan()).is_err())
+    assert(tangkap(|| a.ganti("1", "9")).is_err())
+    assert(tangkap(|| a.kata()).is_err())
+    assert(tangkap(|| a.pisah(",")).is_err())
+    assert(tangkap(|| a.memuat("1")).is_err())
+    assert(tangkap(|| a.mulai_dengan("[")).is_err())
+    assert(tangkap(|| a.akhir_dengan("]")).is_err())
+}

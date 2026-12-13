@@ -310,6 +310,7 @@ pub fn sum_by(daftar, f) {
 
 /// `n` elemen pertama. Kurang dari `n` elemen berarti seluruhnya.
 pub fn take(daftar, n) {
+    if n < 0 { panik("iterator::take: jumlahnya tidak boleh negatif, dapat " + str(n)) }
     var keluar = []
     for i, x in daftar { if i < n { keluar = arr::push(keluar, x) } }
     return keluar
@@ -317,6 +318,7 @@ pub fn take(daftar, n) {
 
 /// Buang `n` elemen pertama.
 pub fn skip(daftar, n) {
+    if n < 0 { panik("iterator::skip: jumlahnya tidak boleh negatif, dapat " + str(n)) }
     var keluar = []
     for i, x in daftar { if i >= n { keluar = arr::push(keluar, x) } }
     return keluar

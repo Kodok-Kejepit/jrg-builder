@@ -46,6 +46,10 @@ fn _angka_kah(s) {
 impl Tabel {
     /// Tambah satu baris.
     pub fn baris_baru(self, b) {
+        if len(b) > len(self.kepala) {
+            panik("tabel.baris_baru: barisnya " + str(len(b)) + " sel, kolomnya cuma " + str(len(self.kepala))
+                  + " — sel lebihnya tidak akan pernah tampil; tambah kolomnya di `tabel::baru`")
+        }
         // Di jalurnya, bukan struct baru dari `arr::push(self.baris, b)` — itu menyalin seluruh baris (kuadrat).
         self.baris = arr::push(self.baris, b)
         return self

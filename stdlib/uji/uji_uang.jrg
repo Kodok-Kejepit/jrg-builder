@@ -1,0 +1,56 @@
+package main
+import "std/uang"
+
+fn test_membuat_dan_menampilkan() {
+    assert_eq(uang::rupiah(19.99).unit, 1999)
+    assert_eq(uang::dari(5, 2).unit, 500)
+    assert_eq(uang::unit(1999950, 2).rupiah(), "Rp 19.999,50")
+    assert_eq(uang::rupiah(1999950.5).rupiah(), "Rp 1.999.950,50")
+    assert_eq(uang::unit(-5, 2).teks(), "-0.05")
+    assert_eq(uang::unit(123456789, 2).internasional("$"), "$1,234,567.89")
+    assert_eq(uang::dari(7, 0).teks(), "7")
+    assert_eq(fmt::sprint(uang::unit(150, 2)), "1.50")
+    assert(tangkap(|| uang::dari("10", 2)).is_err())
+    assert(tangkap(|| uang::dari(1, -1)).is_err())
+}
+
+fn test_hitung_tanpa_float() {
+    let a = uang::rupiah(0.1)
+    let b = uang::rupiah(0.2)
+    assert(a.tambah(b).sama(uang::rupiah(0.3)))
+    assert_eq(a.kurang(b).unit, -10)
+    assert_eq(uang::unit(1000, 2).kali(3).unit, 3000)
+    assert_eq(uang::unit(1000, 2).persen(15).unit, 150)
+    assert_eq(uang::unit(1000, 2).bagi(3).unit, 333)
+    assert_eq(uang::jumlah([a, b, a], 2).unit, 40)
+    assert_eq(uang::jumlah([], 2).unit, 0)
+    assert(tangkap(|| uang::unit(1, 2).bagi(0)).is_err())
+}
+
+fn test_bagi_rata_tanpa_hilang() {
+    for _, total in [1000, 1001, -10, -1001, 0, 7] {
+        for _, n in [1, 3, 7] {
+            let bagian = uang::unit(total, 2).bagi_rata(n)
+            assert_eq(len(bagian), n)
+            assert_eq(uang::jumlah(bagian, 2).unit, total)
+            let unit = arr::map(bagian, |u| u.unit)
+            assert(arr::max(unit) - arr::min(unit) <= 1)
+        }
+    }
+    assert(tangkap(|| uang::unit(1, 2).bagi_rata(0)).is_err())
+}
+
+fn test_desimal_dan_banding() {
+    let a = uang::unit(1999, 2)
+    assert_eq(a.ke_desimal(4).unit, 199900)
+    assert_eq(a.ke_desimal(0).unit, 20)
+    assert(tangkap(|| a.sama(uang::unit(1999, 3))).is_err())
+    assert(a.lebih_dari(uang::unit(1, 2)))
+    assert(uang::unit(-1, 2).minus_kah())
+    assert(uang::nol(2).nol_kah())
+    assert_eq(a.negatif().mutlak().unit, 1999)
+    assert_eq(uang::unit(1999, 2).bulat(), 19)
+    assert_eq(uang::unit(1999, 2).ke_float(), 19.99)
+    let urut = arr::sort_by_key([uang::unit(5, 2), uang::unit(-1, 2), uang::unit(3, 2)], |u| u.kunci())
+    assert_eq(arr::map(urut, |u| u.unit), [-1, 3, 5])
+}

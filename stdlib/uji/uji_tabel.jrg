@@ -1,0 +1,28 @@
+package main
+import "std/tabel"
+
+fn test_polos_rata_otomatis() {
+    var t = tabel::baru(["kota", "total"])
+    t = t.baris_baru(["Bandung", 12])
+    t = t.baris_baru(["Solo", 1500])
+    assert_eq(t.panjang(), 2)
+    assert_eq(t.teks(), "kota     total\n-------  -----\nBandung     12\nSolo      1500")
+    assert_eq(fmt::sprint(t), t.teks())
+}
+
+fn test_kotak_dan_lebar_tampil() {
+    var t = tabel::baru(["nama", "x"])
+    t = t.baris_baru(["東京", "a"])
+    t = t.rata_kanan(1)
+    assert_eq(t.kotak(), "+------+---+\n| nama | x |\n+------+---+\n| 東京 | a |\n+------+---+")
+}
+
+fn test_dari_dict_dan_sel_kurang() {
+    let t = tabel::dari([dict { kota: "A", n: 1 }, dict { kota: "B" }], ["kota", "n"])
+    assert_eq(t.teks(), "kota  n\n----  -\nA     1\nB")
+}
+
+fn test_sel_berlebih_ditolak() {
+    var t = tabel::baru(["a", "b"])
+    assert(tangkap(|| t.baris_baru(["1", "2", "3"])).is_err())
+}

@@ -61,7 +61,9 @@ pub fn contains(r, nilai) {
 /// `Result` di dalam `Result` jadi satu lapis.
 pub fn flatten(r) {
     match r {
-        Ok(dalam) => dalam,
+        Ok(dalam) => if typeof(dalam) == "enum:Result" { dalam } else {
+            panik("result::flatten: isi `Ok` harus Result, dapat `" + typeof(dalam) + "` — `Ok(x)` yang bukan Result di dalam Result sudah satu lapis")
+        },
         Err(e)    => Err(e),
     }
 }

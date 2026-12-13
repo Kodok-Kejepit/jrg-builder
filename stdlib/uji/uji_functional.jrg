@@ -1,0 +1,48 @@
+package main
+import "std/functional"
+
+fn test_susun_dan_balik() {
+    let tambah1 = |x| x + 1
+    let kali2 = |x| x * 2
+    assert_eq(functional::compose(tambah1, kali2)(5), 11)
+    assert_eq(functional::pipe([tambah1, kali2])(5), 12)
+    assert_eq(functional::pipe([])(5), 5)
+    assert_eq(functional::flip(|a, b| a - b)(1, 10), 9)
+    assert_eq(functional::partial(|a, b| a * b, 3)(4), 12)
+    assert_eq(functional::curry2(|a, b| a + b)(2)(3), 5)
+    assert_eq(functional::identity("x"), "x")
+    assert_eq(functional::constant(7)(99), 7)
+}
+
+fn test_memoize_benar_benar_mengingat() {
+    let (f, berapa) = functional::counted(|x| x * x)
+    let m = functional::memoize(f)
+    assert_eq(m(4), 16)
+    assert_eq(m(4), 16)
+    assert_eq(m(5), 25)
+    assert_eq(berapa(), 2)
+}
+
+fn test_memoize_membedakan_jenis_argumen() {
+    let m = functional::memoize(|x| typeof(x))
+    assert_eq(m(1), "int")
+    assert_eq(m("1"), "string")
+}
+
+fn test_sekali_dan_berulang() {
+    let (f, berapa) = functional::counted(|x| x + 100)
+    let o = functional::once(f)
+    assert_eq(o(1), 101)
+    assert_eq(o(2), 101)
+    assert_eq(berapa(), 1)
+    assert_eq(functional::apply_n(|x| x * 2, 10, 1), 1024)
+    assert_eq(functional::apply_n(|x| x * 2, 0, 1), 1)
+    assert_eq(functional::until(|x| x + 3, |x| x > 10, 0, 100), Some(12))
+    assert_eq(functional::until(|x| x + 1, |x| x < 0, 0, 5), None)
+}
+
+fn test_bukan_fungsi_ditolak() {
+    assert(tangkap(|| functional::compose(1, |x| x)).is_err())
+    assert(tangkap(|| functional::memoize("f")).is_err())
+    assert(tangkap(|| functional::until(|x| x, |x| true, 0, -1)).is_err())
+}

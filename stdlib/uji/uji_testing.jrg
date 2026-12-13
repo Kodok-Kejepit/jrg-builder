@@ -1,0 +1,17 @@
+package main
+import "std/testing"
+
+fn test_hitungan_dan_jawaban() {
+    testing::mulai("kelompok")
+    assert(testing::cek("benar", 1 + 1 == 2))
+    assert(!testing::cek("salah", false))
+    assert(testing::cek_sama("sama", [1, 2], [1, 2]))
+    assert(!testing::cek_sama("beda jenis", 4, "4"))
+    assert(testing::cek_beda("beda", 1, 2))
+    assert(!testing::cek_beda("kembar", "a", "a"))
+    assert(testing::cek_ok("ok", Ok(1)))
+    assert(!testing::cek_ok("bukan ok", Err("e")))
+    assert(testing::cek_err("err", Err("e")))
+    assert(!testing::cek_err("bukan err", Ok(1)))
+    assert_eq(testing::hitungan(), (5, 5))
+}

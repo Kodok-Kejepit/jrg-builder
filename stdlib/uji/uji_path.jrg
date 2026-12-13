@@ -1,0 +1,38 @@
+package main
+import "std/path"
+
+fn test_pecah_dan_sambung() {
+    assert_eq(path::split("/a//b/c/"), ["a", "b", "c"])
+    assert_eq(path::split(""), [])
+    assert_eq(path::join("a", "b"), "a/b")
+    assert_eq(path::join("a/", "b"), "a/b")
+    assert_eq(path::join("a", "/abs"), "/abs")
+    assert_eq(path::join("", "b"), "b")
+    assert_eq(path::join_all(["x", "y", "z.txt"]), "x/y/z.txt")
+    assert(path::is_absolute("/etc"))
+    assert(!path::is_absolute("etc"))
+}
+
+fn test_nama_induk_ekstensi() {
+    assert_eq(path::basename("/a/b/c.tar.gz"), "c.tar.gz")
+    assert_eq(path::basename("/"), "")
+    assert_eq(path::parent("/a/b/c"), "/a/b")
+    assert_eq(path::parent("/a"), "/")
+    assert_eq(path::parent("a"), "")
+    assert_eq(path::extension("c.tar.gz"), Some("gz"))
+    assert_eq(path::extension(".bashrc"), None)
+    assert_eq(path::extension(".config.json"), Some("json"))
+    assert_eq(path::extension("titik."), None)
+    assert_eq(path::extension("tanpa"), None)
+    assert_eq(path::stem("/a/c.tar.gz"), "c.tar")
+    assert_eq(path::stem(".bashrc"), ".bashrc")
+    assert_eq(path::with_extension("/a/b.txt", "md"), "/a/b.md")
+    assert_eq(path::with_extension("b.txt", ""), "b")
+}
+
+fn test_rapikan() {
+    assert_eq(path::normalize("/a/./b/../c"), "/a/c")
+    assert_eq(path::normalize("a/../../b"), "../b")
+    assert_eq(path::normalize("/../x"), "/x")
+    assert_eq(path::normalize("./"), ".")
+}

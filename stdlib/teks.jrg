@@ -61,6 +61,13 @@ fn _harus_fungsi(siapa, f) {
 }
 
 /// Indeks negatif dihitung dari belakang; di luar jangkauan menjawab -1.
+// Operasi huruf atas kumpulan yang bukan teks dulu mengolah BENTUK TAMPILNYA (`[1, 2]`) lalu memecahnya per huruf.
+fn _harus_teks(siapa, t) {
+    if !t.dari_teks {
+        panik(siapa + ": cuma untuk teks, ini kumpulan biasa — ubah dulu isinya jadi teks, mis. `.peta(|x| str(x))` lalu `.sambung(\"\")`")
+    }
+}
+
 fn _normal(i, panjang) {
     if i < 0 {
         let j = panjang + i
@@ -295,35 +302,38 @@ impl Teks {
     /// Pecah tulisan jadi bagian-bagian. `teks::dari("a,b").pisah(",")`
     /// menjawab kumpulan berisi dua teks.
     pub fn pisah(self, pemisah) {
+        _harus_teks("teks.pisah", self)
         let s = self.jadi_teks()
         return Teks { isi: str::split(s, pemisah), dari_teks: false }
     }
 
     /// Pecah jadi kata-kata, spasi berlebih diabaikan.
     pub fn kata(self) {
+        _harus_teks("teks.kata", self)
         return Teks { isi: str::words(self.jadi_teks()), dari_teks: false }
     }
 
     /// Buang spasi di kedua ujung.
-    pub fn rapikan(self) { return dari(str::trim(self.jadi_teks())) }
+    pub fn rapikan(self) { _harus_teks("teks.rapikan", self)  return dari(str::trim(self.jadi_teks())) }
 
     /// Semua jadi huruf besar / kecil.
-    pub fn besar(self) { return dari(str::upper(self.jadi_teks())) }
+    pub fn besar(self) { _harus_teks("teks.besar", self)  return dari(str::upper(self.jadi_teks())) }
     /// Semua jadi huruf kecil.
-    pub fn kecil(self) { return dari(str::lower(self.jadi_teks())) }
+    pub fn kecil(self) { _harus_teks("teks.kecil", self)  return dari(str::lower(self.jadi_teks())) }
 
     /// Ganti semua kemunculan.
     pub fn ganti(self, dari_teks, jadi) {
+        _harus_teks("teks.ganti", self)
         return dari(str::replace(self.jadi_teks(), dari_teks, jadi))
     }
 
     /// Benar kalau tulisannya diawali/diakhiri sesuatu.
-    pub fn mulai_dengan(self, awalan) { return str::starts_with(self.jadi_teks(), awalan) }
+    pub fn mulai_dengan(self, awalan) { _harus_teks("teks.mulai_dengan", self)  return str::starts_with(self.jadi_teks(), awalan) }
     /// Benar kalau tulisannya diakhiri potongan itu.
-    pub fn akhir_dengan(self, akhiran) { return str::ends_with(self.jadi_teks(), akhiran) }
+    pub fn akhir_dengan(self, akhiran) { _harus_teks("teks.akhir_dengan", self)  return str::ends_with(self.jadi_teks(), akhiran) }
 
     /// Benar kalau tulisannya memuat potongan itu.
-    pub fn memuat(self, potongan) { return str::contains(self.jadi_teks(), potongan) }
+    pub fn memuat(self, potongan) { _harus_teks("teks.memuat", self)  return str::contains(self.jadi_teks(), potongan) }
 
     /// Bentuk tampilannya — dipakai `wok` dan teman-temannya.
     pub fn to_string(self) { return self.jadi_teks() }
