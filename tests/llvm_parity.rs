@@ -1564,13 +1564,34 @@ fn divergensi_llvm_yang_diketahui_masih_ada() {
 
 }
 
+/// Kasus yang barisnya SENGAJA tidak diterjemahkan biner LLVM walau `TABEL` punya polanya, dengan alasannya.
+/// Kosong; disimpan supaya kekecualian berikutnya punya tempat yang jelas.
+const KECUALI_TERBUANG: &[(&str, &str)] = &[];
+
+/// Pesan `assert` milik program dalam mode Inggris: awalannya diterjemahkan, teks pemakainya utuh, di tiga mesin.
+#[test]
+fn pesan_assert_milik_program_utuh_di_mode_inggris() {
+    if lewati_tanpa_clang("pesan_assert_milik_program_utuh_di_mode_inggris") { return; }
+    let src = "package main\npub fn main() { wok(\"mulai\")\n assert(1 == 2, \"pesanku sendiri, tidak bisa diterjemahkan\") }";
+    let harap = "assert failed — pesanku sendiri, tidak bisa diterjemahkan";
+    let dir = dir_uji("assert_en");
+    let file = dir.join("uji.jrg");
+    std::fs::write(&file, src).expect("tulis sumber");
+    let mut gagal = Vec::new();
+    for mesin in [None, Some("--vm")] {
+        let o = Command::new(jrgc()).arg(&file).args(mesin).env("JRG_SOPAN", "1").env("JRG_BAHASA", "en")
+            .output().expect("jalankan jrgc");
+        let e = String::from_utf8_lossy(&o.stderr);
+        if o.status.success() || !e.contains(harap) { gagal.push(format!("{}: {}", mesin.unwrap_or("interpreter"), e)); }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    let (_, en) = jalankan_llvm_dua_bahasa(src);
+    if !en.contains(harap) { gagal.push(format!("llvm: {}", en)); }
+    assert!(gagal.is_empty(), "diharap `{}`:\n{}", harap, gagal.join("\n"));
+}
+
 /// Program yang gagal SAAT JALAN: keluaran sebelum gagal sama, dan pesan
 /// gagalnya menyebut hal yang sama.
-/// Kasus yang barisnya SENGAJA tidak diterjemahkan biner LLVM walau `TABEL` punya polanya, dengan alasannya.
-const KECUALI_TERBUANG: &[(&str, &str)] = &[
-    ("assert berpesan", "pola `assert gagal — harus sama` menyalin teks pesan milik program; di LLVM kalimatnya dirakit saat jalan"),
-];
-
 #[test]
 fn pesan_gagal_saat_jalan_sama() {
     if lewati_tanpa_clang("pesan_gagal_saat_jalan_sama") { return; }

@@ -1297,6 +1297,9 @@ pub(crate) static TABEL: &[(&str, &str)] = &[
      "an assert without its full arguments PASSES without checking anything — that is worse than having no assert at all"),
     ("assert gagal — kondisinya tidak terpenuhi",
      "assert failed — the condition does not hold"),
+    // Awalan saja: yang sesudahnya teks pesan MILIK PROGRAM (`assert(c, "..")`) dan tidak pernah diterjemahkan.
+    ("assert gagal — ",
+     "assert failed — "),
     ("di JRG namanya `nil`. Tapi kalau yang dimaksud \"mungkin tidak ada\", yang dipakai `Option`: `Option::None` dan `Option::Some(x)`",
      "in JRG it is called `nil`. But if you mean \"might not be there\", use `Option`: `Option::None` and `Option::Some(x)`"),
     ("di JRG ditulis huruf kecil: `true`",
@@ -4118,8 +4121,6 @@ pub(crate) static TABEL: &[(&str, &str)] = &[
      "env::os: cannot be read: "),
     ("env::arch: tidak bisa dibaca: ",
      "env::arch: cannot be read: "),
-    ("assert gagal — harus sama",
-     "assert failed — they should be equal"),
     ("runtime .NET belum dinyalakan — panggil `{}` dulu",
      "the .NET runtime has not been started — call `{}` first"),
 
