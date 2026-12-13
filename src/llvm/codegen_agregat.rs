@@ -325,7 +325,9 @@ impl Codegen {
         let beda_panjang = elems.iter().all(|e| panjang(e).is_some()) && elems.iter().any(|e| panjang(e) != panjang(&elems[0]));
         // Literal dict (`{"a": 1}` = `::dict::from_pairs`): isinya baru terbaca kalau diturunkan.
         let lit_dict = |e: &Expr| matches!(inti(e), Expr::Call { func, .. } if matches!(func.as_ref(),
-            Expr::PathExpr { segments, .. } if segments.last().map(|x| x.as_str()) == Some("from_pairs")));
+            Expr::PathExpr { segments, .. } if segments.last().map(|x| x.as_str()) == Some("from_pairs")))
+            // `dict { kota: "A", n: 1 }` juga: isinya (campur atau satu jenis) baru terbaca kalau diturunkan.
+            || nama_struct(e).as_deref() == Some("dict");
         let beragam = elems.len() > 1 && (elems.iter().any(|e| ragam(e) != ragam(&elems[0])) || beda_panjang
             || elems.iter().all(lit_dict)
             || elems.iter().any(|e| nama_struct(e).is_some() && nama_struct(e) != nama_struct(&elems[0]))

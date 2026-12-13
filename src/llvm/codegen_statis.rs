@@ -48,6 +48,10 @@ impl Codegen {
 
     /// Jawaban `typeof(nama)` kalau sudah pasti dari tipe statis nama itu.
     fn nama_typeof_statis(&self, e: &Expr, tipe: &dyn Fn(&str) -> Option<JrgType>) -> Option<String> {
+        // `t` dari `let t = typeof(x)` yang jawabannya pasti (cuma lokal yang sedang terlihat di codegen).
+        if let Expr::Ident(n, _) = e {
+            return self.lookup_local(n).and_then(|(p, _)| self.typeof_lokal.get(&p).cloned());
+        }
         let Expr::Call { func, args, .. } = e else { return None };
         let Expr::Ident(f, _) = &**func else { return None };
         if f != "typeof" || args.len() != 1 || !self.typeof_bawaan(&|n| tipe(n).is_some()) { return None; }
@@ -59,6 +63,10 @@ impl Codegen {
         if matches!(t, JrgType::Any | JrgType::Fn(..) | JrgType::Never) { return None; }
         if let JrgType::Kotak(d) = &t { if matches!(**d, JrgType::Any | JrgType::Fn(..)) { return None; } }
         Some(t.nama_typeof())
+    }
+
+    pub(crate) fn nama_typeof_statis_kini(&self, e: &Expr) -> Option<String> {
+        self.nama_typeof_statis(e, &|n| self.lookup_local(n).map(|(_, t)| t))
     }
 
     /// Kondisi statis dengan tipe dari lokal yang sedang terlihat di codegen.

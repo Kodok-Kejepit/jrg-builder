@@ -163,6 +163,7 @@ impl Codegen {
         let v = self.codegen_expr(&l.init, lebih.as_ref().or(expected.as_ref()));
         self.nama_diikat = nama_lama;
         let v = v?;
+        let typeof_pasti = if l.is_mut { None } else { self.nama_typeof_statis_kini(&l.init) };
         // `let b = a` atas lokal berbendera: berbagi penyangga sampai salah satunya menulis (`codegen_bagi.rs`).
         let bagi = pattern_simple_name(&l.pattern).filter(|n| self.akan_berbendera(n, &v.ty)
             && expected.as_ref().map_or(true, |t| *t == v.ty))
@@ -180,6 +181,9 @@ impl Codegen {
         if let Some((n, sumber)) = bagi { self.tandai_berbagi(&n, &sumber); }
         if let (false, Expr::Closure { params, .. }, Some(n)) = (l.is_mut, &*l.init, pattern_simple_name(&l.pattern)) {
             if let Some((ptr, _)) = self.lookup_local(&n) { self.param_closure.insert(ptr, params.clone()); }
+        }
+        if let (Some(t), Some(n)) = (typeof_pasti, pattern_simple_name(&l.pattern)) {
+            if let Some((ptr, _)) = self.lookup_local(&n) { self.typeof_lokal.insert(ptr, t); }
         }
         Ok(())
     }

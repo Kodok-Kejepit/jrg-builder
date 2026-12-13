@@ -577,6 +577,10 @@ impl Codegen {
                         // Dua array berisi jenis lain (`[kol, rupa]`, `[]int` dan `[]string`): bertag, seperti penurunnya.
                         Some(t) if golongan(&t) == 1 && golongan(&et) == 1 && isi_beda(&t, &et) =>
                             return Some(JrgType::Array(Box::new(JrgType::Any), elems.len() as u64)),
+                        // Dict beda isi (`[dict { a: "x", n: 1 }, dict { a: "y" }]`): dict bernilai bertag, seperti
+                        // `satukan_literal` — dulu elemen pertama (`dict<campur>`) memaksa yang lain.
+                        Some(t) if golongan(&t) == 2 && golongan(&et) == 2 && t != et =>
+                            return Some(JrgType::Array(Box::new(JrgType::Dict(Box::new(JrgType::Any))), elems.len() as u64)),
                         _ => {}
                     }
                 }

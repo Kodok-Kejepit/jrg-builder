@@ -7662,4 +7662,30 @@ pub fn main() {
     wok(tangkap(|| -a[3]).is_err(), tangkap(|| -a[1]).is_err())
 }
 "#),
+("larik literal dict { .. } berisi jenis lain", r#"
+package main
+fn f(xs) {
+    var n = 0
+    for _, d in xs { n = n + len(d) }
+    return n
+}
+pub fn main() {
+    let a = [dict { kota: "A", n: 1 }, dict { kota: "B" }]
+    wok(a, f([dict { kota: "A", n: 1 }, dict { kota: "B" }]))
+}
+"#),
+("let t = typeof(x) lalu t == \"int\" dilipat per instans", r#"
+package main
+struct U { pub unit: int }
+fn dari(x) {
+    let t = typeof(x)
+    if t == "int" { return U { unit: x * 100 } }
+    if t == "float" { return U { unit: math::round(x * 100.0) as int } }
+    panik("bukan angka: " + t)
+}
+pub fn main() {
+    wok(dari(3).unit, dari(1.25).unit)
+    wok(tangkap(|| dari("x")).is_err())
+}
+"#),
 ];

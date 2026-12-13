@@ -1,9 +1,7 @@
-# Berkas `stdlib/uji/uji_<modul>.jrg` yang belum jalan di LLVM: <modul> <golongan> (sapuan Yoga 2026-12-13): D dict
-# literal campur, E field int+float, F bukan-fungsi ditolak saat kompilasi, G bertag ke builtin koleksi (`arr::concat`),
+# Berkas `stdlib/uji/uji_<modul>.jrg` yang belum jalan di LLVM: <modul> <golongan> (sapuan Yoga 2026-12-13):
+# F bukan-fungsi ditolak saat kompilasi, G bertag ke builtin koleksi (`arr::concat`),
 # H closure dipanggil dengan jenis argumen lain (`m(1)` lalu `m("1")`). Dibaca sapu_penuh.sh dan sapu_sanitasi.sh.
 functional F,H
 heap F
 option F
-tabel D
 teks G
-uang E
