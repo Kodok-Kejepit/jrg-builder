@@ -89,7 +89,7 @@ pub fn t(teks: &str) -> String {
             if ptr.is_null() || n <= 0 { return teks.to_owned(); }
             let blob: &'static str = core::str::from_utf8(core::slice::from_raw_parts(ptr, n as usize)).unwrap_or("");
             let (tabel, kata) = terjemah_inti::urai_blob(blob);
-            *p = Some((terjemah_inti::siapkan(tabel.into_iter()), kata));
+            *p = Some((terjemah_inti::siapkan_terurut(tabel.into_iter()), kata));
         }
         let (pola, kata) = p.as_ref().unwrap();
         terjemah_inti::terjemah(pola, kata, teks)

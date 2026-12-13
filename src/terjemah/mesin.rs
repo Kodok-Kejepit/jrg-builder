@@ -16,15 +16,16 @@ pub fn terjemah_ke_en(teks: &str) -> String {
 }
 
 /// Tabel untuk biner `--emit-llvm` (`inti::urai_blob`): cuma pola yang `pakai` terima, ditambah daftar kata utuh.
+/// Polanya sudah urut menurut `inti::bobot` (stabil, seperti `inti::siapkan`), jadi runtime memakai `siapkan_terurut`.
 pub fn blob_tersaring(pakai: impl Fn(&str) -> bool) -> String {
+    let mut pilih: Vec<&(&str, &str)> = super::en::TABEL.iter().filter(|(id, _)| pakai(id)).collect();
+    pilih.sort_by_key(|(id, _)| std::cmp::Reverse(inti::bobot(id)));
     let mut out = String::new();
-    for (id, en) in super::en::TABEL {
-        if pakai(id) {
-            if !out.is_empty() { out.push('\u{1E}'); }
-            out.push_str(id);
-            out.push('\u{1F}');
-            out.push_str(en);
-        }
+    for (id, en) in pilih {
+        if !out.is_empty() { out.push('\u{1E}'); }
+        out.push_str(id);
+        out.push('\u{1F}');
+        out.push_str(en);
     }
     out.push('\u{1D}');
     let kata: Vec<String> = super::en::KATA.iter().map(|(id, en)| format!("{id}\u{1F}{en}")).collect();
@@ -38,6 +39,21 @@ pub(crate) fn urai_en_uji(en: &'static str, n: usize) -> (Vec<&'static str>, Vec
 #[cfg(test)]
 mod tests {
     use super::terjemah_ke_en;
+
+    /// Blob `jrgc` atas `TABEL` penuh, dibaca runtime tanpa mengurutkan, sama persis urutannya dengan `siapkan`.
+    #[test]
+    fn blob_terurut_sama_dengan_siapkan() {
+        use super::inti;
+        let blob = super::blob_tersaring(|_| true);
+        let (tabel, _) = inti::urai_blob(&blob);
+        let runtime = inti::siapkan_terurut(tabel.into_iter());
+        let acuan = super::pola();
+        assert_eq!(runtime.len(), acuan.len());
+        for (i, (a, b)) in runtime.iter().zip(acuan).enumerate() {
+            assert!(a.seg == b.seg && a.en_seg == b.en_seg && a.en_lubang == b.en_lubang && a.bobot == b.bobot,
+                "pola ke-{} beda: {:?} lawan {:?}", i, a.seg, b.seg);
+        }
+    }
 
     #[test]
     fn pola_ditemukan_di_dalam_pesan_dan_isinya_ikut() {

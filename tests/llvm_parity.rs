@@ -1566,6 +1566,11 @@ fn divergensi_llvm_yang_diketahui_masih_ada() {
 
 /// Program yang gagal SAAT JALAN: keluaran sebelum gagal sama, dan pesan
 /// gagalnya menyebut hal yang sama.
+/// Kasus yang barisnya SENGAJA tidak diterjemahkan biner LLVM walau `TABEL` punya polanya, dengan alasannya.
+const KECUALI_TERBUANG: &[(&str, &str)] = &[
+    ("assert berpesan", "pola `assert gagal — harus sama` menyalin teks pesan milik program; di LLVM kalimatnya dirakit saat jalan"),
+];
+
 #[test]
 fn pesan_gagal_saat_jalan_sama() {
     if lewati_tanpa_clang("pesan_gagal_saat_jalan_sama") { return; }
@@ -1573,7 +1578,7 @@ fn pesan_gagal_saat_jalan_sama() {
     let mut gagal = Vec::new();
     let mut berlokasi = 0;
     let mut tanpa: Vec<&str> = Vec::new();
-    let (mut baris_en, mut indo) = (0, Vec::new());
+    let (mut baris_en, mut indo, mut terbuang, mut kecuali_terlihat) = (0, Vec::new(), Vec::new(), Vec::new());
     for (nama, src, keluaran, memuat) in GAGAL_SAAT_JALAN {
         let i = jalankan_interp(src);
         let (l, en) = jalankan_llvm_dua_bahasa(src);
@@ -1585,6 +1590,12 @@ fn pesan_gagal_saat_jalan_sama() {
         for b in en.lines().filter(|b| b.starts_with("error") || b.trim_start().starts_with("= ")) {
             baris_en += 1;
             if masih_indonesia(b) { indo.push(format!("{}: {}", nama, b)); }
+            // Tabel penuh `jrgc` masih bisa menerjemahkan baris ini: penyaring `llvm::terjemah` membuang polanya.
+            let penuh = jrgc::terjemah::terjemah_ke_en(b);
+            if penuh != b && !KECUALI_TERBUANG.iter().any(|k| k.0 == *nama) {
+                terbuang.push(format!("{}:\n    biner: {}\n    tabel penuh: {}", nama, b, penuh));
+            }
+            if penuh != b { kecuali_terlihat.push(*nama); }
         }
 
         for (label, h) in [("interpreter", &i), ("llvm", &l)] {
@@ -1621,6 +1632,10 @@ fn pesan_gagal_saat_jalan_sama() {
     assert!(baris_en > 150, "cuma {} baris galat Inggris terbaca dari biner LLVM", baris_en);
     assert!(indo.len() * 50 <= baris_en, "{} dari {} baris galat biner LLVM (JRG_BAHASA=en) masih Indonesia:\n  {}",
         indo.len(), baris_en, indo.join("\n  "));
+    let basi: Vec<_> = KECUALI_TERBUANG.iter().filter(|k| !kecuali_terlihat.contains(&k.0)).map(|k| k.0).collect();
+    assert!(basi.is_empty(), "KABAR BAIK: {:?} sekarang diterjemahkan biner LLVM — hapus dari KECUALI_TERBUANG", basi);
+    assert!(terbuang.is_empty(), "{} baris galat biner LLVM (JRG_BAHASA=en) berpola di TABEL tapi polanya tidak ikut \
+        tabel biner itu:\n  {}", terbuang.len(), terbuang.join("\n  "));
     assert!(gagal.is_empty(), "{} masalah pada pesan gagal saat jalan:\n\n{}", gagal.len(), gagal.join("\n\n"));
 }
 

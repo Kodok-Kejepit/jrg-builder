@@ -39,16 +39,24 @@ pub fn urai_en(en: &str, n_lubang: usize) -> (Vec<&str>, Vec<usize>) {
     (seg, lubang)
 }
 
+/// Kunci urut pola: panjang teks Indonesianya tanpa isian. Yang lebih berat dicoba lebih dulu, seri menurut urutan tabel.
+pub fn bobot(id: &str) -> usize { id.split("{}").map(str::len).sum() }
+
 /// Pola dari pasangan (Indonesia, Inggris), yang paling panjang lebih dulu.
 pub fn siapkan<'a>(tabel: impl Iterator<Item = (&'a str, &'a str)>) -> Vec<Pola<'a>> {
-    let mut v: Vec<Pola<'a>> = tabel.map(|(id, en)| {
-        let seg: Vec<&'a str> = id.split("{}").collect();
-        let (en_seg, en_lubang) = urai_en(en, seg.len() - 1);
-        let bobot = seg.iter().map(|s| s.len()).sum();
-        Pola { seg, en_seg, en_lubang, bobot }
-    }).collect();
+    let mut v = siapkan_terurut(tabel);
     v.sort_by(|a, b| b.bobot.cmp(&a.bobot));
     v
+}
+
+/// `siapkan` atas tabel yang SUDAH urut menurut `bobot` (blob `jrgc` untuk biner `--emit-llvm`): tanpa pengurutan,
+/// jadi kode urut tidak ikut ke biner.
+pub fn siapkan_terurut<'a>(tabel: impl Iterator<Item = (&'a str, &'a str)>) -> Vec<Pola<'a>> {
+    tabel.map(|(id, en)| {
+        let seg: Vec<&'a str> = id.split("{}").collect();
+        let (en_seg, en_lubang) = urai_en(en, seg.len() - 1);
+        Pola { seg, en_seg, en_lubang, bobot: bobot(id) }
+    }).collect()
 }
 
 /// Satu potongan keluaran: sudah diterjemahkan (tidak disentuh lagi), atau masih teks asli. `lubang` = isi
