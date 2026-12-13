@@ -1,0 +1,11 @@
+# Berkas `stdlib/uji/uji_<modul>.jrg` yang belum jalan di LLVM: <modul> <golongan>. Golongan dari sapuan Yoga 2026-12-13
+# (A unary `-` atas bertag, B `return` di badan match/for, C larik kosong diduga satu jenis, D dict literal campur,
+# E field int+float, F bukan-fungsi ditolak saat kompilasi). Dibaca sapu_penuh.sh (mengaudit diri) dan sapu_sanitasi.sh.
+csv C
+functional B
+heap A,F
+option B
+result B
+tabel D
+teks A,C
+uang E
