@@ -9,20 +9,16 @@ use std::collections::HashSet;
 
 use crate::interpreter::Value;
 
-pub mod matek;
-pub mod inti;
-pub mod layan;
-pub mod lanjut;
-pub mod pena;
-pub mod png;
-pub mod png_baca;
+// Berkas bersama `Canvas::` di crate `inti` (satu sumber dengan runtime LLVM).
+pub use ::inti::canvas::{inti, lanjut, layan, matek, pena, png, png_baca};
+#[cfg(test)] #[allow(dead_code)] #[path = "../../inti/src/canvas/png_baca.rs"] mod uji_png_baca;
 #[cfg(feature = "canvas")]
 #[cfg_attr(target_os = "android", path = "jendela_android.rs")]
 pub mod jendela;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod web;
 
-pub use inti::*;
+pub use self::inti::*;
 pub use layan::{Kanvas, NilaiK, MODE_KANVAS, TOMBOL, kenali_tombol, pesan_ukuran_bukan_angka};
 
 /// Tampilan sebuah kanvas: jendela `"tab"` dan peramban `"web"`. Mode `"polos"`/`"png"` tidak butuh apa pun di sini.

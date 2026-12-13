@@ -2037,24 +2037,25 @@ fn tiap_fungsi_lapis_bernama_builtin_yang_ada() {
     assert!(salah.is_empty(), "fungsi lapis tanpa builtin bernama sama: {:?}", salah);
 }
 
-/// Runtime LLVM memakai SALINAN berkas yang belum pindah ke crate `inti/`; keduanya harus sama bita demi bita.
+/// Berkas bersama tinggal di crate `inti/` saja; salinan di `src/` atau `runtime/src/` akan menyimpang diam-diam
+/// (`canvas/mod.rs` sengaja milik tiap pemakai: jendela dan jembatan nilainya berbeda).
 #[test]
-fn salinan_di_runtime_identik() {
-    assert!(include_str!("../src/kripto_inti.rs") == include_str!("../runtime/src/kripto_inti.rs"),
-        "runtime/src/kripto_inti.rs berbeda dari src/kripto_inti.rs — salin ulang: cp src/kripto_inti.rs runtime/src/");
-    // `Canvas::` tanpa jembatan: gambar dan kalimat galatnya satu definisi untuk empat mesin.
-    for (asli, salinan, isi_asli, isi_salinan) in [
-        ("src/canvas/inti.rs", "runtime/src/canvas/inti.rs", include_str!("../src/canvas/inti.rs"), include_str!("../runtime/src/canvas/inti.rs")),
-        ("src/canvas/layan.rs", "runtime/src/canvas/layan.rs", include_str!("../src/canvas/layan.rs"), include_str!("../runtime/src/canvas/layan.rs")),
-        ("src/canvas/lanjut.rs", "runtime/src/canvas/lanjut.rs", include_str!("../src/canvas/lanjut.rs"), include_str!("../runtime/src/canvas/lanjut.rs")),
-        ("src/canvas/pena.rs", "runtime/src/canvas/pena.rs", include_str!("../src/canvas/pena.rs"), include_str!("../runtime/src/canvas/pena.rs")),
-        ("src/canvas/png.rs", "runtime/src/canvas/png.rs", include_str!("../src/canvas/png.rs"), include_str!("../runtime/src/canvas/png.rs")),
-        ("src/canvas/png_baca.rs", "runtime/src/canvas/png_baca.rs", include_str!("../src/canvas/png_baca.rs"), include_str!("../runtime/src/canvas/png_baca.rs")),
-        ("src/numerik_inti.rs", "runtime/src/numerik_inti.rs", include_str!("../src/numerik_inti.rs"), include_str!("../runtime/src/numerik_inti.rs")),
-        ("src/web_inti.rs", "runtime/src/web_inti.rs", include_str!("../src/web_inti.rs"), include_str!("../runtime/src/web_inti.rs")),
-    ] {
-        assert!(isi_asli == isi_salinan, "{} berbeda dari {} — salin ulang: cp {} {}", salinan, asli, asli, salinan);
+fn berkas_inti_tidak_disalin() {
+    fn telusuri(dir: &std::path::Path, akar: &std::path::Path, hasil: &mut Vec<std::path::PathBuf>) {
+        for e in std::fs::read_dir(dir).unwrap() {
+            let p = e.unwrap().path();
+            if p.is_dir() { telusuri(&p, akar, hasil) } else { hasil.push(p.strip_prefix(akar).unwrap().to_path_buf()) }
+        }
     }
+    let akar = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut berkas = Vec::new();
+    telusuri(&akar.join("inti/src"), &akar.join("inti/src"), &mut berkas);
+    assert!(berkas.len() >= 25, "inti/src cuma {} berkas — terbaca?", berkas.len());
+    let salinan: Vec<String> = berkas.iter()
+        .filter(|r| !matches!(r.to_str(), Some("lib.rs" | "canvas/mod.rs")))
+        .flat_map(|r| ["src", "runtime/src"].map(|d| akar.join(d).join(r)))
+        .filter(|p| p.exists()).map(|p| p.display().to_string()).collect();
+    assert!(salinan.is_empty(), "salinan berkas inti/ (hapus, pakai `pub use inti::..`): {:?}", salinan);
 }
 
 #[test]

@@ -89,6 +89,12 @@ pub static PAKAI_JEMBATAN: std::sync::atomic::AtomicBool = std::sync::atomic::At
 pub static JEMBATAN_CADANGAN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Pustaka jembatan ikut ditautkan biner biasa (bukan `--bebas`): SATU jawaban untuk penaut dan tabel terjemah.
+/// Pustaka jembatan mengekspor `jrg_jembatan_terjemah_<SIDIK>` milik `jrgc` ini (`terjemah::SIDIK`)?
+fn punya_sidik(lib: &Path) -> bool {
+    let nama = format!("jrg_jembatan_terjemah_{:016x}", terjemah::SIDIK);
+    std::fs::read(lib).is_ok_and(|isi| isi.windows(nama.len()).any(|w| w == nama.as_bytes()))
+}
+
 pub(crate) fn jembatan_ditautkan() -> bool {
     PAKAI_JEMBATAN.load(std::sync::atomic::Ordering::Relaxed) || JEMBATAN_CADANGAN.load(std::sync::atomic::Ordering::Relaxed)
 }
@@ -646,10 +652,12 @@ pub fn ensure_jembatan_untuk(verbose: bool, sasaran: Option<(&str, &Path, &Path)
             let mut kini = SystemTime::UNIX_EPOCH;
             terbaru(&dir.join("src"), &mut kini);
             terbaru(&dir.parent().unwrap_or(&dir).join("src"), &mut kini);
+            terbaru(&dir.parent().unwrap_or(&dir).join("inti/src"), &mut kini);
             if let Ok(b) = std::fs::metadata(dir.parent().unwrap_or(&dir).join("build.rs")).and_then(|m| m.modified()) {
                 if b > kini { kini = b; }
             }
-            kini > t
+            // Sidik terjemah lain (stempel waktu disentuh, berkas dipulihkan) = penaut menolak; bangun ulang saja.
+            kini > t || !punya_sidik(&lib)
         }
     };
     if perlu {

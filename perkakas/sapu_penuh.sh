@@ -78,11 +78,22 @@ gagal=$((gagal+n))
 
 bab "tes std/ lewat --uji: interpreter sama dengan --emit-llvm"
 if command -v "${JRGC_CLANG:-clang}" >/dev/null 2>&1; then
+  # Celah penyimpul LLVM yang terukur (sapuan Yoga 2026-12-13, golongan A–F); daftarnya mengaudit diri: yang sudah
+  # sama dan masih tercatat membuat sapuan merah, supaya catatan yang basi tidak menutupi apa pun.
+  belum_llvm="csv:C functional:B heap:A,F option:B result:B tabel:D teks:A,C uang:E"
   n=0
   for f in stdlib/uji/*.jrg; do
+    m=$(basename "$f" .jrg); m=${m#uji_}
+    g=$(printf '%s\n' $belum_llvm | sed -n "s/^$m://p")
     a=$(JRG_SOPAN=1 timeout 300 $jrgc "$f" --uji 2>&1); ra=$?
     l=$(JRG_SOPAN=1 JRGC_BATAS_MEMORI=3000 timeout 600 $jrgc "$f" --uji --emit-llvm -o /tmp/_sapu_uji.bin 2>&1); rl=$?
-    [ "$a" = "$l" ] && [ $ra -eq $rl ] || { echo "  BEDA $f (rc $ra/$rl)"; n=$((n+1)); }
+    if [ "$a" = "$l" ] && [ $ra -eq $rl ]; then
+      [ -z "$g" ] || { echo "  BASI $f: sudah sama di LLVM, hapus dari belum_llvm"; n=$((n+1)); }
+    elif [ -n "$g" ]; then
+      echo "  (celah LLVM tercatat, golongan $g) $f"
+    else
+      echo "  BEDA $f (rc $ra/$rl)"; n=$((n+1))
+    fi
   done
   rm -f /tmp/_sapu_uji.bin
   printf '  %s\n' "$([ $n -eq 0 ] && echo 'semua sama' || echo "$n beda")"

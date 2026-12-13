@@ -3200,7 +3200,7 @@ pub extern "C" fn jrg_acak63() -> i64 {
 }
 
 // ── `json::` untuk backend LLVM: pengurai/penyandi bersama atas nilai bertag ──
-// `Canvas::` tanpa jembatan (dan saran field `json::merge`): `kompres`/`saran_inti` dari crate `inti`; `canvas/` selain `mod.rs`/`matek.rs` SALINAN PERSIS milik `jrgc`.
+// `Canvas::` tanpa jembatan (dan saran field `json::merge`): `kompres`/`saran_inti`/`canvas` dari crate `inti`.
 #[allow(unused_imports)]
 use inti::kompres;
 #[allow(unused_imports)]
@@ -3211,8 +3211,8 @@ mod canvas;
 use inti::nilai_k;
 #[allow(unused_imports)]
 use inti::kalimat_inti;
-#[allow(dead_code)]
-mod numerik_inti;
+#[allow(unused_imports)]
+use inti::numerik_inti;
 #[allow(unused_imports)]
 use inti::teks_inti;
 #[allow(unused_imports)]
@@ -3227,8 +3227,8 @@ use inti::url_inti;
 use inti::toml_inti;
 #[allow(unused_imports)]
 use inti::form_inti;
-#[allow(dead_code)]
-mod web_inti;
+#[allow(unused_imports)]
+use inti::web_inti;
 #[allow(unused_imports)]
 use inti::jalur_inti;
 #[allow(unused_imports)]
@@ -3239,15 +3239,9 @@ mod mini;
 use inti::json_inti;
 #[allow(unused_imports)]
 use inti::kutip_inti;
-// `kripto_inti.rs` SALINAN PERSIS `src/kripto_inti.rs`; di sini tanpa jalur perangkat keras.
-#[allow(dead_code)]
-mod kripto_inti;
-mod kripto_cepat {
-    pub fn sha256(_: &mut [u32; 8], _: &[u8]) -> bool { false }
-    pub fn aes_ada() -> bool { false }
-    pub fn aes_sandi(_: &[u8; 16], _: &[[u8; 16]; 15]) -> [u8; 16] { unreachable!() }
-    pub fn aes_buka(_: &[u8; 16], _: &[[u8; 16]; 15]) -> [u8; 16] { unreachable!() }
-}
+// `kripto_inti`: crate `inti` tanpa fitur `std`, jadi tanpa jalur perangkat keras (`kripto_cepat_kosong.rs`).
+#[allow(unused_imports)]
+use inti::kripto_inti;
 
 /// `lapis::os(31, a, b, (n << 5) | op)` untuk `crypto::` (tabel op di `crypto_os` lapis): byte masuk dan keluar
 /// sebagai heksadesimal, `b` = dua teks bersambung dengan `n` byte pertama milik yang pertama. Galat = -1 + kalimat.

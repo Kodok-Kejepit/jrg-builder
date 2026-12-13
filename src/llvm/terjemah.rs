@@ -12,12 +12,14 @@ const UNIT: &[(&str, &str, &str)] = &[
     unit!("jaga_stack", "src/llvm/jaga_stack.c"), unit!("korutin_wasm", "src/llvm/korutin_wasm.c"),
     unit!("android", "src/llvm/android.c"), unit!("lebar", "src/llvm/lebar.c"), unit!("ryu", "src/llvm/ryu.c"),
     unit!("pecahan", "src/llvm/pecahan.c"), unit!("pecahan128", "src/llvm/pecahan128.c"),
-    unit!("numerik_inti", "runtime/src/numerik_inti.rs"), unit!("web_inti", "runtime/src/web_inti.rs"),
-    unit!("kripto_inti", "runtime/src/kripto_inti.rs"),
-    unit!("canvas", "runtime/src/canvas/mod.rs"), unit!("canvas", "runtime/src/canvas/layan.rs"),
-    unit!("canvas", "runtime/src/canvas/png_baca.rs"), unit!("canvas", "runtime/src/canvas/png.rs"),
-    unit!("canvas", "runtime/src/canvas/inti.rs"), unit!("canvas", "runtime/src/canvas/lanjut.rs"),
-    unit!("canvas", "runtime/src/canvas/pena.rs"), unit!("canvas", "runtime/src/canvas/matek.rs"),
+    unit!("numerik_inti", "inti/src/numerik_inti.rs"), unit!("web_inti", "inti/src/web_inti.rs"),
+    unit!("kripto_inti", "inti/src/kripto_inti.rs"), unit!("kripto_cepat", "inti/src/kripto_cepat.rs"),
+    unit!("kripto_cepat", "inti/src/kripto_cepat_kosong.rs"),
+    unit!("canvas", "runtime/src/canvas/mod.rs"), unit!("canvas", "inti/src/canvas/mod.rs"),
+    unit!("canvas", "inti/src/canvas/layan.rs"),
+    unit!("canvas", "inti/src/canvas/png_baca.rs"), unit!("canvas", "inti/src/canvas/png.rs"),
+    unit!("canvas", "inti/src/canvas/inti.rs"), unit!("canvas", "inti/src/canvas/lanjut.rs"),
+    unit!("canvas", "inti/src/canvas/pena.rs"), unit!("canvas", "inti/src/canvas/matek.rs"),
     unit!("arsip_inti", "inti/src/arsip_inti.rs"), unit!("form_inti", "inti/src/form_inti.rs"),
     unit!("gzip_inti", "inti/src/gzip_inti.rs"), unit!("jalur_inti", "inti/src/jalur_inti.rs"),
     unit!("json_inti", "inti/src/json_inti.rs"), unit!("kalimat_inti", "inti/src/kalimat_inti.rs"),
@@ -182,7 +184,7 @@ mod uji {
                 }
             }
         }
-        for dir in ["runtime/src", "runtime/src/canvas", "inti/src", "src/llvm"] {
+        for dir in ["runtime/src", "runtime/src/canvas", "inti/src", "inti/src/canvas", "src/llvm"] {
             for e in std::fs::read_dir(akar.join(dir)).unwrap().flatten() {
                 let p = format!("{}/{}", dir, e.file_name().to_string_lossy());
                 let jenis = p.ends_with(".rs") && !dir.starts_with("src") || p.ends_with(".c");

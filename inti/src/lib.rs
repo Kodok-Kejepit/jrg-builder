@@ -2,8 +2,20 @@
 // Tiap modul cuma merujuk modul di crate ini (`crate::x`); kedua pemakai mengekspornya ulang di akarnya.
 #![no_std]
 extern crate alloc;
+// Fitur `std` (dinyalakan `jrgc`): jalur perangkat keras `kripto_cepat` dan method pecahan bawaan untuk `canvas`.
+#[cfg(feature = "std")]
+extern crate std;
 
 pub mod arsip_inti;
+pub mod canvas;
+#[cfg(feature = "std")]
+pub mod kripto_cepat;
+#[cfg(not(feature = "std"))]
+#[path = "kripto_cepat_kosong.rs"]
+pub mod kripto_cepat;
+pub mod kripto_inti;
+pub mod numerik_inti;
+pub mod web_inti;
 pub mod form_inti;
 pub mod gzip_inti;
 pub mod jalur_inti;

@@ -198,7 +198,8 @@ fn ensure_wasm_rt(verbose: bool) -> Result<PathBuf, String> {
         Err(_) => true,
         Ok(t) => {
             let mut kini = std::time::SystemTime::UNIX_EPOCH;
-            for d in [akar.join("src"), induk.join("runtime").join("src"), induk.join("jembatan").join("src"), induk.join("src")] {
+            for d in [akar.join("src"), induk.join("runtime").join("src"), induk.join("jembatan").join("src"), induk.join("src"),
+                      induk.join("inti").join("src")] {
                 terbaru(&d, &mut kini);
             }
             if let Ok(b) = std::fs::metadata(induk.join("build.rs")).and_then(|m| m.modified()) { if b > kini { kini = b; } }

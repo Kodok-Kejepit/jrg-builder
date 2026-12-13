@@ -3,14 +3,9 @@
 // galat dan aturan tiap method ada di berkas bersama (`inti`, `layan`, ...), salinan persis milik `jrgc`.
 #![allow(dead_code)]
 
-pub mod matek;
-pub mod inti;
-pub mod layan;
-pub mod lanjut;
-pub mod pena;
-pub mod png;
-pub mod png_baca;
-pub use inti::*;
+// Berkas bersama `Canvas::` di crate `inti` (satu sumber dengan `jrgc`).
+pub use ::inti::canvas::{inti, lanjut, layan, matek, pena, png, png_baca};
+pub use self::inti::*;
 
 use alloc::format;
 use alloc::string::{String, ToString};
