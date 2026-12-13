@@ -542,6 +542,13 @@ impl Codegen {
                 let buram = |t: &JrgType| matches!(t, JrgType::Struct(_) | JrgType::Enum(_) | JrgType::Tuple(_));
                 let golongan = |t: &JrgType| match t {
                     JrgType::Array(..) | JrgType::Slice(_) => 1, JrgType::Dict(_) | JrgType::DictCampur(_) => 2, _ => 0 };
+                let isi_beda = |a: &JrgType, b: &JrgType| match (a, b) {
+                    (JrgType::Array(x, _) | JrgType::Slice(x), JrgType::Array(y, _) | JrgType::Slice(y)) => {
+                        let (x, y) = (super::codegen_any::luruh(x), super::codegen_any::luruh(y));
+                        x != y && x != JrgType::Never && y != JrgType::Never
+                    }
+                    _ => false,
+                };
                 // Varian enum lewat path (`modul::Enum::V(..)`, `Enum::V`): golongannya sudah jelas
                 // walau tipe lengkapnya belum terbaca di sini.
                 let varian = |e: &Expr| -> Option<JrgType> {
@@ -566,6 +573,9 @@ impl Codegen {
                             return Some(JrgType::Array(Box::new(JrgType::Any), elems.len() as u64)),
                         // Wadah bersama yang bukan wadah sejenis (`[[1, 2], "z"]`, `[[1], {"a": 1}]`): bertag.
                         Some(t) if golongan(&t) != golongan(&et) && golongan(&t) + golongan(&et) > 0 =>
+                            return Some(JrgType::Array(Box::new(JrgType::Any), elems.len() as u64)),
+                        // Dua array berisi jenis lain (`[kol, rupa]`, `[]int` dan `[]string`): bertag, seperti penurunnya.
+                        Some(t) if golongan(&t) == 1 && golongan(&et) == 1 && isi_beda(&t, &et) =>
                             return Some(JrgType::Array(Box::new(JrgType::Any), elems.len() as u64)),
                         _ => {}
                     }

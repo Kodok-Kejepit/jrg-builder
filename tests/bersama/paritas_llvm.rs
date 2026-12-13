@@ -7594,4 +7594,38 @@ pub fn main() {
     wok(m, jumlah(g), jumlah(d))
 }
 "#),
+    // Golongan C sapuan std/ (Yoga): `[]` ke parameter tanpa anotasi memakai jenis elemen situs lain di badan yang
+    // sama, selain itu bertag (dulu `[]int`, badan `len(r)` ditolak); `var` modul `[]` yang diisi nilai bertipe tak
+    // terbaca jadi bertag; literal dua array berisi jenis lain (`[kol, rupa]`) bertag walau tempatnya bertipe.
+    ("[] ke parameter tanpa anotasi, var modul kosong, array berisi jenis lain", r#"
+package main
+var H = []
+fn total(baris) {
+    var n = 0
+    for _, r in baris { n = n + len(r) }
+    return n
+}
+fn sendiri(baris) {
+    var n = 0
+    for _, r in baris { n = n + len(r) }
+    return n
+}
+fn isi(o) {
+    match o { Option::Some(a) => { H = [a, a] }, Option::None => {} }
+    return H
+}
+fn peta(s) {
+    var kol = []
+    var rupa = []
+    for i, c in s { kol = kol + [i]; rupa = rupa + [str(c)] }
+    return [kol, rupa]
+}
+pub fn main() {
+    wok(total([["a", "b"], ["c"]]), total([]))
+    wok(sendiri([]))
+    wok(isi(Option::Some([1, 2])), len(isi(Option::None)))
+    let p = peta("ab")
+    wok(p, len(p[0]), p[1][1])
+}
+"#),
 ];

@@ -347,6 +347,9 @@ impl Codegen {
                 // Teks bersama angka/bool tidak pernah bisa jadi tipe petunjuknya: bertag, bukan ditolak.
                 (Some(_), Some(ts)) if ts.iter().any(|t| *t == JrgType::Str)
                     && ts.iter().any(|t| t.is_numeric() || *t == JrgType::Bool) => Some(JrgType::Any),
+                // Array-array berisi jenis lain (`[kol, rupa]`): bertag juga walau petunjuknya array satu jenis.
+                (Some(_), Some(ts)) if ts.iter().all(|t| matches!(t, JrgType::Array(..)))
+                    && satukan_literal(&ts) == JrgType::Any => Some(JrgType::Any),
                 _ => None,
             }
         } else { dari_literal };

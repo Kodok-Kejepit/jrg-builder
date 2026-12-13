@@ -652,7 +652,7 @@ impl Codegen {
         // Badannya milik unit fungsi itu: nama tingkat atas di dalamnya dicari di sana.
         let unit = self.unit_simbol_dari(simbol);
         let lama = std::mem::replace(&mut self.unit_kini, unit);
-        let (peta, _) = super::infer::tipe_argumen_dan_paruh(self, b, &lokal, &subst);
+        let (peta, _, _) = super::infer::tipe_argumen_dan_paruh(self, b, &lokal, &subst);
         let mut hasil = peta.get(&nama).filter(|ts| ts.len() == jumlah).cloned();
         if hasil.is_none() && dalam < 4 {
             let mut terusan = Vec::new();
@@ -826,6 +826,13 @@ impl Codegen {
                             _ => None,
                         };
                         self.codegen_expr(&args[i], harap_fn.as_ref())?
+                    }
+                    // `[]` ke parameter tanpa anotasi: elemennya dari situs lain di badan ini, selain itu bertag —
+                    // `int` bawaan membuat badan yang memakai elemennya (`len(r)`) ditolak padahal tak pernah jalan.
+                    (Expr::Array { elems, .. }, _) if elems.is_empty() && petunjuk.is_none()
+                        && matches!(p.ty, TypeExpr::Inferred) => {
+                        let el = self.koleksi_arg.get(&(name.to_string(), i)).cloned().unwrap_or(JrgType::Any);
+                        self.codegen_expr(&args[i], Some(&JrgType::Slice(Box::new(el))))?
                     }
                     _ => self.codegen_expr(&args[i], petunjuk.as_ref())?,
                 };

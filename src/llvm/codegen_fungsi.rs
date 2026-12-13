@@ -110,9 +110,9 @@ impl Codegen {
         }
         let arg_kini = match &*decl.body {
             FnBody::Block(b) => super::infer::tipe_argumen_dan_paruh(self, b, &lokal_param, subst),
-            _ => (HashMap::new(), HashMap::new()),
+            _ => (HashMap::new(), HashMap::new(), HashMap::new()),
         };
-        let (arg_kini, paruh_kini) = arg_kini;
+        let (arg_kini, paruh_kini, koleksi_kini) = arg_kini;
         // Dict kosong yang diisi belakangan ikut ke tabel yang sama, dan begitu juga
         // lokal skalar yang tipenya berganti — ketiganya persoalan yang sama: tipe …
         if let FnBody::Block(b) = &*decl.body {
@@ -128,6 +128,7 @@ impl Codegen {
         }
         let arg_lama = std::mem::replace(&mut self.tipe_argumen, arg_kini);
         let paruh_lama = std::mem::replace(&mut self.paruh_result, paruh_kini);
+        let koleksi_lama = std::mem::replace(&mut self.koleksi_arg, koleksi_kini);
         // `var rec = nil` yang kemudian diisi closure: tipenya diambil dari
         // penugasan itu, sebelum slotnya dibuat.
         let vfn = self.tipe_var_dari_closure(decl, subst, &self.tipe_argumen.clone());
@@ -313,6 +314,7 @@ impl Codegen {
         self.ret_ditebak = ditebak_lama;
         self.tipe_argumen = arg_lama;
         self.paruh_result = paruh_lama;
+        self.koleksi_arg = koleksi_lama;
         Ok(())
     }
 

@@ -690,7 +690,11 @@ pub(crate) fn paruh_konstruktor(
 pub(crate) struct Kumpulan {
     arg: HashMap<String, Vec<JrgType>>,
     paruh: PetaParuh,
+    koleksi: PetaKoleksi,
 }
+
+/// Tipe elemen array yang diserahkan situs LAIN di badan yang sama ke `(fungsi, posisi)`: petunjuk untuk `[]`.
+pub type PetaKoleksi = HashMap<(String, usize), JrgType>;
 
 pub fn tipe_argumen_pemanggilan(
     cg: &Codegen, b: &crate::parser::Block, lokal: &Lokal, subst: &TypeSubst,
@@ -704,9 +708,9 @@ pub type PetaParuh = HashMap<(String, usize), (Option<JrgType>, Option<JrgType>)
 /// Sama dengan [`tipe_argumen_pemanggilan`], plus paruh `Result`/`Option`.
 pub fn tipe_argumen_dan_paruh(
     cg: &Codegen, b: &crate::parser::Block, lokal: &Lokal, subst: &TypeSubst,
-) -> (HashMap<String, Vec<JrgType>>, PetaParuh) {
+) -> (HashMap<String, Vec<JrgType>>, PetaParuh, PetaKoleksi) {
     use crate::parser::{Expr, ForStmt, MatchBody, Stmt};
-    let mut out = Kumpulan { arg: HashMap::new(), paruh: HashMap::new() };
+    let mut out = Kumpulan { arg: HashMap::new(), paruh: HashMap::new(), koleksi: HashMap::new() };
 
     pub(crate) fn di_ekspr(
         cg: &Codegen, e: &Expr, lokal: &Lokal, subst: &TypeSubst,
@@ -742,6 +746,12 @@ pub fn tipe_argumen_dan_paruh(
                                     .or_insert((None, None));
                                 if slot.0.is_none() { slot.0 = t; }
                                 if slot.1.is_none() { slot.1 = e; }
+                            }
+                            let kosong = matches!(a, Expr::Array { elems, .. } if elems.is_empty());
+                            if !kosong && !out.koleksi.contains_key(&(n.to_string(), i)) {
+                                if let Some(JrgType::Array(el, _) | JrgType::Slice(el)) = cg.tipe_ekspresi(a, lokal, subst, "") {
+                                    out.koleksi.insert((n.to_string(), i), *el);
+                                }
                             }
                         }
                     }
@@ -870,7 +880,7 @@ pub fn tipe_argumen_dan_paruh(
     }
 
     di_blok(cg, b, lokal, subst, &mut out);
-    (out.arg, out.paruh)
+    (out.arg, out.paruh, out.koleksi)
 }
 
 /// Panggilan `g(…, nama, …)` di dalam `b`: fungsi bernama yang MENERIMA `nama` sebagai
@@ -971,10 +981,13 @@ impl Codegen {
 
         let nilai = ditugasi.get(nama)?;
         let mut semua: Vec<JrgType> = Vec::new();
+        let mut tak_terbaca = false;
         for (e, t_saat_itu) in nilai {
             let lokal = Lokal::new();
             let t = t_saat_itu.clone()
                 .or_else(|| self.tipe_ekspresi(e, &lokal, &subst, ""));
+            let kosong = matches!(e, crate::parser::Expr::Array { elems, .. } if elems.is_empty());
+            if t.is_none() && !kosong && super::infer_tumbuh::elemen_didorong(e, nama).is_empty() { tak_terbaca = true; }
             if let Some(t) = t {
                 let elem = match t {
                     JrgType::Array(x, n) if n > 0 => Some(*x),
@@ -998,6 +1011,8 @@ impl Codegen {
                 if !semua.contains(&t) { semua.push(t); }
             }
         }
+        // Diisi nilai yang tipenya tak terbaca di sini (`X = [a, b]` dari pola lintas modul): bertag, bukan `int` tebakan.
+        if semua.is_empty() && tak_terbaca { semua.push(JrgType::Any); }
         *hasil = semua.clone();
         semua.into_iter().next()
     }

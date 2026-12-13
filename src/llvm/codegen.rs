@@ -232,6 +232,7 @@ pub struct Codegen {
     /// Paruh `Result`/`Option` per (nama fungsi, posisi argumen), dikumpulkan
     /// dari SEMUA situs panggilan di badan yang sedang diturunkan.
     pub paruh_result: super::infer::PetaParuh,
+    pub koleksi_arg: super::infer::PetaKoleksi,
     /// Nama yang sedang diikat oleh `let`/`var` yang nilainya sedang
     /// diturunkan — supaya closure di sisi kanannya tahu ia akan dipanggil
     /// dengan nama apa.
@@ -463,6 +464,7 @@ impl Codegen {
             tangkapan: std::collections::HashSet::new(),
             tipe_argumen: HashMap::new(),
             paruh_result: HashMap::new(),
+            koleksi_arg: HashMap::new(),
             nama_diikat: None,
             situs_lapis: None,
             param_closure: HashMap::new(),
