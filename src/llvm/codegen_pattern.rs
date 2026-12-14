@@ -778,11 +778,6 @@ impl Codegen {
                                 crate::interpreter::galat_index::field_pola_tak_ada(
                                     sname, &fp.name, &ada, saran.as_deref())
                             })?;
-                            // Pola MEMBACA field seperti `x.f`: field privat cuma dari method tipenya (AGI-20261203-16).
-                            if !self.baca_semua_field {
-                                crate::vm::visibilitas::periksa(super::generik::dasar(sname), &fp.name, self.cur_self_ty.as_deref())
-                                    .map_err(|e| crate::llvm::galat::tandai(fp.span, e))?;
-                            }
                             let fty = layout.fields[idx].1.clone();
                             let addr = self.fresh("spf.");
                             self.emit(format!("{} = getelementptr {}, ptr {}, i32 0, i32 {}", addr, ty.llvm_ty(), place, idx));

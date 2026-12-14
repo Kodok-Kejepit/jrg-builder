@@ -1,6 +1,8 @@
 // Tabel bersama `tests/llvm_parity.rs` dan `tests/jit_parity.rs`; disisipkan lewat `include!`.
 
 const PARITAS_LLVM: &[(&str, &str)] = &[
+    // AGI-20261203-16: sub-pola literal atas field privat di modul pemiliknya — `--vm`/`--jit` dulu menolaknya sendirian.
+    ("pola: sub-pola literal atas field privat di modul pemiliknya", "package main\nstruct Brankas {\n pub label: string,\n pin: int,\n}\nimpl Brankas {\n fn buat() -> Brankas { return Brankas { label: \"utama\", pin: 1337 } }\n}\npub fn main() {\n let b = Brankas::buat()\n wok(match b { Brankas { pin: 1337 } => \"cocok\", _ => \"tidak\" })\n wok(match b { Brankas { pin: 7 } => \"cocok\", _ => \"tidak\" })\n}\n"),
     // AGI-20261203-16, sisi positif: pola atas field privat di method tipenya (dan turunannya), field `pub` dari luar.
     ("pola: field privat dari method sendiri dan turunan", r#"package main
 struct Brankas {

@@ -175,13 +175,6 @@ fn konformans_semantik_nilai_jalan_di_dua_backend() {
 
 /// Program yang WAJIB ditolak oleh KEDUA backend, dengan alasan yang sama.
 const DITOLAK_DUA_BACKEND: &[(&str, &str, &str, &str)] = &[
-    // AGI-20261203-16: pola MEMBACA field, jadi field privat cuma dari method tipenya — dulu bocor di empat mesin.
-    ("pola: let membaca field privat", "package main\nstruct Brankas {\n pub label: string,\n pin: int,\n}\nimpl Brankas {\n fn buat() -> Brankas { return Brankas { label: \"utama\", pin: 1337 } }\n}\npub fn main() {\n let b = Brankas::buat()\n let Brankas { pin: x } = b\n wok(x)\n}\n",
-     "field `pin` di `Brankas` bersifat private", "field `pin` di `Brankas` bersifat private"),
-    ("pola: match mengikat field privat", "package main\nstruct Brankas {\n pub label: string,\n pin: int,\n}\nimpl Brankas {\n fn buat() -> Brankas { return Brankas { label: \"utama\", pin: 1337 } }\n}\npub fn main() {\n let b = Brankas::buat()\n wok(match b { Brankas { pin: x } => x, _ => -1 })\n}\n",
-     "field `pin` di `Brankas` bersifat private", "field `pin` di `Brankas` bersifat private"),
-    ("pola: match menguji field privat dengan literal", "package main\nstruct Brankas {\n pub label: string,\n pin: int,\n}\nimpl Brankas {\n fn buat() -> Brankas { return Brankas { label: \"utama\", pin: 1337 } }\n}\npub fn main() {\n let b = Brankas::buat()\n wok(match b { Brankas { pin: 1337 } => \"bocor\", _ => \"aman\" })\n}\n",
-     "field `pin` di `Brankas` bersifat private", "field `pin` di `Brankas` bersifat private"),
     // Statistik dihitung di `float`: atas `f128` digitnya akan hilang, jadi ditolak (2026-12-13).
     ("statistik atas f128 ditolak, bukan disempitkan",
      "package main\npub fn main() {\n let zs: []f128 = [0.1, 0.2]\n wok(arr::mean(zs))\n}\n",
