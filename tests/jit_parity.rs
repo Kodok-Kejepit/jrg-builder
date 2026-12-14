@@ -5620,3 +5620,68 @@ fn f32_tetap_menyempit_di_jit() {
     let j = jalankan(F32_SEMPIT, &["--jit"], &[STRES, ("JRG_JIT_STRES", "1"), ("JRG_JIT_LOG", "ringkas")]);
     assert!(j.stderr.contains("lebar"), "{}", j.stderr);
 }
+
+/// AGI-20261203-15: alamat elemen tercatat (`elem_tb`) yang lahir sesudah blok lain mengganti lariknya dulu dipakai
+/// lagi atas larik yang sudah dilepas (UAF baca dan tulis); potret penyimpanan kini harus sama.
+#[test]
+fn alamat_elemen_basi_tidak_dipakai_sesudah_larik_diganti() {
+    let src = r#"fn uaf_baca(i: int, k: int) -> int {
+    var a = [10, 20, 30, 40]
+    var s = 0
+    var j = 0
+    while j < k {
+        if j != 1 {
+            if j == 2 {
+                return a[i]
+            } else {
+                s = s + a[i]
+            }
+        } else {
+            a = [99, 88, 77, 66]
+            s = s + a[1]
+        }
+        j = j + 1
+    }
+    return s
+}
+
+fn uaf_tulis(i: int, k: int) -> (int, int) {
+    var a = [10, 20, 30, 40]
+    var s = 0
+    var j = 0
+    while j < k {
+        if j != 1 {
+            if j == 2 {
+                a[i] = 777
+                return (a[0], a[i])
+            } else {
+                s = s + a[i]
+            }
+        } else {
+            a = [99, 88, 77, 66]
+            s = s + a[1]
+        }
+        j = j + 1
+    }
+    return (0, s)
+}
+
+fn main() {
+    var t = 0
+    while t < 6 {
+        let r1 = uaf_baca(0, 3)
+        let r2 = uaf_tulis(0, 3)
+        if t == 5 {
+            wok("uaf_baca=" + str(r1) + " uaf_tulis=" + str(r2))
+        }
+        t = t + 1
+    }
+}
+"#;
+    let i = jalankan(src, &[], &[]);
+    assert_eq!(i.stdout, "uaf_baca=99 uaf_tulis=(777, 777)");
+    for env in [&[][..], &[STRES][..]] {
+        let j = jalankan(src, &["--jit"], env);
+        assert_eq!((i.sukses, &i.stdout), (j.sukses, &j.stdout), "--jit {:?}", env);
+    }
+}

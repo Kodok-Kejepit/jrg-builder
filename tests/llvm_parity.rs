@@ -1038,6 +1038,11 @@ const BELUM_DIDUKUNG_LLVM: &[(&str, &str, &str)] = &[
 
 /// `(nama, program, kata-kunci-interpreter, kata-kunci-llvm)`
 const DITOLAK_INTERP_DAN_LLVM: &[(&str, &str, &str, &str)] = &[
+    // AGI-20261203-16: pola membaca field privat dari luar method tipenya; LLVM menolaknya saat kompilasi.
+    ("pola: let membaca field privat (llvm)", "package main\nstruct Brankas {\n pub label: string,\n pin: int,\n}\nimpl Brankas {\n fn buat() -> Brankas { return Brankas { label: \"utama\", pin: 1337 } }\n}\npub fn main() {\n let b = Brankas::buat()\n let Brankas { pin: x } = b\n wok(x)\n}\n",
+     "field `pin` di `Brankas` bersifat private", "field `pin` di `Brankas` bersifat private"),
+    ("pola: match menguji field privat dengan literal (llvm)", "package main\nstruct Brankas {\n pub label: string,\n pin: int,\n}\nimpl Brankas {\n fn buat() -> Brankas { return Brankas { label: \"utama\", pin: 1337 } }\n}\npub fn main() {\n let b = Brankas::buat()\n wok(match b { Brankas { pin: 1337 } => \"bocor\", _ => \"aman\" })\n}\n",
+     "field `pin` di `Brankas` bersifat private", "field `pin` di `Brankas` bersifat private"),
     // #1368: `task::cancel`/`task::id` ditolak semua mesin dengan satu kalimat — LLVM dulu "belum mengimplementasikannya".
     ("task::cancel dengan kalimat bersama", "package main\npub fn main() {\n let t = Task::spawn(|| 1)\n task::cancel(t)\n}\n",
      "tidak pernah benar-benar membatalkan", "tidak pernah benar-benar membatalkan"),

@@ -444,6 +444,10 @@ impl Compiler {
                         } else {
                             ar::pesan_kurang(&full, arity_hof, Some(arity_hof), args.len(), ar::tanda_tangan(&full))
                         };
+                        // Argumennya dievaluasi dulu, seperti pintu native: efek sampingnya terjadi (AGI-20261203-14).
+                        for (i, a) in args.iter().enumerate() {
+                            self.dgn_temp(i, |c| c.compile_expr(a))?;
+                        }
                         let ci = self.chunk.add_constant(VmValue::str(&pesan));
                         self.chunk.emit_arg(OpCode::Const, ci);
                         self.chunk.emit(OpCode::Panic);

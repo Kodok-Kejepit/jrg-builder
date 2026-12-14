@@ -67,7 +67,8 @@ struct Penurun<'a, 'b> {
     memo_teks: Vec<(usize, StackSlot)>,
     /// Alamat elemen larik sebaris yang baru dibaca/ditulis, per (lokal, indeks): `a[i] = a[i] + x` tidak menghitung
     /// alamat, batas dan tag elemennya dua kali. Variabelnya: sah, alamat. Tak berlaku bersama tembolok lariknya.
-    elem_tb: Vec<(usize, Value, Variable, Variable)>,
+    /// `(rel, indeks, sah, alamat, potret)`: potret `ok`/`d`/`n` tembolok larik saat alamatnya dihitung.
+    elem_tb: Vec<(usize, Value, Variable, Variable, [Variable; 3])>,
     /// Nilai 128 bit yang pasti perluasan nol dari 64 bit: 64 bit bawahnya, dan apakah bit 63-nya pasti nol (jadi juga
     /// muat sebagai bulat bertanda). Cek "muat 64 bit" atasnya tidak perlu.
     zext: std::collections::HashMap<u32, (Value, bool)>,
@@ -480,21 +481,29 @@ impl Penurun<'_, '_> {
             let nol = self.i64c(0);
             return (e, nol);
         }
-        let (ok, el) = match self.elem_tb.iter().find(|(r, i, ..)| *r == rel && *i == iv) {
-            Some(&(_, _, ok, el)) => (ok, el),
+        let (ok, el, potret) = match self.elem_tb.iter().find(|(r, i, ..)| *r == rel && *i == iv) {
+            Some(&(_, _, ok, el, potret)) => (ok, el, potret),
             None => {
-                let (ok, el) = (self.b.declare_var(types::I64), self.b.declare_var(types::I64));
+                let mut v = || self.b.declare_var(types::I64);
+                let (ok, el, potret) = (v(), v(), [v(), v(), v()]);
                 let nol = self.i64c(0);
-                self.b.def_var(ok, nol);
-                self.b.def_var(el, nol);
-                self.elem_tb.push((rel, iv, ok, el));
-                (ok, el)
+                for x in [ok, el, potret[0], potret[1], potret[2]] { self.b.def_var(x, nol); }
+                self.elem_tb.push((rel, iv, ok, el, potret));
+                (ok, el, potret)
             }
         };
         let (pakai, hitung, lanjut) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
         for _ in 0..3 { self.b.append_block_param(lanjut, types::I64); }
+        // Entri yang lahir sesudah blok lain (lebih awal di RPO) mengganti lariknya tidak pernah dinolkan di sana; potret
+        // penyimpanan yang berbeda dari tembolok larik kini berarti alamatnya basi (AGI-20261203-15).
         let okv = self.b.use_var(ok);
-        self.b.ins().brif(okv, pakai, &[], hitung, &[]);
+        let mut sah = self.b.ins().icmp_imm(IntCC::NotEqual, okv, 0);
+        for (x, kini) in potret.into_iter().zip([tb.0.ok, tb.0.d, tb.0.n]) {
+            let (a, b) = (self.b.use_var(x), self.b.use_var(kini));
+            let sama = self.b.ins().icmp(IntCC::Equal, a, b);
+            sah = self.b.ins().band(sah, sama);
+        }
+        self.b.ins().brif(sah, pakai, &[], hitung, &[]);
         self.b.switch_to_block(pakai);
         // Tembolok larik lokal ini pasti terisi selama alamatnya tercatat (`elem_lupa` mengikuti `larik_tak_pasti`).
         let (e, okt, satu) = (self.b.use_var(el), self.b.use_var(tb.0.ok), self.i64c(1));
@@ -508,13 +517,17 @@ impl Penurun<'_, '_> {
         let satu = self.i64c(1);
         self.b.def_var(ok, satu);
         self.b.def_var(el, p[0]);
+        for (x, kini) in potret.into_iter().zip([tb.0.ok, tb.0.d, tb.0.n]) {
+            let v = self.b.use_var(kini);
+            self.b.def_var(x, v);
+        }
         (crate::jit::turun::Elemen { el: p[0], ok: p[1] }, p[2])
     }
 
     /// Alamat elemen tercatat tidak berlaku lagi: semuanya, atau milik lokal `rel` saja.
     fn elem_lupa(&mut self, rel: Option<usize>) {
         let nol = self.i64c(0);
-        for (r, _, ok, _) in self.elem_tb.clone() { if rel.is_none_or(|x| x == r) { self.b.def_var(ok, nol); } }
+        for (r, _, ok, ..) in self.elem_tb.clone() { if rel.is_none_or(|x| x == r) { self.b.def_var(ok, nol); } }
     }
 
     /// Semua tembolok larik sebaris tidak berlaku lagi.

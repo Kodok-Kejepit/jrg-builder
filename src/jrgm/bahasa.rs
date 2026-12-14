@@ -336,6 +336,7 @@ fn kumpul(dir: &Path, ekstensi: &[&str], keluar: &mut Vec<PathBuf>) {
         let p = e.path();
         let nama = e.file_name().to_string_lossy().to_string();
         if p.is_dir() {
+            if !super::dependensi::direktori_asli(&p) { continue; }
             if nama.starts_with('.') || ["target", "node_modules", "vendor", "__pycache__"].contains(&nama.as_str()) { continue; }
             kumpul(&p, ekstensi, keluar);
         } else if p.extension().and_then(|x| x.to_str()).map_or(false, |x| ekstensi.contains(&x)) {

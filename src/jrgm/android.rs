@@ -123,7 +123,11 @@ fn kumpul_proyek(dir: &Path, awalan: &str, abaikan: &[String], keluar: &mut Vec<
         if dilewati(&nama) { continue; }
         let di = if awalan.is_empty() { nama.clone() } else { format!("{}/{}", awalan, nama) };
         if diabaikan(&di, abaikan) { continue; }
-        if p.is_dir() { kumpul_proyek(&p, &di, abaikan, keluar) } else { keluar.push((di, p)) }
+        if p.is_dir() {
+            if super::dependensi::direktori_asli(&p) { kumpul_proyek(&p, &di, abaikan, keluar) }
+        } else {
+            keluar.push((di, p))
+        }
     }
 }
 

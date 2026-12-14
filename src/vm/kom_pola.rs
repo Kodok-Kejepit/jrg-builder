@@ -260,7 +260,7 @@ impl Compiler {
                 for field in fields {
                     self.chunk.emit_arg(OpCode::LoadLocal, target_slot as u32);
                     let field_name = self.chunk.add_name(&field.name);
-                    self.chunk.emit_arg(OpCode::GetField, field_name);
+                    self.chunk.emit_arg(crate::vm::visibilitas::opcode_get(&field.name), field_name);
                     let field_slot = self.slot_berikutnya();
                     self.define_local("__struct_field__");
                     bindings.push("__struct_field__".to_string());
@@ -722,6 +722,15 @@ impl Compiler {
                 };
                 let nama_field: Vec<String> = fields.iter().map(|f| f.name.clone()).collect();
                 self.emit_cek_struct(&target, expected_name, &nama_field, failures);
+                // Pola MEMBACA field seperti `x.f`: field privat cuma dari method tipenya (AGI-20261203-16).
+                for field in fields {
+                    if crate::vm::visibilitas::perlu_diperiksa(&field.name) {
+                        self.emit_pattern_source(&target);
+                        let ni = self.chunk.add_name(&field.name);
+                        self.chunk.emit_arg(OpCode::GetFieldPrivat, ni);
+                        self.chunk.emit(OpCode::Pop);
+                    }
+                }
                 for field in fields {
                     self.emit_pattern_field_check(&target, &field.name, failures);
                     let field_source = PatternSource::Field(

@@ -277,6 +277,15 @@ impl Interpreter {
                             return Err(crate::interpreter::galat_index::field_pola_tak_ada(
                                 &nama, &f.name, &ada, saran.as_deref()));
                         }
+                        // Pola MEMBACA field seperti `x.f`: field privat cuma dari method tipenya (AGI-20261203-16).
+                        if matches!(val, Value::Struct { .. }) {
+                            let diri = self.ruang_kini.as_deref().map(|s| s.as_str());
+                            for f in fields {
+                                if let Err(Signal::RuntimeError(e)) = self.check_field_access_as(val, &f.name, diri) {
+                                    return Err(e.message);
+                                }
+                            }
+                        }
                     }
                 }
                 let kosong = Value::Nil;

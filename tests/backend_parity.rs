@@ -175,6 +175,13 @@ fn konformans_semantik_nilai_jalan_di_dua_backend() {
 
 /// Program yang WAJIB ditolak oleh KEDUA backend, dengan alasan yang sama.
 const DITOLAK_DUA_BACKEND: &[(&str, &str, &str, &str)] = &[
+    // AGI-20261203-16: pola MEMBACA field, jadi field privat cuma dari method tipenya — dulu bocor di empat mesin.
+    ("pola: let membaca field privat", "package main\nstruct Brankas {\n pub label: string,\n pin: int,\n}\nimpl Brankas {\n fn buat() -> Brankas { return Brankas { label: \"utama\", pin: 1337 } }\n}\npub fn main() {\n let b = Brankas::buat()\n let Brankas { pin: x } = b\n wok(x)\n}\n",
+     "field `pin` di `Brankas` bersifat private", "field `pin` di `Brankas` bersifat private"),
+    ("pola: match mengikat field privat", "package main\nstruct Brankas {\n pub label: string,\n pin: int,\n}\nimpl Brankas {\n fn buat() -> Brankas { return Brankas { label: \"utama\", pin: 1337 } }\n}\npub fn main() {\n let b = Brankas::buat()\n wok(match b { Brankas { pin: x } => x, _ => -1 })\n}\n",
+     "field `pin` di `Brankas` bersifat private", "field `pin` di `Brankas` bersifat private"),
+    ("pola: match menguji field privat dengan literal", "package main\nstruct Brankas {\n pub label: string,\n pin: int,\n}\nimpl Brankas {\n fn buat() -> Brankas { return Brankas { label: \"utama\", pin: 1337 } }\n}\npub fn main() {\n let b = Brankas::buat()\n wok(match b { Brankas { pin: 1337 } => \"bocor\", _ => \"aman\" })\n}\n",
+     "field `pin` di `Brankas` bersifat private", "field `pin` di `Brankas` bersifat private"),
     // Statistik dihitung di `float`: atas `f128` digitnya akan hilang, jadi ditolak (2026-12-13).
     ("statistik atas f128 ditolak, bukan disempitkan",
      "package main\npub fn main() {\n let zs: []f128 = [0.1, 0.2]\n wok(arr::mean(zs))\n}\n",
@@ -10669,5 +10676,18 @@ fn aturan_l_konstan_f32_di_dua_mesin() {
         assert!(h.sukses, "vm={}: {}", vm, h.keluaran);
         assert_eq!(h.keluaran, "0.020000001 1.0 0.02 0.020000001\n0.020000001 0.1 0.3333333333333333333333333333333333",
             "vm={}", vm);
+    }
+}
+
+/// AGI-20261203-14: HOF bawaan beraritas salah mengevaluasi argumennya dulu (efek sampingnya terjadi), lalu gagal —
+/// `--vm` dulu langsung gagal tanpa menjalankan `efek()`.
+#[test]
+fn hof_beraritas_salah_mengevaluasi_argumennya_dulu() {
+    let src = "package main\nfn efek() -> []int {\n wok(\"EFEK_JALAN\")\n return [1, 2]\n}\npub fn main() {\n let _ = arr::map(efek())\n}\n";
+    for vm in [false, true] {
+        let h = jalankan(src, vm);
+        assert!(!h.sukses, "vm={}: harusnya gagal", vm);
+        assert_eq!(h.keluaran, "EFEK_JALAN", "vm={}: efek samping argumen harus terjadi sebelum gagal", vm);
+        assert!(jalankan_keluaran_penuh(src, vm).contains("arr::map"), "vm={}: kalimat harus menyebut arr::map", vm);
     }
 }

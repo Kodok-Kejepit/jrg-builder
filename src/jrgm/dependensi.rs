@@ -24,13 +24,26 @@ pub(crate) fn graf_dependensi(akar: &Path) -> Result<Vec<Simpul>, String> { graf
 /// Sama, ditambah `[dev-dependencies]` milik akar (untuk `jrgm test`/`lint`).
 pub(crate) fn graf_dependensi_dev(akar: &Path) -> Result<Vec<Simpul>, String> { graf(akar, true) }
 
-fn graf(akar: &Path, dev: bool) -> Result<Vec<Simpul>, String> {
+/// Keadaan `jrgm update`: dependensi git yang dilewati graf dimajukan ke commit terbaru rev-nya.
+pub(crate) struct Segar {
+    pub(crate) nama: Option<String>,
+    pub(crate) sudah: Vec<String>,
+    pub(crate) maju: usize,
+    pub(crate) tetap: usize,
+    pub(crate) cocok: bool,
+}
+
+fn graf(akar: &Path, dev: bool) -> Result<Vec<Simpul>, String> { graf_segar(akar, dev, None) }
+
+/// Satu penelusur untuk `build`/`run`/`lint` dan `jrgm update`, jadi penjaga graf (repositori lokal dari paket git, path
+/// keluar salinan, siklus) berlaku sama — `update` dulu menelusuri sendiri tanpa ketiganya (AGI-20261203-17).
+pub(crate) fn graf_segar(akar: &Path, dev: bool, mut segar: Option<&mut Segar>) -> Result<Vec<Simpul>, String> {
     fn kanonik(p: &Path) -> PathBuf { p.canonicalize().unwrap_or_else(|_| p.to_path_buf()) }
 
     fn turun(
         akar: &Path, kedalaman: usize, jalur: &mut Vec<(String, PathBuf)>,
         terlihat: &mut Vec<PathBuf>, keluar: &mut Vec<Simpul>, kunci: &mut super::git::Kunci, dev: bool,
-        batas: Option<&Path>,
+        batas: Option<&Path>, mut segar: Option<&mut Segar>,
     ) -> Result<(), String> {
         let m = Manifest::load(akar)?;
         let mut semua = m.dependencies.clone();
@@ -44,8 +57,29 @@ fn graf(akar: &Path, dev: bool) -> Result<Vec<Simpul>, String> {
                 }
             }
             if let Some((url, rev)) = &d.git {
-                d.akar = super::git::siapkan(kunci, &d.nama, url, rev, false)
+                let mut lama = None;
+                let mut segarkan = false;
+                if let Some(sg) = segar.as_deref_mut() {
+                    let kunci_ini = format!("{} @ {}", url, rev);
+                    if !sg.sudah.contains(&kunci_ini) {
+                        sg.sudah.push(kunci_ini);
+                        lama = Some(kunci.cari(url, rev).map(str::to_string));
+                        segarkan = sg.nama.as_deref().map_or(true, |n| n == d.nama);
+                        sg.cocok |= sg.nama.as_deref() == Some(d.nama.as_str());
+                    }
+                }
+                d.akar = super::git::siapkan(kunci, &d.nama, url, rev, segarkan)
                     .map_err(|e| format!("dependency `{}`: {}", d.nama, e))?;
+                if let (Some(lama), Some(sg)) = (lama, segar.as_deref_mut()) {
+                    let baru = kunci.cari(url, rev).unwrap_or("").to_string();
+                    if lama.as_deref() == Some(baru.as_str()) {
+                        sg.tetap += 1;
+                    } else {
+                        sg.maju += 1;
+                        crate::cetak_t!("  {} {} -> {}", d.nama, lama.as_deref().map_or("(baru)", |l| &l[..12.min(l.len())]),
+                            &baru[..12.min(baru.len())]);
+                    }
+                }
             }
             let k = kanonik(&d.akar);
             // Paket dari git cuma boleh menunjuk path di dalam salinannya sendiri, bukan berkas pemakai.
@@ -93,7 +127,7 @@ fn graf(akar: &Path, dev: bool) -> Result<Vec<Simpul>, String> {
             terlihat.push(k.clone());
             let b = if d.git.is_some() { Some(k.clone()) } else { batas.map(Path::to_path_buf) };
             jalur.push((d.nama.clone(), k));
-            turun(&d.akar, kedalaman + 1, jalur, terlihat, keluar, kunci, false, b.as_deref())?;
+            turun(&d.akar, kedalaman + 1, jalur, terlihat, keluar, kunci, false, b.as_deref(), segar.as_deref_mut())?;
             jalur.pop();
         }
         Ok(())
@@ -106,7 +140,7 @@ fn graf(akar: &Path, dev: bool) -> Result<Vec<Simpul>, String> {
     let mut jalur = vec![(nama_akar, kanonik(akar))];
     let mut terlihat = Vec::new();
     let mut kunci = super::git::Kunci::baca(akar)?;
-    turun(akar, 1, &mut jalur, &mut terlihat, &mut keluar, &mut kunci, dev, None)?;
+    turun(akar, 1, &mut jalur, &mut terlihat, &mut keluar, &mut kunci, dev, None, segar.as_deref_mut())?;
     kunci.simpan()?;
     Ok(keluar)
 }
@@ -164,6 +198,12 @@ pub(crate) fn tambah_path_dependensi_dev(akar: &Path, v: &mut Vec<std::path::Pat
     Ok(())
 }
 
+/// Direktori sungguhan, bukan tautan simbolik ke direktori: penelusur `jrgm` tidak mengikuti tautan, karena `src/x -> ..`
+/// membuat berkas yang sama terkumpul sampai batas kernel (AGI-20261203-18).
+pub(crate) fn direktori_asli(p: &Path) -> bool {
+    std::fs::symlink_metadata(p).map_or(false, |m| m.is_dir())
+}
+
 /// Mengumpulkan tiap `.jrg` di bawah sebuah direktori, rekursif.
 pub(crate) fn kumpul_jrg(dir: &Path, keluar: &mut Vec<PathBuf>) {
     let Ok(baca) = std::fs::read_dir(dir) else { return };
@@ -171,6 +211,7 @@ pub(crate) fn kumpul_jrg(dir: &Path, keluar: &mut Vec<PathBuf>) {
     isi.sort();
     for p in isi {
         if p.is_dir() {
+            if !direktori_asli(&p) { continue; }
             // `target/` isinya keluaran build, bukan sumber orang.
             if p.file_name().map_or(false, |n| n == "target") { continue; }
             kumpul_jrg(&p, keluar);

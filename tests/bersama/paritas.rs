@@ -2,6 +2,35 @@
 // dibaca `backend_parity.rs` dan `llvm_parity.rs` lewat `include!`, jadi satu tabel dua tes.
 
 const PARITAS: &[(&str, &str)] = &[
+    // AGI-20261203-16, sisi positif: pola atas field privat di method tipenya (dan turunannya), field `pub` dari luar.
+    ("pola: field privat dari method sendiri dan turunan", r#"package main
+struct Brankas {
+    pub label: string,
+    pin: int,
+}
+impl Brankas {
+    fn buat() -> Brankas { return Brankas { label: "utama", pin: 1337 } }
+    fn cocok(self, n: int) -> bool {
+        let Brankas { pin: p } = self
+        match self {
+            Brankas { pin: 1337 } => p == n,
+            _ => false,
+        }
+    }
+}
+struct Anak: Brankas { warna: string }
+impl Anak {
+    fn intip(self) -> int { let Anak { pin: q, .. } = self
+        return q }
+}
+pub fn main() {
+    let b = Brankas::buat()
+    let Brankas { label: l, .. } = b
+    let m = match b { Brankas { label: "utama" } => "pub-ok", _ => "?" }
+    wok(l, m, b.cocok(1337))
+    wok(Anak::intip(Anak { label: "a", pin: 7, warna: "merah" }))
+}
+"#),
     // Bulat yang tak terwakili `f128` dibandingkan TEPAT (diukur Yoga 2026-12-13: dulu dibulatkan, `n == m` benar).
     ("bulat raksasa lawan f128 dibandingkan tepat", r#"pub fn main() {
     let n: i128 = 100000000000000000000000000000000001

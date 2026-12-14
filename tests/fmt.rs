@@ -3051,6 +3051,23 @@ fn dependensi_git_tidak_bisa_disisipi() {
     let pusat3 = terbit("tarik", Some(&format!("[dependencies]\nrahasia2 = {{ git = \"{}\" }}", pusat)));
     let (ok, t) = jalan(&a, &["add", "tarik", "--git", &pusat3, "--version", "0.1.0"]);
     assert!(!ok && t.contains("repositori lokal"), "{}", t);
+    // AGI-20261203-17: `jrgm update` menelusuri graf lewat penjaga yang sama dengan `run`; dulu menelusuri sendiri.
+    let sebelum = std::fs::read_to_string(a.join("jrgm.toml")).unwrap();
+    let kunci_sebelum = std::fs::read_to_string(a.join("jrgm.lock")).ok();
+    for (dep, harus) in [
+        (format!("tarik = {{ git = \"{}\", version = \"0.1.0\" }}", pusat3), "repositori lokal"),
+        (format!("lompat = {{ git = \"{}\", version = \"0.1.0\" }}", pusat2), "di luar salinan"),
+        ("diri = { path = \".\" }".to_string(), "melingkar"),
+    ] {
+        std::fs::write(a.join("jrgm.toml"), m.replace("[dependencies]", &format!("[dependencies]\n{}", dep))).unwrap();
+        let (ok, t) = jalan(&a, &["update"]);
+        assert!(!ok && t.contains(harus), "update {}: {}", dep, t);
+    }
+    std::fs::write(a.join("jrgm.toml"), &sebelum).unwrap();
+    match kunci_sebelum {
+        Some(k) => std::fs::write(a.join("jrgm.lock"), k).unwrap(),
+        None => { let _ = std::fs::remove_file(a.join("jrgm.lock")); }
+    }
     let pusat4 = terbit("tautan", Some("[dependencies]\n"));
     let b = akar.join("tautan");
     #[cfg(unix)]
@@ -3140,5 +3157,28 @@ fn paket_python_tidak_jadi_opsi_pip() {
         let o = Command::new(&jrgc).arg(akar.join("a.jrg")).args(m).output().unwrap();
         assert_eq!(String::from_utf8_lossy(&o.stdout).trim(), "false true", "{:?}", m);
     }
+    let _ = std::fs::remove_dir_all(&akar);
+}
+
+/// AGI-20261203-18: penelusur berkas `jrgm` tidak turun ke tautan simbolik direktori — `src/loop -> ..` dulu
+/// membuat `lint`/`fmt` memproses berkas yang sama 41 kali dan `check` proyek C gagal di penaut.
+#[cfg(unix)]
+#[test]
+fn penelusur_jrgm_tidak_mengikuti_tautan_direktori() {
+    let akar = std::env::temp_dir().join(format!("jrg_tautan_dir_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&akar);
+    std::fs::create_dir_all(&akar).unwrap();
+    let jalan = |dir: &Path, args: &[&str]| {
+        let o = Command::new(jrgm()).args(args).current_dir(dir).env("JRG_SOPAN", "1").env("JRG_BAHASA", "id")
+            .output().unwrap();
+        (o.status.success(), String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr))
+    };
+    assert!(jalan(&akar, &["new", "putar"]).0);
+    let p = akar.join("putar");
+    let (lint, fmt) = (jalan(&p, &["lint"]), jalan(&p, &["fmt"]));
+    assert!(lint.0 && fmt.0 && lint.1.contains("lint:"), "{:?} {:?}", lint, fmt);
+    std::os::unix::fs::symlink("..", p.join("src/loop")).unwrap();
+    assert_eq!(jalan(&p, &["lint"]), lint, "lint mengikuti tautan direktori");
+    assert_eq!(jalan(&p, &["fmt"]), fmt, "fmt mengikuti tautan direktori");
     let _ = std::fs::remove_dir_all(&akar);
 }
