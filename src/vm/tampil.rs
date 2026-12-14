@@ -173,11 +173,29 @@ impl Vm {
     /// Ubah tiap argumen yang punya hook jadi string, di tempat.
     pub(crate) fn siapkan_argumen_cetak(&mut self, args: &mut [VmValue]) -> VmResult<()> {
         for a in args.iter_mut() {
-            if Self::mungkin_punya_hook(a) {
+            // Tanpa struct/enum di dalamnya tidak mungkin berkait: dibiarkan ke `Display` yang berpenjaga stack
+            // (`tampil` rekursif; `str(a)` atas larik sejuta tingkat dulu kehabisan stack).
+            if Self::mungkin_punya_hook(a) && Self::memuat_tipe(a) {
                 *a = VmValue::str(self.tampil(a)?);
             }
         }
         Ok(())
+    }
+
+    /// Ada struct atau enum di dalam `v`? Ditelusuri TANPA rekursi.
+    fn memuat_tipe(v: &VmValue) -> bool {
+        let mut tumpuk = vec![v.clone()];
+        while let Some(x) = tumpuk.pop() {
+            match &x {
+                VmValue::Map(m) => {
+                    if m.nama_tipe().is_some() { return true; }
+                    tumpuk.extend(m.lock().unwrap().values().cloned());
+                }
+                VmValue::Array(a) | VmValue::Tuple(a) => tumpuk.extend(a.lock().unwrap().iter().cloned()),
+                _ => {}
+            }
+        }
+        false
     }
 
     /// Ubah sebuah nilai jadi teks seperti yang dilihat pengguna.

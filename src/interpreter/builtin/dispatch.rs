@@ -167,7 +167,7 @@ impl Interpreter {
             // teks "nil" di sini dan "" di `--vm`.
             ToStr if args.is_empty() => runtime_err!("{}", crate::interpreter::pesan_butuh_nilai("str()")),
             // Lewat kait `to_string` seperti tiap jalur tampil lain; dulu `Display` polos (temuan Bayu 2026-12-14).
-            ToStr   => { let t = self.tampil(&fst(&args))?; Ok(Value::teks(t)) }
+            ToStr   => { let t = self.tampil_atas(&fst(&args))?; Ok(Value::teks(t)) }
             ToList if args.is_empty() => runtime_err!("{}", crate::interpreter::pesan_butuh_nilai("list()")),
             ToList  => match fst(&args) {
                 Value::Array(a)  => Ok(Value::Array(a)),

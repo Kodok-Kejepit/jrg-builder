@@ -150,9 +150,34 @@ impl Interpreter {
         let mut out = String::new();
         for (i, v) in args.iter().enumerate() {
             if i > 0 { out.push(' '); }
-            out.push_str(&self.tampil(v)?);
+            out.push_str(&self.tampil_atas(v)?);
         }
         Ok(out)
+    }
+
+    /// Pintu masuk tampil: nilai tanpa struct/enum di dalamnya tidak mungkin berkait, jadi lewat `Display` yang berpenjaga
+    /// stack — `tampil` rekursif, dan larik sejuta tingkat dulu membuat `str(a)` kehabisan stack.
+    pub(crate) fn tampil_atas(&mut self, v: &Value) -> Result<String, Signal> {
+        if !Self::mungkin_punya_hook(v) || !Self::memuat_tipe(v) { return Ok(format!("{}", v)); }
+        self.tampil(v)
+    }
+
+    /// Ada struct (bukan `dict`) atau enum di dalam `v`? Ditelusuri TANPA rekursi.
+    fn memuat_tipe(v: &Value) -> bool {
+        let mut tumpuk = vec![v];
+        while let Some(x) = tumpuk.pop() {
+            match x {
+                Value::Struct { name, fields } => {
+                    if name != "dict" { return true; }
+                    tumpuk.extend(fields.values());
+                }
+                Value::Enum { .. } => return true,
+                Value::Array(a) => tumpuk.extend(a.iter()),
+                Value::Tuple(t) => tumpuk.extend(t.iter()),
+                _ => {}
+            }
+        }
+        false
     }
 }
 
