@@ -112,23 +112,27 @@ impl Desimal {
         return Desimal { nilai: n, skala: s }
     }
 
+    /// Kait `+`: jumlah tepat, skala yang lebih besar; `int` diterima.
     pub fn add(self, b) {
         let o = _desimal("desimal +", b)
         let s = math::max(self.skala, o.skala)
         return Desimal { nilai: self.ke_skala(s).nilai + o.ke_skala(s).nilai, skala: s }
     }
 
+    /// Kait `-`: selisih tepat, skala yang lebih besar; `int` diterima.
     pub fn sub(self, b) {
         let o = _desimal("desimal -", b)
         let s = math::max(self.skala, o.skala)
         return Desimal { nilai: self.ke_skala(s).nilai - o.ke_skala(s).nilai, skala: s }
     }
 
+    /// Kait `*`: hasil kali tepat, skala dijumlahkan; `int` diterima.
     pub fn mul(self, b) {
         let o = _desimal("desimal *", b)
         return Desimal { nilai: self.nilai * o.nilai, skala: self.skala + o.skala }
     }
 
+    /// Kait `-` prefix.
     pub fn neg(self) { return Desimal { nilai: -self.nilai, skala: self.skala } }
 
     /// `/` sengaja tidak ada: hasil bagi biasanya tak berhingga digitnya. Tulis skala dan modenya.
@@ -154,12 +158,14 @@ impl Desimal {
         return 0
     }
 
+    /// Kait `==`: sama nilainya, skala tidak ikut (`1.0 == 1.00`).
     pub fn eq(self, b) {
         let t = typeof(b)
         if t != "int" && t != "Desimal" && !str::ends_with(t, "Desimal") { return false }
         return self.cmp(b) == 0
     }
 
+    /// Apakah nilainya nol.
     pub fn nol(self) { return self.nilai == 0 }
 
     /// Bentuk teks dengan titik desimal, seluruh skalanya: `dari("0.10")` → "0.10".
@@ -177,5 +183,6 @@ impl Desimal {
         return depan + s[0:k] + "." + s[k:len(s)]
     }
 
+    /// Kait tampil: sama dengan `teks()`.
     pub fn to_string(self) -> string { return self.teks() }
 }

@@ -1,0 +1,53 @@
+package main
+import "std/trie"
+
+fn pesan(f) { return tangkap(f).unwrap_err().pesan }
+
+fn test_pasang_ambil() {
+    var t = trie::baru()
+    t = t.pasang("kopi", 1)
+    t = t.pasang("kopiah", 2)
+    t = t.pasang("kota", 3)
+    assert_eq(t.jumlah, 3)
+    assert_eq(t.ambil("kopi"), Some(1))
+    assert_eq(t.ambil("kop"), None)
+    assert_eq(t.ambil("kopikopi"), None)
+    assert(t.ada("kota"))
+    assert(!t.ada("ko"))
+    t = t.pasang("kopi", 10)
+    assert_eq(t.ambil("kopi"), Some(10))
+    assert_eq(t.jumlah, 3)
+    t = t.pasang("", 0)
+    assert(t.ada(""))
+    assert_eq(trie::baru().ambil(""), None)
+}
+
+fn test_awalan_urut() {
+    let t = trie::dari([("kota", 1), ("kopi", 2), ("kopiah", 3), ("buku", 4), ("ko", 5)])
+    assert_eq(t.awalan("kop"), ["kopi", "kopiah"])
+    assert_eq(t.awalan("ko"), ["ko", "kopi", "kopiah", "kota"])
+    assert_eq(t.awalan("x"), [])
+    assert_eq(t.kata(), ["buku", "ko", "kopi", "kopiah", "kota"])
+    let u = trie::dari([("árbol", 1), ("ábaco", 2)])
+    assert_eq(u.awalan("á"), ["ábaco", "árbol"])
+}
+
+fn test_hapus() {
+    var t = trie::dari([("a", 1), ("ab", 2)])
+    t = t.hapus("a")
+    assert(!t.ada("a"))
+    assert(t.ada("ab"))
+    assert_eq(t.jumlah, 1)
+    assert_eq(t.kata(), ["ab"])
+    assert(str::contains(pesan(|| t.hapus("a")), "tidak ada"))
+    assert(str::contains(pesan(|| t.hapus("zz")), "tidak ada"))
+}
+
+fn test_awalan_terpanjang() {
+    let t = trie::dari([("di", 1), ("dia", 2), ("diam", 3)])
+    assert_eq(t.awalan_terpanjang("diamlah"), Some("diam"))
+    assert_eq(t.awalan_terpanjang("diap"), Some("dia"))
+    assert_eq(t.awalan_terpanjang("d"), None)
+    assert_eq(t.awalan_terpanjang("x"), None)
+    assert(str::contains(pesan(|| t.ada(5)), "harus teks"))
+}

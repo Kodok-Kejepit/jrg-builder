@@ -1,0 +1,154 @@
+package std_bitset
+
+// `bitset` — himpunan bilangan 0..n−1 sebagai deret bit, 32 bit per kata supaya sama di `int` 64 dan 128 bit.
+// Nilai, bukan pegangan: tiap pengubah menjawab bitset baru (`b = b.pasang(3)`, memindah `b`, linear).
+// Indeks mengikuti aturan larik: negatif dihitung dari belakang, di luar batas gagal keras.
+
+const _LEBAR = 32
+const _PENUH = 4294967295
+
+pub struct Bitset {
+    pub panjang: int,
+    kata: array,
+}
+
+/// Bitset `n` bit, semuanya 0.
+pub fn baru(n) {
+    if typeof(n) != "int" || n < 0 { panik("bitset::baru: panjang harus bulat 0 atau lebih, dapat " + str(n)) }
+    return Bitset { panjang: n, kata: arr::fill(0, (n + _LEBAR - 1) / _LEBAR) }
+}
+
+/// Bitset `n` bit dengan bit di `indeks` menyala.
+pub fn dari(n, indeks) {
+    var b = baru(n)
+    for _, i in indeks { b = b.pasang(i) }
+    return b
+}
+
+fn _sama_panjang(siapa, a, b) {
+    if a.panjang != b.panjang {
+        panik(siapa + ": panjang beda (" + str(a.panjang) + " lawan " + str(b.panjang) + ")")
+    }
+}
+
+fn _hitung32(x0) {
+    var x = x0
+    var n = 0
+    while x != 0 {
+        x = x & (x - 1)
+        n = n + 1
+    }
+    return n
+}
+
+impl Bitset {
+    fn _letak(self, siapa, i) {
+        if typeof(i) != "int" { panik(siapa + ": indeks harus bulat, dapat `" + typeof(i) + "`") }
+        var j = i
+        if j < 0 { j = j + self.panjang }
+        if j < 0 || j >= self.panjang {
+            panik(siapa + ": indeks " + str(i) + " di luar batas — panjangnya " + str(self.panjang))
+        }
+        return j
+    }
+
+    /// Apakah bit `i` menyala.
+    pub fn ada(self, i) {
+        let j = self._letak("bitset.ada", i)
+        return (self.kata[j / _LEBAR] >> (j % _LEBAR)) & 1 == 1
+    }
+
+    /// Nyalakan bit `i`.
+    pub fn pasang(self, i) {
+        let j = self._letak("bitset.pasang", i)
+        var b = self
+        b.kata[j / _LEBAR] = b.kata[j / _LEBAR] | (1 << (j % _LEBAR))
+        return b
+    }
+
+    /// Matikan bit `i`.
+    pub fn hapus(self, i) {
+        let j = self._letak("bitset.hapus", i)
+        var b = self
+        b.kata[j / _LEBAR] = b.kata[j / _LEBAR] & (_PENUH ^ (1 << (j % _LEBAR)))
+        return b
+    }
+
+    /// Balik bit `i`.
+    pub fn balik(self, i) {
+        let j = self._letak("bitset.balik", i)
+        var b = self
+        b.kata[j / _LEBAR] = b.kata[j / _LEBAR] ^ (1 << (j % _LEBAR))
+        return b
+    }
+
+    /// Jumlah bit yang menyala.
+    pub fn hitung(self) {
+        var n = 0
+        for _, w in self.kata { n = n + _hitung32(w) }
+        return n
+    }
+
+    /// Apakah tidak ada bit yang menyala.
+    pub fn kosong(self) { return self.hitung() == 0 }
+
+    /// Indeks bit yang menyala, urut naik.
+    pub fn indeks(self) {
+        var hasil = []
+        for k, w in self.kata {
+            if w != 0 {
+                for _, t in 0.._LEBAR {
+                    if (w >> t) & 1 == 1 { hasil = hasil + [k * _LEBAR + t] }
+                }
+            }
+        }
+        return hasil
+    }
+
+    /// Gabungan (OR).
+    pub fn atau(self, b) {
+        _sama_panjang("bitset.atau", self, b)
+        var c = self
+        for k, w in b.kata { c.kata[k] = c.kata[k] | w }
+        return c
+    }
+
+    /// Irisan (AND).
+    pub fn dan(self, b) {
+        _sama_panjang("bitset.dan", self, b)
+        var c = self
+        for k, w in b.kata { c.kata[k] = c.kata[k] & w }
+        return c
+    }
+
+    /// Beda simetris (XOR).
+    pub fn xor(self, b) {
+        _sama_panjang("bitset.xor", self, b)
+        var c = self
+        for k, w in b.kata { c.kata[k] = c.kata[k] ^ w }
+        return c
+    }
+
+    /// Bit di `self` yang tidak ada di `b`.
+    pub fn kecuali(self, b) {
+        _sama_panjang("bitset.kecuali", self, b)
+        var c = self
+        for k, w in b.kata { c.kata[k] = c.kata[k] & (_PENUH ^ w) }
+        return c
+    }
+
+    /// Kait `==`: himpunan bit yang menyala sama.
+    pub fn eq(self, b) {
+        if !str::ends_with(typeof(b), "Bitset") { return false }
+        return self.panjang == b.panjang && self.kata == b.kata
+    }
+
+    /// `"0101…"`, bit 0 paling kiri.
+    pub fn to_string(self) -> string {
+        var s = ""
+        for _, i in 0..self.panjang {
+            if self.ada(i) { s = s + "1" } else { s = s + "0" }
+        }
+        return s
+    }
+}

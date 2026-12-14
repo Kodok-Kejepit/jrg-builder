@@ -81,18 +81,23 @@ impl Matriks {
         return m
     }
 
+    /// Baris ke-`i` sebagai larik.
     pub fn ambil_baris(self, i) { return self.isi[i] }
 
+    /// Kolom ke-`j` sebagai larik.
     pub fn ambil_kolom(self, j) { return arr::map(self.isi, |r| r[j]) }
 
+    /// Isi matriks sebagai larik baris.
     pub fn larik(self) { return self.isi }
 
+    /// Transpos `n × m`.
     pub fn transpos(self) {
         var t = []
         for _, j in 0..self.kolom { t = t + [self.ambil_kolom(j)] }
         return Matriks { baris: self.kolom, kolom: self.baris, isi: t }
     }
 
+    /// Jumlah elemen demi elemen; ukuran beda gagal keras.
     pub fn tambah(self, b) {
         _ukuran_sama("matriks.tambah", self, b)
         var m = self
@@ -102,6 +107,7 @@ impl Matriks {
         return m
     }
 
+    /// Selisih elemen demi elemen; ukuran beda gagal keras.
     pub fn kurang(self, b) {
         _ukuran_sama("matriks.kurang", self, b)
         var m = self
@@ -136,6 +142,7 @@ impl Matriks {
         return Matriks { baris: self.baris, kolom: b.kolom, isi: hasil }
     }
 
+    /// Ukuran dan isi sama persis.
     pub fn sama(self, b) { return self.baris == b.baris && self.kolom == b.kolom && self.isi == b.isi }
 
     /// Determinan. Matriks yang semua elemennya bulat dihitung TEPAT (Bareiss, pembagian selalu habis);
@@ -185,6 +192,7 @@ impl Matriks {
         return Ok(arr::map(h.unwrap(), |r| r[n]))
     }
 
+    /// Baris-baris berkurung, kolom rata kanan.
     pub fn to_string(self) -> string {
         return str::join(arr::map(self.isi, |r| str(r)), "\n")
     }

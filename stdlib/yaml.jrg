@@ -1,0 +1,568 @@
+package std_yaml
+
+// `yaml` — subset YAML yang AMAN: tanpa anchor/alias/tag, tanpa bentuk yang dibaca lain oleh pengurai lain.
+// Bentuk ambigu (`no`, `010`, `1:30`, kunci kembar, tab di indentasi) jadi `Err`, tidak pernah ditebak.
+// Kelas celah dan alasannya: dokumentasi/src/stdlib/yaml.md.
+
+const _DALAM_MAKS = 64
+const _NORWEGIA = ["yes", "no", "on", "off", "y", "n"]
+const _BLOK = ["|", "|-", ">", ">-"]
+
+fn _galat(nomor, pesan) { panik("yaml: baris " + str(nomor) + ": " + pesan) }
+
+fn _angka(c) { return c >= '0' && c <= '9' }
+
+fn _rtrim(s) {
+    var k = len(s)
+    while k > 0 && (s[k - 1] == ' ' || s[k - 1] == '\t') { k = k - 1 }
+    return s[0:k]
+}
+
+fn _indent(s) {
+    var k = 0
+    while k < len(s) && s[k] == ' ' { k = k + 1 }
+    return k
+}
+
+/// Buang komentar `#` (di awal atau sesudah spasi), di luar kutip.
+fn _buang_komentar(s) {
+    var keadaan = 0
+    var i = 0
+    while i < len(s) {
+        let c = s[i]
+        if keadaan == 1 {
+            if c == '\\' { i = i + 1 } else if c == '"' { keadaan = 0 }
+        } else if keadaan == 2 {
+            if c == '\'' {
+                if i + 1 < len(s) && s[i + 1] == '\'' { i = i + 1 } else { keadaan = 0 }
+            }
+        } else {
+            let awal = i == 0 || s[i - 1] == ' ' || s[i - 1] == '\t' || s[i - 1] == '[' || s[i - 1] == '{' || s[i - 1] == ','
+            if c == '#' && (i == 0 || s[i - 1] == ' ' || s[i - 1] == '\t') { return _rtrim(s[0:i]) }
+            if c == '"' && awal { keadaan = 1 }
+            if c == '\'' && awal { keadaan = 2 }
+        }
+        i = i + 1
+    }
+    return _rtrim(s)
+}
+
+/// Kepala blok skalar: token terakhir diawali `|` atau `>` (sesudah `: `, `- `, atau sendirian).
+fn _kepala_blok(isi) {
+    let bagian = str::split(isi, " ")
+    let akhir = bagian[len(bagian) - 1]
+    if len(akhir) == 0 || len(akhir) > 3 { return false }
+    if !(str::starts_with(akhir, "|") || str::starts_with(akhir, ">")) { return false }
+    return len(bagian) == 1 || str::ends_with(isi, ": " + akhir) || str::ends_with(isi, "- " + akhir)
+}
+
+/// Baris bermakna: `[indent, isi, nomor, blok]`; `blok` = baris mentah isi blok skalar sesudah kepalanya.
+fn _baris(teks) {
+    if str::contains(str::replace(teks, "\r\n", "\n"), "\r") { _galat(1, "CR tanpa LF — akhir baris harus `\\n` atau `\\r\\n`") }
+    let mentah = str::split(str::replace(teks, "\r\n", "\n"), "\n")
+    var hasil = []
+    var i = 0
+    var ada_isi = false
+    while i < len(mentah) {
+        let nomor = i + 1
+        let r = mentah[i]
+        let n = _indent(r)
+        if n < len(r) && r[n] == '\t' { _galat(nomor, "tab di indentasi — YAML cuma menerima spasi") }
+        let tanpa = _buang_komentar(r)
+        let isi = tanpa[n:len(tanpa)]
+        i = i + 1
+        if isi == "" { continue }
+        if isi == "---" && !ada_isi { continue }
+        if isi == "---" || isi == "..." || str::starts_with(isi, "--- ") {
+            _galat(nomor, "banyak dokumen (`---`/`...`) tidak didukung — satu berkas satu dokumen")
+        }
+        if str::starts_with(isi, "%") { _galat(nomor, "direktif `%` tidak didukung") }
+        ada_isi = true
+        var blok = []
+        if _kepala_blok(isi) {
+            while i < len(mentah) && (str::trim(mentah[i]) == "" || _indent(mentah[i]) > n) {
+                blok = blok + [mentah[i]]
+                i = i + 1
+            }
+        }
+        hasil = hasil + [[n, isi, nomor, blok]]
+    }
+    return hasil
+}
+
+fn _awal_deret(isi) { return isi == "-" || str::starts_with(isi, "- ") }
+
+/// Teks berkutip mulai `s[p]` (`"` atau `'`); menjawab `[teks, posisi sesudah kutip penutup]`.
+fn _kutip(s, p, nomor) {
+    let q = s[p]
+    var hasil = ""
+    var i = p + 1
+    while i < len(s) {
+        let c = s[i]
+        if q == '\'' {
+            if c == '\'' {
+                if i + 1 < len(s) && s[i + 1] == '\'' {
+                    hasil = hasil + "'"
+                    i = i + 2
+                    continue
+                }
+                return [hasil, i + 1]
+            }
+            hasil = hasil + str(c)
+        } else {
+            if c == '"' { return [hasil, i + 1] }
+            if c == '\\' {
+                if i + 1 >= len(s) { _galat(nomor, "`\\` di ujung teks berkutip") }
+                let e = s[i + 1]
+                i = i + 2
+                if e == 'n' { hasil = hasil + "\n" }
+                else if e == 't' { hasil = hasil + "\t" }
+                else if e == 'r' { hasil = hasil + "\r" }
+                else if e == '0' { hasil = hasil + str(rune(0)) }
+                else if e == '"' || e == '\\' || e == '/' { hasil = hasil + str(e) }
+                else if e == 'u' {
+                    if i + 4 > len(s) { _galat(nomor, "`\\u` butuh 4 digit heksa") }
+                    let h = _heksa(s[i:i + 4], nomor)
+                    if h >= 55296 && h <= 57343 { _galat(nomor, "`\\u` surrogate tidak sah") }
+                    hasil = hasil + str(rune(h))
+                    i = i + 4
+                } else { _galat(nomor, "escape `\\" + str(e) + "` tidak dikenal") }
+                continue
+            }
+            hasil = hasil + str(c)
+        }
+        i = i + 1
+    }
+    _galat(nomor, "teks berkutip tidak ditutup di baris yang sama")
+}
+
+fn _heksa(s, nomor) {
+    var n = 0
+    for _, c in str::lower(s) {
+        var d = 0
+        if _angka(c) { d = int(c) - 48 }
+        else if c >= 'a' && c <= 'f' { d = int(c) - 87 }
+        else { _galat(nomor, "`" + s + "` bukan heksa") }
+        n = n * 16 + d
+    }
+    return n
+}
+
+fn _semua_angka(s) {
+    if len(s) == 0 { return false }
+    for _, c in s { if !_angka(c) { return false } }
+    return true
+}
+
+/// Jenis skalar polos (skema inti YAML 1.2, dipersempit ke bentuk yang dibaca sama oleh YAML 1.1).
+fn _jenis(s, nomor) {
+    if s == "" || s == "~" || s == "null" || s == "Null" || s == "NULL" { return nil }
+    if s == "true" || s == "True" || s == "TRUE" { return true }
+    if s == "false" || s == "False" || s == "FALSE" { return false }
+    if arr::contains(_NORWEGIA, str::lower(s)) {
+        _galat(nomor, "`" + s + "` dibaca `bool` oleh YAML 1.1 dan teks oleh YAML 1.2 — tulis `\"" + s + "\"` atau true/false")
+    }
+    if arr::contains([".inf", ".Inf", ".INF", "+.inf", "+.Inf", "+.INF"], s) { return math::INF }
+    if arr::contains(["-.inf", "-.Inf", "-.INF"], s) { return -math::INF }
+    if arr::contains([".nan", ".NaN", ".NAN"], s) { return math::NAN }
+    var badan = s
+    if str::starts_with(s, "-") || str::starts_with(s, "+") { badan = s[1:len(s)] }
+    if _semua_angka(badan) {
+        if len(badan) > 1 && str::starts_with(badan, "0") {
+            _galat(nomor, "`" + s + "` berawal nol: oktal di YAML 1.1, desimal di YAML 1.2 — kutip atau buang nolnya")
+        }
+        let r = tangkap(|| int(s))
+        if r.is_err() { _galat(nomor, "bilangan `" + s + "` di luar `int`") }
+        return r.unwrap()
+    }
+    if str::starts_with(badan, "0x") || str::starts_with(badan, "0o") || str::starts_with(badan, "0b") || str::contains(badan, "_") {
+        if _semua_angka(str::replace(badan, "_", "")) || str::starts_with(badan, "0") {
+            _galat(nomor, "`" + s + "` dibaca beda antar-versi YAML — tulis desimal biasa atau kutip")
+        }
+    }
+    let waktu = str::split(badan, ":")
+    if len(waktu) > 1 && arr::all(waktu, |w| _semua_angka(w)) {
+        _galat(nomor, "`" + s + "` adalah bilangan basis 60 di YAML 1.1 — kutip kalau maksudnya teks (`\"" + s + "\"`)")
+    }
+    if _pecahan(badan) {
+        if !str::contains(badan, ".") {
+            _galat(nomor, "`" + s + "` pecahan tanpa titik: teks di YAML 1.1 — tulis `" + str::replace(s, "e", ".0e") + "` atau kutip")
+        }
+        return float(s)
+    }
+    if str::contains(s, ": ") || str::ends_with(s, ":") {
+        _galat(nomor, "titik dua di skalar polos `" + s + "` — kutip nilainya")
+    }
+    return s
+}
+
+/// `[0-9]* (. [0-9]*)? ([eE] [+-]? [0-9]+)?` dengan paling sedikit satu digit di mantisa.
+fn _pecahan(s) {
+    var i = 0
+    var digit = 0
+    while i < len(s) && _angka(s[i]) { i = i + 1  digit = digit + 1 }
+    if i < len(s) && s[i] == '.' {
+        i = i + 1
+        while i < len(s) && _angka(s[i]) { i = i + 1  digit = digit + 1 }
+    }
+    if digit == 0 { return false }
+    if i < len(s) && (s[i] == 'e' || s[i] == 'E') {
+        i = i + 1
+        if i < len(s) && (s[i] == '+' || s[i] == '-') { i = i + 1 }
+        let a = i
+        while i < len(s) && _angka(s[i]) { i = i + 1 }
+        if i == a { return false }
+    }
+    return i == len(s) && (str::contains(s, ".") || str::contains(str::lower(s), "e"))
+}
+
+fn _awalan_terlarang(s, nomor) {
+    if len(s) == 0 { return }
+    let c = s[0]
+    if c == '&' || c == '*' { _galat(nomor, "anchor/alias (`&`, `*`) tidak didukung — tulis nilainya langsung") }
+    if c == '!' { _galat(nomor, "tag (`!`) tidak didukung") }
+    if c == '%' || c == '@' || c == '`' { _galat(nomor, "`" + str(c) + "` dicadangkan YAML — kutip nilainya") }
+    if c == '|' || c == '>' { _galat(nomor, "indikator blok `" + s + "` tidak didukung (yang ada: |, |-, >, >-)") }
+    if str::starts_with(s, "? ") || s == "?" { _galat(nomor, "kunci kompleks (`? `) tidak didukung") }
+}
+
+/// Nilai satu baris: flow, berkutip, atau skalar polos.
+fn _nilai_baris(s, nomor) {
+    if s == "" { return nil }
+    if s[0] == '[' || s[0] == '{' {
+        let r = _flow(s, 0, nomor, 1)
+        var p = r[1]
+        while p < len(s) && s[p] == ' ' { p = p + 1 }
+        if p != len(s) { _galat(nomor, "sisa sesudah koleksi flow: `" + s[p:len(s)] + "`") }
+        return r[0]
+    }
+    if s[0] == '"' || s[0] == '\'' {
+        let r = _kutip(s, 0, nomor)
+        if r[1] != len(s) { _galat(nomor, "sisa sesudah teks berkutip: `" + s[r[1]:len(s)] + "`") }
+        return r[0]
+    }
+    _awalan_terlarang(s, nomor)
+    return _jenis(s, nomor)
+}
+
+/// Koleksi flow satu baris mulai `s[p]`; menjawab `[nilai, posisi sesudahnya]`.
+fn _flow(s, p0, nomor, dalam) {
+    if dalam > _DALAM_MAKS { _galat(nomor, "sarang lebih dari " + str(_DALAM_MAKS) + " tingkat") }
+    let buka = s[p0]
+    var tutup = ']'
+    if buka == '{' { tutup = '}' }
+    var larik = []
+    var peta = dict {}
+    var p = p0 + 1
+    while true {
+        while p < len(s) && s[p] == ' ' { p = p + 1 }
+        if p >= len(s) { _galat(nomor, "koleksi flow `" + str(buka) + "` tidak ditutup di baris yang sama") }
+        if s[p] == tutup {
+            if buka == '[' { return [larik, p + 1] }
+            return [peta, p + 1]
+        }
+        var kunci = ""
+        if buka == '{' {
+            let k = _flow_skalar(s, p, nomor, true)
+            kunci = k[0]
+            p = k[1]
+            while p < len(s) && s[p] == ' ' { p = p + 1 }
+            if p >= len(s) || s[p] != ':' { _galat(nomor, "kunci `" + kunci + "` di `{..}` tanpa `: `") }
+            if p + 1 < len(s) && s[p + 1] != ' ' && s[p + 1] != ',' && s[p + 1] != '}' {
+                _galat(nomor, "tulis spasi sesudah `:` di `{..}`")
+            }
+            p = p + 1
+            while p < len(s) && s[p] == ' ' { p = p + 1 }
+        }
+        var v = nil
+        if p < len(s) && (s[p] == '[' || s[p] == '{') {
+            let r = _flow(s, p, nomor, dalam + 1)
+            v = r[0]
+            p = r[1]
+        } else if p < len(s) && s[p] != ',' && s[p] != tutup {
+            let r = _flow_skalar(s, p, nomor, false)
+            v = r[0]
+            p = r[1]
+        }
+        if buka == '[' { larik = larik + [v] } else {
+            if dict::has(peta, kunci) { _galat(nomor, "kunci kembar `" + kunci + "`") }
+            peta[kunci] = v
+        }
+        while p < len(s) && s[p] == ' ' { p = p + 1 }
+        if p < len(s) && s[p] == ',' { p = p + 1 }
+        else if p < len(s) && s[p] != tutup { _galat(nomor, "butuh `,` atau `" + str(tutup) + "` di koleksi flow") }
+    }
+}
+
+/// Skalar di dalam flow (berhenti di `,` `]` `}`, dan di `:` untuk kunci).
+fn _flow_skalar(s, p, nomor, kunci) {
+    if s[p] == '"' || s[p] == '\'' { return _kutip(s, p, nomor) }
+    var i = p
+    while i < len(s) && s[i] != ',' && s[i] != ']' && s[i] != '}' && !(kunci && s[i] == ':') { i = i + 1 }
+    let t = _rtrim(s[p:i])
+    _awalan_terlarang(t, nomor)
+    if kunci {
+        _jenis(t, nomor)
+        return [t, i]
+    }
+    return [_jenis(t, nomor), i]
+}
+
+/// Kunci pemetaan dan sisanya: `[kunci, sisa]`.
+fn _kunci(isi, nomor) {
+    var k = ""
+    var p = 0
+    if isi[0] == '"' || isi[0] == '\'' {
+        let r = _kutip(isi, 0, nomor)
+        k = r[0]
+        p = r[1]
+        if p >= len(isi) || isi[p] != ':' { _galat(nomor, "kunci berkutip harus langsung diikuti `:`") }
+    } else {
+        _awalan_terlarang(isi, nomor)
+        var j = 0
+        while j < len(isi) && !(isi[j] == ':' && (j + 1 == len(isi) || isi[j + 1] == ' ')) { j = j + 1 }
+        if j == len(isi) { _galat(nomor, "baris tanpa `kunci:` di dalam pemetaan: `" + isi + "`") }
+        k = _rtrim(isi[0:j])
+        p = j
+        if k == "" { _galat(nomor, "kunci kosong") }
+        if k[0] == '[' || k[0] == '{' { _galat(nomor, "koleksi sebagai kunci tidak didukung") }
+        _jenis(k, nomor)
+    }
+    if k == "<<" { _galat(nomor, "kunci gabung `<<` tidak didukung") }
+    return [k, str::trim(isi[p + 1:len(isi)])]
+}
+
+fn _peta_baris(isi) {
+    if isi[0] == '[' || isi[0] == '{' { return false }
+    if isi[0] == '"' || isi[0] == '\'' {
+        let r = tangkap(|| _kutip(isi, 0, 0))
+        return r.is_ok() && r.unwrap()[1] < len(isi) && isi[r.unwrap()[1]] == ':'
+    }
+    return str::contains(isi, ": ") || str::ends_with(isi, ":")
+}
+
+/// Blok skalar `|`/`>`; `baris` = baris mentahnya.
+fn _blok_skalar(baris, n, ind, nomor) {
+    if !arr::contains(_BLOK, ind) { _galat(nomor, "indikator blok `" + ind + "` tidak didukung (yang ada: |, |-, >, >-)") }
+    var dalam = -1
+    for _, b in baris {
+        if str::trim(b) != "" {
+            dalam = _indent(b)
+            break
+        }
+    }
+    var isi = []
+    if dalam >= 0 {
+        for k, b in baris {
+            if str::trim(b) == "" { isi = isi + [""] } else {
+                if _indent(b) < dalam { _galat(nomor + k + 1, "indentasi blok skalar kurang dari baris pertamanya") }
+                isi = isi + [b[dalam:len(b)]]
+            }
+        }
+    }
+    while len(isi) > 0 && isi[len(isi) - 1] == "" { isi = arr::take(isi, len(isi) - 1) }
+    var teks = ""
+    if str::starts_with(ind, "|") { teks = str::join(isi, "\n") } else {
+        var potong = []
+        var kini = ""
+        for k, b in isi {
+            if b == "" {
+                potong = potong + [kini]
+                kini = ""
+            } else {
+                if str::starts_with(b, " ") { _galat(nomor + k + 1, "baris menjorok di blok `>` — pakai `|`") }
+                if kini == "" { kini = b } else { kini = kini + " " + b }
+            }
+        }
+        potong = potong + [kini]
+        teks = str::join(potong, "\n")
+    }
+    if len(isi) > 0 && !str::ends_with(ind, "-") { teks = teks + "\n" }
+    return teks
+}
+
+fn _blok(L, i, n, isi, dalam) {
+    if dalam > _DALAM_MAKS { _galat(L[i][2], "sarang lebih dari " + str(_DALAM_MAKS) + " tingkat") }
+    if _awal_deret(isi) { return _deret(L, i, n, isi, dalam) }
+    if _peta_baris(isi) { return _peta(L, i, n, isi, dalam) }
+    let nomor = L[i][2]
+    if _kepala_blok(isi) { return [_blok_skalar(L[i][3], n, isi, nomor), i + 1] }
+    let v = _nilai_baris(isi, nomor)
+    if i + 1 < len(L) && L[i + 1][0] > n { _galat(L[i + 1][2], "skalar polos berlanjut ke baris berikut — kutip, atau pakai `|`/`>`") }
+    return [v, i + 1]
+}
+
+fn _deret(L, i0, n, isi0, dalam) {
+    var hasil = []
+    var i = i0
+    var isi = isi0
+    while true {
+        var v = nil
+        if isi == "-" {
+            if i + 1 < len(L) && L[i + 1][0] > n {
+                let r = _blok(L, i + 1, L[i + 1][0], L[i + 1][1], dalam + 1)
+                v = r[0]
+                i = r[1]
+            } else { i = i + 1 }
+        } else {
+            let sisa = isi[2:len(isi)]
+            let s = _indent(sisa)
+            let r = _blok(L, i, n + 2 + s, sisa[s:len(sisa)], dalam + 1)
+            v = r[0]
+            i = r[1]
+        }
+        hasil = hasil + [v]
+        if i >= len(L) || L[i][0] < n { break }
+        if L[i][0] > n { _galat(L[i][2], "indentasi tidak terduga sesudah butir deret") }
+        isi = L[i][1]
+        if !_awal_deret(isi) { break }
+    }
+    return [hasil, i]
+}
+
+fn _peta(L, i0, n, isi0, dalam) {
+    var hasil = dict {}
+    var i = i0
+    var isi = isi0
+    while true {
+        let nomor = L[i][2]
+        let kv = _kunci(isi, nomor)
+        let k = kv[0]
+        let sisa = kv[1]
+        if dict::has(hasil, k) { _galat(nomor, "kunci kembar `" + k + "`") }
+        var v = nil
+        if sisa == "" {
+            if i + 1 < len(L) && L[i + 1][0] > n {
+                let r = _blok(L, i + 1, L[i + 1][0], L[i + 1][1], dalam + 1)
+                v = r[0]
+                i = r[1]
+            } else if i + 1 < len(L) && L[i + 1][0] == n && _awal_deret(L[i + 1][1]) {
+                let r = _deret(L, i + 1, n, L[i + 1][1], dalam + 1)
+                v = r[0]
+                i = r[1]
+            } else { i = i + 1 }
+        } else if str::starts_with(sisa, "|") || str::starts_with(sisa, ">") {
+            v = _blok_skalar(L[i][3], n, sisa, nomor)
+            i = i + 1
+        } else {
+            v = _nilai_baris(sisa, nomor)
+            i = i + 1
+            if i < len(L) && L[i][0] > n {
+                _galat(L[i][2], "skalar polos berlanjut ke baris berikut — kutip, atau pakai `|`/`>`")
+            }
+        }
+        hasil[k] = v
+        if i >= len(L) || L[i][0] < n { break }
+        if L[i][0] > n { _galat(L[i][2], "indentasi tidak terduga") }
+        isi = L[i][1]
+        if _awal_deret(isi) { _galat(L[i][2], "butir deret `- ` di tengah pemetaan") }
+    }
+    return [hasil, i]
+}
+
+fn _baca(teks) {
+    let L = _baris(teks)
+    if len(L) == 0 { return nil }
+    let r = _blok(L, 0, L[0][0], L[0][1], 1)
+    if r[1] < len(L) { _galat(L[r[1]][2], "isi tak terduga (indentasinya kurang dari awal dokumen?)") }
+    return r[0]
+}
+
+/// Urai YAML jadi nilai JRG: `Ok(nilai)` atau `Err("baris N: alasan")`. Teks kosong menjawab `Ok(nil)`.
+pub fn baca(teks) {
+    if typeof(teks) != "string" { panik("yaml::baca: butuh teks, dapat `" + typeof(teks) + "`") }
+    let r = tangkap(|| _baca(teks))
+    if r.is_ok() { return Ok(r.unwrap()) }
+    let g = r.unwrap_err()
+    if str::starts_with(g.pesan, "yaml: ") { return Err(g.pesan[6:len(g.pesan)]) }
+    panik(g)
+}
+
+// ── Menulis ────────────────────────────────────────────────────────────────
+
+fn _polos_aman(s) {
+    if s == "" || str::trim(s) != s { return false }
+    if str::contains(s, "\n") || str::contains(s, "\t") || str::contains(s, " #") || str::contains(s, ": ") { return false }
+    if str::contains("-?:,[]{}#&*!|>'\"%@`", str(s[0])) { return false }
+    if str::ends_with(s, ":") { return false }
+    let r = tangkap(|| _jenis(s, 0))
+    return r.is_ok() && typeof(r.unwrap()) == "string" && r.unwrap() == s
+}
+
+fn _teks_tulis(s) {
+    if _polos_aman(s) { return s }
+    var h = "\""
+    for _, c in s {
+        if c == '"' { h = h + "\\\"" }
+        else if c == '\\' { h = h + "\\\\" }
+        else if c == '\n' { h = h + "\\n" }
+        else if c == '\t' { h = h + "\\t" }
+        else if c == '\r' { h = h + "\\r" }
+        else if int(c) < 32 { h = h + "\\u" + str::pad_left(str::lower(_ke_heksa(int(c))), 4, "0") }
+        else { h = h + str(c) }
+    }
+    return h + "\""
+}
+
+fn _ke_heksa(n) {
+    if n == 0 { return "0" }
+    let d = "0123456789abcdef"
+    var s = ""
+    var x = n
+    while x > 0 {
+        s = str(d[x % 16]) + s
+        x = x / 16
+    }
+    return s
+}
+
+fn _skalar_tulis(v) {
+    let t = typeof(v)
+    if t == "nil" || t == "unit" { return "null" }
+    if t == "bool" { return str(v) }
+    if t == "int" { return str(v) }
+    if t == "float" {
+        if v != v { return ".nan" }
+        if v == math::INF { return ".inf" }
+        if v == -math::INF { return "-.inf" }
+        return str(v)
+    }
+    if t == "string" { return _teks_tulis(v) }
+    panik("yaml::tulis: tipe `" + t + "` tidak punya bentuk YAML")
+}
+
+fn _tulis(v, n) {
+    let t = typeof(v)
+    let ruang = str::repeat(" ", n)
+    if t == "dict" {
+        if len(dict::keys(v)) == 0 { return ruang + "{}\n" }
+        var h = ""
+        for _, k in dict::keys(v) {
+            let x = v[k]
+            let tx = typeof(x)
+            if (tx == "dict" && len(dict::keys(x)) > 0) || (tx == "array" && len(x) > 0) {
+                h = h + ruang + _teks_tulis(k) + ":\n" + _tulis(x, n + 2)
+            } else if tx == "dict" { h = h + ruang + _teks_tulis(k) + ": {}\n" }
+            else if tx == "array" { h = h + ruang + _teks_tulis(k) + ": []\n" }
+            else { h = h + ruang + _teks_tulis(k) + ": " + _skalar_tulis(x) + "\n" }
+        }
+        return h
+    }
+    if t == "array" {
+        if len(v) == 0 { return ruang + "[]\n" }
+        var h = ""
+        for _, x in v {
+            let tx = typeof(x)
+            if (tx == "dict" && len(dict::keys(x)) > 0) || (tx == "array" && len(x) > 0) {
+                h = h + ruang + "-\n" + _tulis(x, n + 2)
+            } else if tx == "dict" { h = h + ruang + "- {}\n" }
+            else if tx == "array" { h = h + ruang + "- []\n" }
+            else { h = h + ruang + "- " + _skalar_tulis(x) + "\n" }
+        }
+        return h
+    }
+    return ruang + _skalar_tulis(v) + "\n"
+}
+
+/// Tulis nilai JRG (dict, larik, teks, bilangan, `bool`, `nil`) sebagai YAML yang dibaca balik oleh `baca`.
+pub fn tulis(v) { return _tulis(v, 0) }
