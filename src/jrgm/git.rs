@@ -42,7 +42,7 @@ impl Kunci {
         Ok(Kunci { berkas, isi, dipakai: Vec::new(), berubah: false })
     }
 
-    fn cari(&self, url: &str, rev: &str) -> Option<&str> {
+    pub(crate) fn cari(&self, url: &str, rev: &str) -> Option<&str> {
         self.isi.iter().find(|(u, r, _)| u == url && r == rev).map(|(_, _, c)| c.as_str())
     }
 

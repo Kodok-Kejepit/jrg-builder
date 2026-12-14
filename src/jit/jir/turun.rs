@@ -497,7 +497,7 @@ impl Penurun<'_, '_> {
         // Entri yang lahir sesudah blok lain (lebih awal di RPO) mengganti lariknya tidak pernah dinolkan di sana; potret
         // penyimpanan yang berbeda dari tembolok larik kini berarti alamatnya basi (AGI-20261203-15).
         let okv = self.b.use_var(ok);
-        let mut sah = self.b.ins().icmp_imm(IntCC::NotEqual, okv, 0);
+        let mut sah = self.b.ins().icmp_imm_s(IntCC::NotEqual, okv, 0);
         for (x, kini) in potret.into_iter().zip([tb.0.ok, tb.0.d, tb.0.n]) {
             let (a, b) = (self.b.use_var(x), self.b.use_var(kini));
             let sama = self.b.ins().icmp(IntCC::Equal, a, b);
