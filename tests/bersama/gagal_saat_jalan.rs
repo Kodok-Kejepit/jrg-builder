@@ -1340,4 +1340,14 @@ pub fn main() {
     ("method tak ada atas struct dari json::merge",
      "package main\nstruct P { pub x: int, pub y: int }\nimpl P { pub fn jum(self) -> int { self.x + self.y } }\npub fn main() {\n    let k = \"w\"\n    var m = json::merge(dict { z: 2 }, P { x: 1, y: 0 })\n    wok(\"sebelum\")\n    wok(m.jm())\n}\n",
      "sebelum", "(kalau maksudnya field/key, yang ada: x, y, z) — maksudnya `jum`?"),
+    // AGI-20261203-01/10: `var f: fn` belum diisi dan `nil` di tempat fungsi gagal dengan kalimat acuan, dulu SIGSEGV.
+    ("var fn belum diisi lewat fn bersarang bernama sama",
+     "package main\npub fn main() {\n    var f: fn() -> int\n    fn f() -> int { return 42 }\n    wok(\"sebelum\")\n    wok(f())\n}\n",
+     "sebelum", "`f` dibaca sebelum diisi"),
+    ("var fn belum diisi sesudah pola struct berfield sama",
+     "package main\nstruct S { f: int }\npub fn main() {\n    var f: fn() -> int\n    let S { f: a } = S { f: 1 }\n    wok(a)\n    wok(f())\n}\n",
+     "1", "`f` dibaca sebelum diisi"),
+    ("nil ke tempat fungsi lalu dipanggil",
+     "package main\nfn panggil(f: fn() -> int) -> int {\n    return f()\n}\npub fn main() {\n    wok(\"sebelum\")\n    var g: fn() -> int = nil\n    wok(panggil(g))\n}\n",
+     "sebelum", "nilai bertipe `nil` bukan fungsi"),
 ];

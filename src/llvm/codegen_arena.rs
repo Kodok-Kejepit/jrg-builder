@@ -403,6 +403,10 @@ impl Codegen {
                     // Lokal bertag yang dipanggil (parameter tanpa anotasi) juga nilai fungsi saat jalan.
                     return matches!(t, JrgType::Fn(..) | JrgType::Any) && self.penjaga_program();
                 }
+                // `var len: fn(..) = ..` modul juga membayangi bawaan: nilai fungsi, bukan `len` murni (AGI-20261203-03).
+                if let Some((_, t)) = self.var_global.get(&self.k(n)).cloned() {
+                    return matches!(t, JrgType::Fn(..) | JrgType::Any) && self.penjaga_program();
+                }
                 if let Some(f) = self.tables.functions.get(&self.k(n)).cloned() { return self.fungsi_bersih(n, &f); }
                 // Konstruktor cuma membungkus argumennya: `Some(x)`, `Ok(x)`, varian telanjang milik program.
                 if matches!(n.as_str(), "Some" | "Ok" | "Err") || self.enum_punya_varian(n, false).len() == 1 { return true; }

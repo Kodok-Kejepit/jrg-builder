@@ -409,6 +409,15 @@ impl Codegen {
         })())
     }
 
+    /// `%JrgFn` berkode `null` (`nil` ke tempat fungsi, `var f: fn` belum diisi) gagal saat jalan dengan kalimat acuan
+    /// sesudah argumennya dievaluasi, bukan melompat ke alamat 0 (AGI-20261203-10).
+    pub(crate) fn jaga_fn_nil(&mut self, kode: &str) {
+        let c = self.fresh("fnnil.");
+        self.emit(format!("{} = icmp eq ptr {}, null", c, kode));
+        let pesan = crate::interpreter::pesan_bukan_fungsi("nil");
+        self.gagal_bila(&c, |cg| cg.panik(&pesan));
+    }
+
     /// Panggil sebuah nilai `%JrgFn` dengan argumen yang SUDAH berupa nilai.
     pub fn panggil_val(&mut self, f: &Val, args: &[Val]) -> Result<Val, String> {
         let JrgType::Fn(params, ret) = f.ty.clone() else {
@@ -430,6 +439,7 @@ impl Codegen {
             let v = if Self::punya_penunjuk(&v.ty) || self.isi_dalam_perlu_salin(&v.ty) { self.salin_dalam(&v) } else { v };
             pakai.push(format!("{} {}", t.llvm_ty(), v.text));
         }
+        self.jaga_fn_nil(&kode);
         if *ret == JrgType::Unit || *ret == JrgType::Never {
             self.emit(format!("call void {}({})", kode, pakai.join(", ")));
             return Ok(Val::unit());
@@ -465,6 +475,7 @@ impl Codegen {
         }
         let sig: Vec<String> = std::iter::once("ptr".to_string())
             .chain(params.iter().map(|t| t.llvm_ty())).collect();
+        self.jaga_fn_nil(&kode);
         if *ret == JrgType::Unit || *ret == JrgType::Never {
             self.emit(format!("call void {}({})", kode, pakai.join(", ")));
             return Ok(Val::unit());

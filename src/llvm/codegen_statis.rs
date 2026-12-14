@@ -6,6 +6,10 @@ use crate::parser::*;
 
 use super::codegen::Codegen;
 use super::types::JrgType;
+use super::sema::TypeSubst;
+
+/// Kunci `lokal` untuk alias `let t = typeof(x)`: tipe `x` disimpan di bawah `ALIAS_TYPEOF + "t"`.
+pub(crate) const ALIAS_TYPEOF: &str = "\u{1}typeof ";
 
 impl Codegen {
     /// `typeof` di sini memang bawaan: tidak dibayangi lokal maupun fungsi milik program.
@@ -48,10 +52,8 @@ impl Codegen {
 
     /// Jawaban `typeof(nama)` kalau sudah pasti dari tipe statis nama itu.
     fn nama_typeof_statis(&self, e: &Expr, tipe: &dyn Fn(&str) -> Option<JrgType>) -> Option<String> {
-        // `t` dari `let t = typeof(x)` yang jawabannya pasti (cuma lokal yang sedang terlihat di codegen).
-        if let Expr::Ident(n, _) = e {
-            return self.lookup_local(n).and_then(|(p, _)| self.typeof_lokal.get(&p).cloned());
-        }
+        // `t` dari `let t = typeof(x)` yang jawabannya pasti: `tipe` menjawab tipe `x` di kunci `ALIAS_TYPEOF + "t"`.
+        if let Expr::Ident(n, _) = e { return tipe(&format!("{}{}", ALIAS_TYPEOF, n)).map(|t| t.nama_typeof()); }
         let Expr::Call { func, args, .. } = e else { return None };
         let Expr::Ident(f, _) = &**func else { return None };
         if f != "typeof" || args.len() != 1 || !self.typeof_bawaan(&|n| tipe(n).is_some()) { return None; }
@@ -65,13 +67,64 @@ impl Codegen {
         Some(t.nama_typeof())
     }
 
+    /// Badan `decl` untuk tipe argumen `subst` pasti `panik` sebelum apa pun lain (`_wajib_fungsi(.., 5)`: `let t =
+    /// typeof(v)` lalu `if t != "function" { panik(..) }`). Penelusurnya sempit: cuma `let` alias `typeof`, `if` statis,
+    /// dan `panik` bawaan; bentuk lain menyerah (`false`).
+    pub(crate) fn selalu_panik(&self, decl: &FnDecl, subst: &TypeSubst) -> bool {
+        let FnBody::Block(b) = &*decl.body else { return false };
+        let mut lokal = super::infer::Lokal::new();
+        for (i, p) in decl.params.iter().enumerate() {
+            let Pattern::Ident { name, .. } = &p.pattern else { continue };
+            let t = self.tipe_dari_anotasi(&p.ty, subst).or_else(|| subst.get(&format!("$param{}", i)).cloned());
+            if let Some(t) = t { lokal.insert(name.clone(), t); }
+        }
+        if !self.panik_bawaan(&|n| lokal.contains_key(n)) { return false; }
+        let panik = |e: &Expr| matches!(e, Expr::Call { func, .. } if matches!(&**func, Expr::Ident(n, _) if n == "panik"));
+        for s in &b.stmts {
+            match s {
+                Stmt::Let(l) if !l.is_mut => {
+                    let Pattern::Ident { name, .. } = &l.pattern else { return false };
+                    let Expr::Call { args, .. } = &*l.init else { return false };
+                    if self.nama_typeof_statis(&l.init, &|n| lokal.get(n).cloned()).is_none() { return false; }
+                    let Some(Expr::Ident(x, _)) = args.first() else { return false };
+                    let t = lokal[x].clone();
+                    lokal.insert(format!("{}{}", ALIAS_TYPEOF, name), t);
+                }
+                Stmt::Expr(e) if panik(e) => return true,
+                _ => {
+                    let i = match s { Stmt::If(i) => i, Stmt::Expr(e) => match &**e { Expr::If(i) => i, _ => return false }, _ => return false };
+                    if i.init.is_some() { return false; }
+                    match self.cabang_statis(i, &lokal) {
+                        // Cabang pasti yang isinya CUMA `panik`: `return` di mana pun di dalamnya berarti bisa KEMBALI.
+                        Some(Some(blok)) => return match (blok.tail.as_deref(), blok.stmts.as_slice()) {
+                            (Some(t), []) => panik(t),
+                            (None, [Stmt::Expr(t)]) => panik(t),
+                            _ => false,
+                        },
+                        Some(None) => {}
+                        None => return false,
+                    }
+                }
+            }
+        }
+        b.tail.as_deref().is_some_and(panik)
+    }
+
     pub(crate) fn nama_typeof_statis_kini(&self, e: &Expr) -> Option<String> {
-        self.nama_typeof_statis(e, &|n| self.lookup_local(n).map(|(_, t)| t))
+        self.nama_typeof_statis(e, &|n| self.tipe_lokal_kini(n))
     }
 
     /// Kondisi statis dengan tipe dari lokal yang sedang terlihat di codegen.
     pub(crate) fn kondisi_statis_kini(&self, e: &Expr) -> Option<bool> {
-        self.kondisi_statis(e, &|n| self.lookup_local(n).map(|(_, t)| t))
+        self.kondisi_statis(e, &|n| self.tipe_lokal_kini(n))
+    }
+
+    /// Tipe lokal yang sedang terlihat; kunci `ALIAS_TYPEOF` dijawab dari `typeof_lokal` tempat lokal itu.
+    fn tipe_lokal_kini(&self, n: &str) -> Option<JrgType> {
+        match n.strip_prefix(ALIAS_TYPEOF) {
+            Some(a) => self.lookup_local(a).and_then(|(p, _)| self.typeof_lokal.get(&p).cloned()),
+            None => self.lookup_local(n).map(|(_, t)| t),
+        }
     }
 }
 

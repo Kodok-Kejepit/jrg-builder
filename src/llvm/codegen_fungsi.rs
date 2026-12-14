@@ -710,6 +710,8 @@ impl Codegen {
     /// dikembalikan dibaca dari sana.
     pub(crate) fn tipe_return_duga(&mut self, decl: &FnDecl, subst: &TypeSubst, mangled: &str,
                                    self_ty: Option<&JrgType>, arity: usize) -> Result<JrgType, String> {
+        // Instans yang pasti `panik` (`_wajib_fungsi(.., 5)`): sisa blok pemanggilnya tidak diturunkan.
+        if self.selalu_panik(decl, subst) { self.fn_tak_kembali.insert(mangled.to_string()); }
         let t = self.tipe_return(decl, subst)?;
         let t = self.kembali_lebih(t, subst, self_ty);
         if let Some(t2) = self.err_campur_kembalian(decl, subst, mangled, self_ty, arity, &t) { return Ok(t2); }

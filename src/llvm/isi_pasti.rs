@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 use crate::interpreter::capture::{kumpul_nama_blok, names_mentioned};
-use crate::parser::{AssignOp, Block, Expr, IfStmt, Stmt};
+use crate::parser::{AssignOp, Block, Expr, IfStmt, Pattern, Stmt};
 
 #[derive(PartialEq, Clone, Copy)]
 enum Hasil { Diisi, TakDisebut, Disebut }
@@ -28,7 +28,7 @@ fn urutan(stmts: &[Stmt], ekor: Option<&Expr>, nama: &str) -> Hasil {
         // Nama yang dideklarasikan ULANG di blok ini: sisa bloknya menyentuh bayangan, bukan yang dicari
         // (AGI-20261202-09). Nilai awalnya sendiri masih membaca yang lama.
         if mendeklarasikan(st, nama) {
-            return if umum(st, nama) == Hasil::Disebut && !matches!(st, Stmt::Fn(_)) { Hasil::Disebut } else { Hasil::TakDisebut };
+            return if umum(st, nama) == Hasil::Disebut { Hasil::Disebut } else { Hasil::TakDisebut };
         }
         match satu(st, nama) {
             Hasil::TakDisebut => {}
@@ -72,10 +72,30 @@ fn mendeklarasikan(st: &Stmt, nama: &str) -> bool {
         Stmt::Var(v) => v.name == nama,
         Stmt::ShortDecl(d) => d.names.iter().any(|n| n == nama),
         Stmt::Const(c) => c.name == nama,
-        Stmt::Fn(f) => f.name == nama,
-        // Pola apa pun yang memuat nama itu dianggap mendeklarasikannya: salah duga di sini cuma membuat
-        // pemeriksaan saat jalan tetap dipasang, tidak pernah sebaliknya.
-        Stmt::Let(l) => format!("{:?}", l.pattern).contains(&format!("{:?}", nama)),
+        // `fn f` bersarang TIDAK membayangi `var f` (acuan membaca `var`-nya, AGI-20261203-01), dan pola cuma
+        // mendeklarasikan nama yang benar-benar diikatnya — `let S { f: a }` mengikat `a`. Salah duga "mendeklarasikan"
+        // di sini membuang pemeriksaan saat jalan, jadi harus tepat.
+        Stmt::Let(l) => pola_mengikat(&l.pattern, nama),
+        _ => false,
+    }
+}
+
+pub(crate) fn pola_mengikat_salah_satu(p: &Pattern, nama: &[&str]) -> bool {
+    nama.iter().any(|n| pola_mengikat(p, n))
+}
+
+fn pola_mengikat(p: &Pattern, nama: &str) -> bool {
+    match p {
+        Pattern::Ident { name, .. } => name == nama,
+        Pattern::Binding { name, inner, .. } => name == nama || pola_mengikat(inner, nama),
+        Pattern::Tuple { elems, .. } => elems.iter().any(|e| pola_mengikat(e, nama)),
+        Pattern::Struct { fields, .. } => fields.iter().any(|f| pola_mengikat(&f.pat, nama)),
+        Pattern::Enum { inner, .. } => inner.as_deref().is_some_and(|i| pola_mengikat(i, nama)),
+        Pattern::Ref { inner, .. } => pola_mengikat(inner, nama),
+        // Tiap alternatif mengikat nama yang sama (aturan bahasanya), jadi cukup semuanya.
+        Pattern::Or { pats, .. } => !pats.is_empty() && pats.iter().all(|q| pola_mengikat(q, nama)),
+        Pattern::Array { before, rest, after, .. } => before.iter().chain(after).any(|e| pola_mengikat(e, nama))
+            || matches!(rest, Some(Some(n)) if n == nama),
         _ => false,
     }
 }

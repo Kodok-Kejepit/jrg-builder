@@ -24,14 +24,17 @@ impl Codegen {
 
     pub fn codegen_call(&mut self, func: &Expr, args: &[Expr], expected: Option<&JrgType>, span: Span) -> Result<Val, String> {
         match func {
-            Expr::Ident(name, _) => {
+            Expr::Ident(name, nsp) => {
                 // Sebuah VARIABEL yang memegang fungsi menang atas fungsi
                 // bernama yang kebetulan sama namanya — bayangannya sama
                 // dengan variabel lain, dan acuannya juga begitu.
                 if let Some((ptr, ty)) = self.lookup_local(name) {
                     if matches!(ty, JrgType::Fn(..)) {
                         // `var f: fn` yang belum diisi diperiksa seperti bacaan nama biasa (AGI-20261202-09).
+                        // Situsnya nama itu, seperti acuan (caret di `f`, bukan `f()`).
+                        let lama = self.masuk_span(*nsp);
                         self.periksa_isi(&ptr);
+                        self.pulih_span(lama);
                         let f = self.load_place(&ptr, &ty);
                         return self.panggil_nilai_fungsi(&f, args, span);
                     }
@@ -748,6 +751,16 @@ impl Codegen {
             // Dua bentuk yang tipenya baru diketahui dari argumennya:
             // `array` telanjang, dan parameter tanpa anotasi sama sekali.
             if is_bare_array_type(&p.ty) || matches!(p.ty, TypeExpr::Inferred) { continue; }
+            // Parameter bertipe fungsi yang diisi yang PASTI bukan fungsi (`heap::new_by(5)`): instansnya bertipe
+            // argumennya, jadi penjaga di badannya yang gagal saat jalan dengan kalimat acuan — dulu ditolak di sini.
+            if matches!(p.ty, TypeExpr::Fn(_)) && self.unit_lapis.is_none_or(|u| super::modul::unit_dari(name) != u) {
+                if let Some(at) = self.peek_expr_type(&args[i]).or_else(|| tipe_literal_dalam(&args[i]))
+                    .filter(|t| !matches!(t, JrgType::Fn(..) | JrgType::Any | JrgType::Never)) {
+                    subst.insert(format!("$turunan{}", i), at.clone());
+                    concrete_tys[i] = Some(at);
+                    continue;
+                }
+            }
             // Parameter tipe yang belum terikat bukan tipe konkret — juga kalau program punya
             // struct bernama sama (`struct T` lawan `fn f<T>`): parameter tipenya yang menang.
             let bebas: Vec<String> = generik.iter().filter(|g| !subst.contains_key(*g)).cloned().collect();
@@ -1588,6 +1601,7 @@ impl Codegen {
         } else {
             let r = self.fresh("call.");
             self.emit(format!("{} = call {} @{}({})", r, ret_ty.llvm_ty(), qname, argstr.join(", ")));
+            if self.fn_tak_kembali.contains(mangled) { self.terminate("unreachable".to_string()); }
             Ok(Val { text: r, ty: ret_ty.clone() })
         }
     }

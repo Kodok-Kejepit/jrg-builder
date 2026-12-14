@@ -7719,4 +7719,58 @@ pub fn main() {
     wok(tangkap(|| dari("x")).is_err())
 }
 "#),
+("bukan fungsi ke parameter fungsi gagal saat jalan di penjaganya", r#"
+package main
+fn wajib(nama, v) {
+    let t = typeof(v)
+    if t != "function" && t != "closure" { panik(nama + ": harus fungsi, dapat `" + t + "`") }
+    return true
+}
+fn terap(f: fn(int) -> int, x) {
+    wajib("terap", f)
+    return f(x)
+}
+fn buat(f) {
+    wajib("buat", f)
+    return |x| f(x) + 1
+}
+pub fn main() {
+    wok(terap(|x| x * 2, 4), buat(|x| x)(1))
+    wok(tangkap(|| terap(5, 1)).map_err(|e| (e.baris, e.kolom, e.pesan)))
+    wok(tangkap(|| buat("f")).map_err(|e| (e.baris, e.kolom, e.pesan)))
+}
+"#),
+("unwrap_or membaca penerima sebelum argumen yang menulis lokal tertangkap", r#"
+package main
+pub fn main() {
+    var r: Result<string, int> = Ok("halo")
+    let ubah = || {
+        r = Err(0x41414141)
+        return "cadangan"
+    }
+    wok(r.unwrap_or(ubah()), r)
+    var o: Option<int> = Some(10)
+    let ganti = || {
+        o = None
+        return 0
+    }
+    wok(o.unwrap_or(ganti()), o.unwrap_or(ganti()))
+}
+"#),
+("var modul bertipe fungsi membayangi bawaan murni di loop", r#"
+package main
+var simpan: []string = []
+fn tangkap(s: string) -> int {
+    simpan = arr::push(simpan, s)
+    return 0
+}
+var len: fn(string) -> int = tangkap
+pub fn main() {
+    for i in 0..40 {
+        let t = "pesan-" + str(i) + "-abcdef"
+        let _ = len(t)
+    }
+    wok(simpan[0], simpan[1], simpan[39])
+}
+"#),
 ];

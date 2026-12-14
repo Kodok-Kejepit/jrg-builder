@@ -147,6 +147,37 @@ impl Codegen {
         Some(crate::interpreter::pesan_method_tak_ada(&format!("enum:{}", tipe), method, "", saran.as_deref()))
     }
 
+    /// `o.unwrap_or(d)` / `r.unwrap_or(d)` (tag 0 = `Some`/`Ok`). Penerima dibaca SEBELUM argumennya, seperti acuan:
+    /// argumen yang menulis lokal tertangkap (`o.unwrap_or(ubah())`) dulu membuat payload terbaca basi atau berjenis
+    /// lain (AGI-20261203-02). Isinya disalin kalau argumennya bisa memanggil sesuatu.
+    fn atau_bawaan(&mut self, optr: &str, ety: &JrgType, payload: &str, t: &JrgType, arg: &Expr) -> Result<Val, String> {
+        let tagv = self.get_tag(optr, ety);
+        let cmp = self.fresh("opuo.");
+        self.emit(format!("{} = icmp eq i32 {}, 0", cmp, tagv));
+        let slot = self.alloca_typed("uoslot.", t);
+        let (ada, lewat, sambung) = (self.fresh_label("uoada."), self.fresh_label("uolewat."), self.fresh_label("uoarg."));
+        self.terminate(format!("br i1 {}, label %{}, label %{}", cmp, ada, lewat));
+        self.start_block(ada);
+        let sv = self.get_payload_field(optr, ety, payload, 0, t);
+        let sv = if crate::interpreter::capture::ada_panggilan(arg)
+            && (Self::punya_penunjuk(t) || self.isi_dalam_perlu_salin(t)) { self.salin_dalam(&sv) } else { sv };
+        self.emit(format!("store {} {}, ptr {}", t.llvm_ty(), sv.text, slot));
+        self.terminate(format!("br label %{}", sambung));
+        self.start_block(lewat);
+        self.terminate(format!("br label %{}", sambung));
+        self.start_block(sambung);
+        // Argumennya dievaluasi tanpa kecuali (argumen pemanggilan method), sesudah penerimanya.
+        let dv = self.codegen_expr(arg, Some(t))?;
+        let dv = self.coerce(&dv, t);
+        let (pakai, akhir) = (self.fresh_label("uobawaan."), self.fresh_label("uoend."));
+        self.terminate(format!("br i1 {}, label %{}, label %{}", cmp, akhir, pakai));
+        self.start_block(pakai);
+        self.emit(format!("store {} {}, ptr {}", t.llvm_ty(), dv.text, slot));
+        self.terminate(format!("br label %{}", akhir));
+        self.start_block(akhir);
+        Ok(self.load_place(&slot, t))
+    }
+
     pub(crate) fn codegen_option_method(&mut self, optr: &str, ename: &str, t: &JrgType, method: &str, args: &[Expr], span: Span, harap: Option<&JrgType>) -> Result<Val, String> {
         let ety = JrgType::Enum(ename.to_string());
         let payload_struct = format!("{{ {} }}", t.llvm_ty());
@@ -204,26 +235,7 @@ impl Codegen {
             }
             "unwrap_or" => {
                 if args.len() != 1 { return Err(format!("[{}:{}] `unwrap_or` butuh 1 argumen", span.lo.0, span.hi.0)); }
-                let tagv = self.get_tag(optr, &ety);
-                let cmp = self.fresh("opuo.");
-                self.emit(format!("{} = icmp eq i32 {}, 0", cmp, tagv));
-                let some_lbl = self.fresh_label("uosome.");
-                let none_lbl = self.fresh_label("uonone.");
-                let merge_lbl = self.fresh_label("uoend.");
-                let slot = self.alloca_typed("uoslot.", t);
-                // Argumennya diturunkan SEBELUM percabangan.
-                let dv = self.codegen_expr(&args[0], Some(t))?;
-                let dv = self.coerce(&dv, t);
-                self.terminate(format!("br i1 {}, label %{}, label %{}", cmp, some_lbl, none_lbl));
-                self.start_block(some_lbl);
-                let sv = self.get_payload_field(optr, &ety, &payload_struct, 0, t);
-                self.emit(format!("store {} {}, ptr {}", t.llvm_ty(), sv.text, slot));
-                self.terminate(format!("br label %{}", merge_lbl));
-                self.start_block(none_lbl);
-                self.emit(format!("store {} {}, ptr {}", t.llvm_ty(), dv.text, slot));
-                self.terminate(format!("br label %{}", merge_lbl));
-                self.start_block(merge_lbl);
-                Ok(self.load_place(&slot, t))
+                self.atau_bawaan(optr, &ety, &payload_struct, t, &args[0])
             }
             "ok" if args.is_empty() => Ok(self.load_place(optr, &ety)),
             "map" | "and_then" if args.len() == 1 => self.turunkan_peta(optr, ety, method, &args[0], true, span, harap),
@@ -314,28 +326,7 @@ impl Codegen {
             }
             "unwrap_or" => {
                 if args.len() != 1 { return Err(format!("[{}:{}] `unwrap_or` butuh 1 argumen", span.lo.0, span.hi.0)); }
-                let tagv = self.get_tag(optr, &ety);
-                let cmp = self.fresh("reuo.");
-                self.emit(format!("{} = icmp eq i32 {}, 0", cmp, tagv));
-                let ok_lbl = self.fresh_label("ruook.");
-                let err_lbl = self.fresh_label("ruoerr.");
-                let merge_lbl = self.fresh_label("ruoend.");
-                let slot = self.alloca_typed("ruoslot.", t);
-                // Sama seperti `unwrap_or` pada Option: argumen sebuah
-                // pemanggilan method dievaluasi tanpa kecuali, jadi ia
-                // diturunkan SEBELUM percabangan.
-                let dv = self.codegen_expr(&args[0], Some(t))?;
-                let dv = self.coerce(&dv, t);
-                self.terminate(format!("br i1 {}, label %{}, label %{}", cmp, ok_lbl, err_lbl));
-                self.start_block(ok_lbl);
-                let sv = self.get_payload_field(optr, &ety, &ok_struct, 0, t);
-                self.emit(format!("store {} {}, ptr {}", t.llvm_ty(), sv.text, slot));
-                self.terminate(format!("br label %{}", merge_lbl));
-                self.start_block(err_lbl);
-                self.emit(format!("store {} {}, ptr {}", t.llvm_ty(), dv.text, slot));
-                self.terminate(format!("br label %{}", merge_lbl));
-                self.start_block(merge_lbl);
-                Ok(self.load_place(&slot, t))
+                self.atau_bawaan(optr, &ety, &ok_struct, t, &args[0])
             }
             // `r.ok()` / `r.err()`: paruh yang diminta sebagai `Option`.
             "ok" | "err" if args.is_empty() => {

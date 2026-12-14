@@ -242,8 +242,8 @@ pub struct Codegen {
     /// Parameter closure literal yang diikat `let` (bukan `var`, yang bisa ditugasi closure lain), menurut penunjuk
     /// alloca lokalnya — `f(...v)`/`f(a: 1)` atas lokal itu disusun saat kompilasi seperti fungsi bernama.
     pub param_closure: HashMap<String, Vec<crate::parser::FnParam>>,
-    /// `let t = typeof(x)` dengan jawaban pasti: tempat `t` → jawabannya, supaya `t == "int"` ikut dilipat.
-    pub(crate) typeof_lokal: HashMap<String, String>,
+    /// `let t = typeof(x)` dengan jawaban pasti: tempat `t` → tipe `x`, supaya `t == "int"` ikut dilipat.
+    pub(crate) typeof_lokal: HashMap<String, JrgType>,
     /// Lihat `get_place`: langkah antara jalur tulis tidak boleh menumbuhkan dict.
     pub tulis_antara: bool,
     /// Rantai tipe argumen untuk closure yang dikembalikan dari badan yang
