@@ -1,5 +1,11 @@
 # Berkas `stdlib/uji/uji_<modul>.jrg` yang belum jalan di LLVM: <modul> <golongan> (sapuan Yoga 2026-12-13):
-# G bertag ke builtin koleksi (`arr::concat`),
-# H closure dipanggil dengan jenis argumen lain (`m(1)` lalu `m("1")`). Dibaca sapu_penuh.sh dan sapu_sanitasi.sh.
+# G bertag ke builtin koleksi (`arr::concat`), H closure dipanggil dengan jenis argumen lain (`m(1)` lalu `m("1")`),
+# I method tanpa anotasi yang `return a, b` (fungsi bebas jalan), J `math::abs` atas nilai bertag ditolak saat
+# kompilasi, K menulis indeks bersarang lewat field bertag (`m.isi[i][j] = v`, `isi: array`),
+# L `let t = typeof(x)` lalu `if t == "int" { return .. }` tidak dilipat (`if typeof(x) == ..` langsung jalan). Dibaca sapu_penuh.sh dan sapu_sanitasi.sh.
+acak I
+desimal L
 functional H
+matriks K
+statistik J
 teks G

@@ -8,7 +8,7 @@ pub const NAMA_HOOK: &str = crate::interpreter::tampil::NAMA_HOOK;
 
 /// Builtin yang keluarannya DIBACA MANUSIA, jadi argumennya lewat hook.
 pub const BUILTIN_CETAK: &[&str] = &[
-    "wok", "wok_", "eprint", "tok",
+    "wok", "wok_", "eprint", "tok", "str",
     "fmt::wok", "fmt::wok_", "fmt::eprint", "fmt::sprint", "fmt::tok",
     // `x.to_string()`: keluarannya dibaca manusia, jadi ia lewat hook juga —
     // termasuk untuk nilai bersarang.

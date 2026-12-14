@@ -1,6 +1,9 @@
 // Tabel bersama `tests/llvm_parity.rs` dan `tests/jit_parity.rs`; disisipkan lewat `include!`.
 
 const GAGAL_SAAT_JALAN: &[(&str, &str, &str, &str)] = &[
+    // Temuan Bayu 2026-12-14: deret tetap dulu menjawab `NaN` tanpa suara.
+    ("dok::stat_correlation atas deret tetap", "package main\npub fn main() {\n wok(\"a\")\n wok(dok::stat_correlation([1, 2, 3], [2, 2, 2]))\n}\n", "a", "deret ke-2 tetap (semua nilainya sama), korelasi tidak terdefinisi"),
+    ("dok::stat_linreg atas x yang semuanya sama", "package main\npub fn main() {\n wok(\"a\")\n wok(dok::stat_linreg([4, 4, 4], [1, 2, 3]))\n}\n", "a", "semua nilai x sama, garis regresinya tidak terdefinisi"),
     // Statistik atas `f128` (2026-12-13): LLVM dulu menjawab `mean` lewat `float`, disempitkan diam-diam.
     ("statistik atas f128 ditolak, bukan disempitkan",
      "fn main() {\n let zs: []f128 = [0.1, 0.2]\n wok(arr::sum(zs))\n wok(arr::mean(zs))\n}", "0.30000000000000000000000000000000004",

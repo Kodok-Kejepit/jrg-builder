@@ -372,6 +372,10 @@ pub fn stat_correlation(args: &[NilaiK]) -> Result<NilaiK, String> {
     let cov: f64 = a.iter().zip(&b).map(|(x, y)| (x - ma) * (y - mb)).sum();
     let sa: f64 = a.iter().map(|x| (x - ma).powi(2)).sum::<f64>().sqrt();
     let sb: f64 = b.iter().map(|y| (y - mb).powi(2)).sum::<f64>().sqrt();
+    // Deret tetap tidak punya korelasi: `0 / 0` dulu dijawab `NaN` tanpa suara (temuan Bayu 2026-12-14).
+    if let Some(k) = [sa, sb].iter().position(|s| *s == 0.0) {
+        return Err(format!("dok::stat_correlation: deret ke-{} tetap (semua nilainya sama), korelasi tidak terdefinisi", k + 1));
+    }
     Ok(NilaiK::Float(cov / (sa * sb)))
 }
 
@@ -414,7 +418,10 @@ pub fn stat_mode(args: &[NilaiK]) -> Result<NilaiK, String> {
             None => counts.push((key, x, 1)),
         }
     }
-    let best = counts.iter().max_by_key(|(_, _, c)| *c).unwrap();
+    // Seri dijawab nilai TERKECIL (seperti `scipy.stats.mode`): dulu yang terakhir terhitung, jadi jawabannya berubah
+    // kalau data diurutkan ulang (temuan Bayu 2026-12-14). Semua modus: `std/statistik`.
+    let banyak = counts.iter().map(|(_, _, c)| *c).max().unwrap_or(0);
+    let best = counts.iter().filter(|(_, _, c)| *c == banyak).min_by(|x, y| x.1.total_cmp(&y.1)).unwrap();
     Ok(NilaiK::Float(best.1))
 }
 
@@ -425,6 +432,8 @@ pub fn stat_linreg(args: &[NilaiK]) -> Result<NilaiK, String> {
     let (mx, my) = (mean(&xs), mean(&ys));
     let sxy: f64 = xs.iter().zip(&ys).map(|(x, y)| (x - mx) * (y - my)).sum();
     let sxx: f64 = xs.iter().map(|x| (x - mx).powi(2)).sum();
+    // Semua `x` sama: garisnya tegak, kemiringannya tidak ada — dulu `NaN`/tak hingga tanpa suara.
+    if sxx == 0.0 { return Err("dok::stat_linreg: semua nilai x sama, garis regresinya tidak terdefinisi".to_string()); }
     let slope = sxy / sxx;
     let intercept = my - slope * mx;
     let ss_tot: f64 = ys.iter().map(|y| (y - my).powi(2)).sum();

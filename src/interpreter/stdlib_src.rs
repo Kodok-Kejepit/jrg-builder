@@ -53,6 +53,11 @@ pub const STDLIB_MODULES: &[(&str, &str)] = &[
     ("izin",     include_str!("../../stdlib/izin.jrg")),
     // Modul dari worktree `modul` (Bayu, 2026-12-14): angka ke kata Indonesia.
     ("terbilang", include_str!("../../stdlib/terbilang.jrg")),
+    ("validasi",  include_str!("../../stdlib/validasi.jrg")),
+    ("acak",      include_str!("../../stdlib/acak.jrg")),
+    ("statistik", include_str!("../../stdlib/statistik.jrg")),
+    ("matriks",   include_str!("../../stdlib/matriks.jrg")),
+    ("desimal",   include_str!("../../stdlib/desimal.jrg")),
     // Mesin game 2D di atas `canvas::`. Namespace-nya komponen
     // terakhir path: `import "std/mesin/vek"` memberi `vek::`.
     ("mesin",          include_str!("../../stdlib/mesin/mesin.jrg")),

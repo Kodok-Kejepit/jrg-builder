@@ -1,6 +1,13 @@
 // Tabel bersama `tests/llvm_parity.rs` dan `tests/jit_parity.rs`; disisipkan lewat `include!`.
 
 const PARITAS_LLVM: &[(&str, &str)] = &[
+    // Temuan Bayu 2026-12-14: `str(x)` lewat kait `to_string` seperti tiap jalur tampil (dulu `Display` polos di acuan).
+    ("str memakai kait to_string, juga bersarang", "package main\nstruct T { pub n: int }\nimpl T {\n pub fn to_string(self) -> string { return \"T\" + str(self.n) }\n}\npub fn main() {\n let t = T { n: 1 }\n wok(t, str(t), fmt::sprint(t), \"x\" + t, [t], str([t, t]), len(str(t)))\n}\n"),
+    // Temuan Bayu 2026-12-14: modus seri dijawab nilai terkecil, apa pun urutan datanya.
+    ("dok::stat_mode seri tidak bergantung urutan", "package main\npub fn main() {\n wok(dok::stat_mode([1, 2, 2, 3, 3]), dok::stat_mode([3, 3, 2, 2]), dok::stat_mode([5, 1, 5, 1, 9]))\n}\n"),
+    // AGI-20261203-08: NUL di pola `re::` dan isi `crypto::` adalah data; LLVM dulu menolaknya lewat penjaga jalur `jrg_os`
+    // dengan kalimat kosong.
+    ("re:: dan crypto:: atas teks ber-NUL", "package main\npub fn main() {\n wok(re::match_str(\"a\\x00b\", \"a\\x00b\"))\n wok(re::find_all(\"\\x00\", \"x\\x00y\\x00\").len())\n wok(crypto::sha256(\"a\\x00b\"))\n}\n"),
     // AGI-20261203-16: sub-pola literal atas field privat di modul pemiliknya — `--vm`/`--jit` dulu menolaknya sendirian.
     ("pola: sub-pola literal atas field privat di modul pemiliknya", "package main\nstruct Brankas {\n pub label: string,\n pin: int,\n}\nimpl Brankas {\n fn buat() -> Brankas { return Brankas { label: \"utama\", pin: 1337 } }\n}\npub fn main() {\n let b = Brankas::buat()\n wok(match b { Brankas { pin: 1337 } => \"cocok\", _ => \"tidak\" })\n wok(match b { Brankas { pin: 7 } => \"cocok\", _ => \"tidak\" })\n}\n"),
     // AGI-20261203-16, sisi positif: pola atas field privat di method tipenya (dan turunannya), field `pub` dari luar.

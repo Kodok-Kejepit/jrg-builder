@@ -1,0 +1,181 @@
+package std_desimal
+
+// `desimal` — bilangan desimal TEPAT: `nilai / 10^skala` di atas `int`. Tidak ada pembulatan diam-diam:
+// `+ - *` selalu tepat, sedangkan `bagi` dan `bulatkan` wajib menyebut skala dan mode pembulatannya.
+// Untuk uang dengan dua desimal tetap, `std/uang` lebih ringkas; ini untuk skala berapa pun (kurs, pajak, ukuran).
+
+/// `nilai · 10^(−skala)`: `Desimal { nilai: 12345, skala: 2 }` adalah 123,45.
+pub struct Desimal {
+    pub nilai: int,
+    pub skala: int,
+}
+
+/// Mode pembulatan yang sah untuk `bagi` dan `bulatkan`.
+pub const MODE = ["nol", "lantai", "atap", "setengah_naik", "setengah_genap"]
+
+fn _pangkat10(n) {
+    var p = 1
+    for _ in 0..n { p = p * 10 }
+    return p
+}
+
+fn _angka(c) { return c >= '0' && c <= '9' }
+
+/// Dari teks (`"-12.345"`, `"0.10"`, `"7"`) atau bilangan bulat. Pecahan DITOLAK: `0.1` biner tidak sama dengan
+/// 0,1 desimal, jadi tulis teksnya. Angka nol di belakang koma ikut menentukan skala (`"0.10"` berskala 2).
+pub fn dari(x) {
+    let t = typeof(x)
+    if t == "int" { return Desimal { nilai: x, skala: 0 } }
+    if t == "float" {
+        panik("desimal::dari: pecahan `" + str(x) + "` tidak tepat sebagai desimal — tulis sebagai teks, mis. `desimal::dari(\"" + str(x) + "\")`")
+    }
+    if t != "string" { panik("desimal::dari: butuh teks atau bilangan bulat, dapat `" + t + "`") }
+    var s = x
+    var negatif = false
+    if str::starts_with(s, "-") {
+        negatif = true
+        s = s[1:len(s)]
+    } else if str::starts_with(s, "+") { s = s[1:len(s)] }
+    let bagian = str::split(s, ".")
+    if len(bagian) > 2 { panik("desimal::dari: `" + x + "` punya lebih dari satu titik") }
+    let utuh = bagian[0]
+    var pecah = ""
+    if len(bagian) == 2 {
+        pecah = bagian[1]
+        if len(pecah) == 0 { panik("desimal::dari: `" + x + "` berakhir dengan titik") }
+    }
+    if len(utuh) == 0 { panik("desimal::dari: `" + x + "` tanpa angka sebelum titik (tulis `0.`)") }
+    for _, c in utuh + pecah {
+        if !_angka(c) { panik("desimal::dari: `" + x + "` memuat `" + str(c) + "` (cuma angka, satu titik, tanda di depan)") }
+    }
+    var n = int(utuh + pecah)
+    if negatif { n = -n }
+    return Desimal { nilai: n, skala: len(pecah) }
+}
+
+fn _desimal(siapa, x) {
+    let t = typeof(x)
+    if t == "int" { return Desimal { nilai: x, skala: 0 } }
+    if t == "float" { panik(siapa + ": pecahan `" + str(x) + "` tidak tepat — pakai `desimal::dari(\"...\")`") }
+    if t == "string" { panik(siapa + ": teks `" + x + "` — ubah dulu lewat `desimal::dari`") }
+    return x
+}
+
+fn _mutlak(x) {
+    if x < 0 { return -x }
+    return x
+}
+
+/// Hasil bagi `n / d` dibulatkan menurut `mode`; `d` tidak nol.
+fn _bagi_bulat(siapa, n, d, mode) {
+    if !arr::contains(MODE, mode) {
+        panik(siapa + ": mode pembulatan `" + str(mode) + "` tidak dikenal (yang ada: " + str::join(MODE, ", ") + ")")
+    }
+    let q = n / d
+    let r = n % d
+    if r == 0 { return q }
+    var arah = 1
+    if (n < 0) != (d < 0) { arah = -1 }
+    if mode == "nol" { return q }
+    if mode == "lantai" {
+        if arah < 0 { return q - 1 }
+        return q
+    }
+    if mode == "atap" {
+        if arah > 0 { return q + 1 }
+        return q
+    }
+    let dua_r = 2 * _mutlak(r)
+    let ad = _mutlak(d)
+    if dua_r > ad { return q + arah }
+    if dua_r < ad { return q }
+    if mode == "setengah_naik" { return q + arah }
+    if q % 2 != 0 { return q + arah }
+    return q
+}
+
+impl Desimal {
+    /// Skala yang sama tanpa kehilangan apa pun (cuma menambah nol di belakang).
+    pub fn ke_skala(self, s) {
+        if s < self.skala {
+            panik("desimal.ke_skala: " + str(s) + " lebih kecil dari skala " + str(self.skala)
+                  + " — itu membuang angka; pakai `.bulatkan(" + str(s) + ", mode)`")
+        }
+        return Desimal { nilai: self.nilai * _pangkat10(s - self.skala), skala: s }
+    }
+
+    /// Bulatkan ke `s` angka di belakang koma dengan `mode` (lihat `desimal::MODE`).
+    pub fn bulatkan(self, s, mode) {
+        if s < 0 { panik("desimal.bulatkan: skala negatif " + str(s)) }
+        if s >= self.skala { return self.ke_skala(s) }
+        let n = _bagi_bulat("desimal.bulatkan", self.nilai, _pangkat10(self.skala - s), mode)
+        return Desimal { nilai: n, skala: s }
+    }
+
+    pub fn add(self, b) {
+        let o = _desimal("desimal +", b)
+        let s = math::max(self.skala, o.skala)
+        return Desimal { nilai: self.ke_skala(s).nilai + o.ke_skala(s).nilai, skala: s }
+    }
+
+    pub fn sub(self, b) {
+        let o = _desimal("desimal -", b)
+        let s = math::max(self.skala, o.skala)
+        return Desimal { nilai: self.ke_skala(s).nilai - o.ke_skala(s).nilai, skala: s }
+    }
+
+    pub fn mul(self, b) {
+        let o = _desimal("desimal *", b)
+        return Desimal { nilai: self.nilai * o.nilai, skala: self.skala + o.skala }
+    }
+
+    pub fn neg(self) { return Desimal { nilai: -self.nilai, skala: self.skala } }
+
+    /// `/` sengaja tidak ada: hasil bagi biasanya tak berhingga digitnya. Tulis skala dan modenya.
+    pub fn bagi(self, b, s, mode) {
+        let o = _desimal("desimal.bagi", b)
+        if o.nilai == 0 { panik("desimal.bagi: pembagi nol") }
+        if s < 0 { panik("desimal.bagi: skala negatif " + str(s)) }
+        let e = s + o.skala - self.skala
+        var n = self.nilai
+        var d = o.nilai
+        if e >= 0 { n = n * _pangkat10(e) } else { d = d * _pangkat10(-e) }
+        return Desimal { nilai: _bagi_bulat("desimal.bagi", n, d, mode), skala: s }
+    }
+
+    /// −1, 0, 1. Skala tidak ikut: 1.0 sama dengan 1.00.
+    pub fn cmp(self, b) {
+        let o = _desimal("desimal <", b)
+        let s = math::max(self.skala, o.skala)
+        let x = self.ke_skala(s).nilai
+        let y = o.ke_skala(s).nilai
+        if x < y { return -1 }
+        if x > y { return 1 }
+        return 0
+    }
+
+    pub fn eq(self, b) {
+        let t = typeof(b)
+        if t != "int" && t != "Desimal" && !str::ends_with(t, "Desimal") { return false }
+        return self.cmp(b) == 0
+    }
+
+    pub fn nol(self) { return self.nilai == 0 }
+
+    /// Bentuk teks dengan titik desimal, seluruh skalanya: `dari("0.10")` → "0.10".
+    pub fn teks(self) {
+        var depan = ""
+        var a = self.nilai
+        if a < 0 {
+            depan = "-"
+            a = -a
+        }
+        var s = str(a)
+        if self.skala == 0 { return depan + s }
+        while len(s) <= self.skala { s = "0" + s }
+        let k = len(s) - self.skala
+        return depan + s[0:k] + "." + s[k:len(s)]
+    }
+
+    pub fn to_string(self) -> string { return self.teks() }
+}

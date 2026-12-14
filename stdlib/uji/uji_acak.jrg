@@ -1,0 +1,73 @@
+package main
+import "std/acak"
+
+fn empat(benih) {
+    var g = acak::baru(benih)
+    var x = 0
+    var hasil = []
+    for _ in 0..4 {
+        g, x = g.u32()
+        hasil = hasil + [x]
+    }
+    return hasil
+}
+
+fn test_urutan_sama_dengan_rujukan() {
+    // Rujukan dihitung terpisah (Python, xoshiro128** dengan benih yang sama).
+    assert_eq(empat(42), [3809008728, 2781804330, 1916922129, 945340796])
+    assert_eq(empat(-7), [1711885579, 964503983, 1669926974, 977932018])
+    assert_eq(empat(1099511627779), [2292767246, 3616558253, 2468347031, 1539933168])
+}
+
+fn test_benih_sama_urutan_sama() {
+    assert_eq(empat(1), empat(1))
+    assert(empat(1) != empat(2))
+}
+
+fn test_bulat_dalam_rentang_dan_rata() {
+    var g = acak::baru(7)
+    var x = 0
+    var hitung = [0, 0, 0, 0, 0, 0]
+    for _ in 0..6000 {
+        g, x = g.bulat(1, 6)
+        assert(x >= 1 && x <= 6)
+        hitung[x - 1] = hitung[x - 1] + 1
+    }
+    for _, h in hitung { assert(h > 850 && h < 1150) }
+    g, x = g.bulat(5, 5)
+    assert_eq(x, 5)
+    g, x = g.bulat(-3, -1)
+    assert(x >= -3 && x <= -1)
+}
+
+fn test_pecahan_peluang_pilih_kocok() {
+    var g = acak::baru(99)
+    var f = 0.0
+    for _ in 0..1000 {
+        g, f = g.pecahan()
+        assert(f >= 0.0 && f < 1.0)
+    }
+    var b = false
+    g, b = g.peluang(1)
+    assert(b)
+    g, b = g.peluang(0)
+    assert(!b)
+    var p = ""
+    g, p = g.pilih(["a", "b", "c"])
+    assert(arr::contains(["a", "b", "c"], p))
+    var k = []
+    g, k = g.kocok([1, 2, 3, 4, 5, 6, 7, 8])
+    assert_eq(arr::sort(k), [1, 2, 3, 4, 5, 6, 7, 8])
+    g, k = g.kocok([])
+    assert_eq(k, [])
+}
+
+fn test_salah_pakai_ditolak() {
+    let g = acak::baru(1)
+    assert(tangkap(|| acak::baru(1.5)).is_err())
+    assert(str::contains(tangkap(|| g.bulat(5, 1)).unwrap_err().pesan, "rentang kosong"))
+    assert(str::contains(tangkap(|| g.bulat(0, 5000000000)).unwrap_err().pesan, "2^32"))
+    assert(str::contains(tangkap(|| g.pilih([])).unwrap_err().pesan, "kosong"))
+    assert(tangkap(|| g.peluang(2)).is_err())
+    assert(tangkap(|| g.bulat(0.5, 3)).is_err())
+}

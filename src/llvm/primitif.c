@@ -1613,8 +1613,9 @@ int64_t jrg_re_os(const char *ap, int64_t an, const char *bp, int64_t bn, int64_
 
 int64_t jrg_os(int32_t op, const char *ap, int64_t an, const char *bp, int64_t bn, int64_t i, JrgStr *out) {
     jrg_os_teks(out, 0, 0);
-    // NUL memotong teks di C: `a.txt\0.jrg` dulu jadi `a.txt`. Acuan menolaknya, jadi di sini juga (-100001).
-    if ((an > 0 && memchr(ap, 0, (size_t)an)) || (op == 10 && bn > 0 && memchr(bp, 0, (size_t)bn))) return -100001;
+    // NUL memotong teks di C: `a.txt\0.jrg` dulu jadi `a.txt`. Acuan menolaknya, jadi di sini juga (-100001). `re::` dan
+    // `crypto::` (30/31) menerima irisan berpanjang, jadi NUL di sana data biasa (AGI-20261203-08).
+    if ((op != 30 && op != 31 && an > 0 && memchr(ap, 0, (size_t)an)) || (op == 10 && bn > 0 && memchr(bp, 0, (size_t)bn))) return -100001;
     char *a = jrg_os_cstr(ap, an);
     struct stat st;
     switch (op) {
