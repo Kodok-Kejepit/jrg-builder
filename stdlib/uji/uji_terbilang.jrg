@@ -1,0 +1,68 @@
+package main
+import "std/terbilang"
+
+fn test_satuan_belasan_puluhan() {
+    assert_eq(terbilang::angka(0), "nol")
+    assert_eq(terbilang::angka(1), "satu")
+    assert_eq(terbilang::angka(10), "sepuluh")
+    assert_eq(terbilang::angka(11), "sebelas")
+    assert_eq(terbilang::angka(12), "dua belas")
+    assert_eq(terbilang::angka(19), "sembilan belas")
+    assert_eq(terbilang::angka(20), "dua puluh")
+    assert_eq(terbilang::angka(99), "sembilan puluh sembilan")
+}
+
+fn test_ratusan_dan_ribuan() {
+    assert_eq(terbilang::angka(100), "seratus")
+    assert_eq(terbilang::angka(101), "seratus satu")
+    assert_eq(terbilang::angka(111), "seratus sebelas")
+    assert_eq(terbilang::angka(250), "dua ratus lima puluh")
+    assert_eq(terbilang::angka(1000), "seribu")
+    assert_eq(terbilang::angka(1250), "seribu dua ratus lima puluh")
+    assert_eq(terbilang::angka(2001), "dua ribu satu")
+    assert_eq(terbilang::angka(11000), "sebelas ribu")
+    assert_eq(terbilang::angka(100000), "seratus ribu")
+    assert_eq(terbilang::angka(101000), "seratus satu ribu")
+}
+
+fn test_satuan_besar() {
+    assert_eq(terbilang::angka(1000000), "satu juta")
+    assert_eq(terbilang::angka(1001001), "satu juta seribu satu")
+    assert_eq(terbilang::angka(2000000000), "dua miliar")
+    assert_eq(terbilang::angka(1000000000000), "satu triliun")
+    assert_eq(terbilang::angka(9223372036854775807),
+        "sembilan kuintiliun dua ratus dua puluh tiga kuadriliun tiga ratus tujuh puluh dua triliun tiga puluh enam miliar delapan ratus lima puluh empat juta tujuh ratus tujuh puluh lima ribu delapan ratus tujuh")
+}
+
+fn test_negatif() {
+    assert_eq(terbilang::angka(-5), "minus lima")
+    assert_eq(terbilang::angka(-1000), "minus seribu")
+}
+
+fn test_rupiah() {
+    assert_eq(terbilang::rupiah(1500), "seribu lima ratus rupiah")
+    assert_eq(terbilang::rupiah(0), "nol rupiah")
+    assert_eq(terbilang::rupiah_sen(150050), "seribu lima ratus rupiah lima puluh sen")
+    assert_eq(terbilang::rupiah_sen(100), "satu rupiah")
+    assert_eq(terbilang::rupiah_sen(5), "nol rupiah lima sen")
+    assert_eq(terbilang::rupiah_sen(-250), "minus dua rupiah lima puluh sen")
+}
+
+fn test_urutan() {
+    assert_eq(terbilang::urutan(1), "pertama")
+    assert_eq(terbilang::urutan(2), "kedua")
+    assert_eq(terbilang::urutan(10), "kesepuluh")
+    assert_eq(terbilang::urutan(25), "kedua puluh lima")
+    assert_eq(terbilang::urutan(1000), "keseribu")
+}
+
+fn test_yang_salah_ditolak() {
+    let a = tangkap(|| terbilang::angka(2.5))
+    assert(a.is_err())
+    assert(str::contains(a.unwrap_err().pesan, "pecahan"))
+    assert(tangkap(|| terbilang::angka("12")).is_err())
+    assert(tangkap(|| terbilang::angka(true)).is_err())
+    assert(tangkap(|| terbilang::rupiah(1.5)).is_err())
+    let u = tangkap(|| terbilang::urutan(0))
+    assert(str::contains(u.unwrap_err().pesan, "mulai dari 1"))
+}
