@@ -2224,15 +2224,25 @@ mod sunting {
             .collect();
         berkas.sort();
         assert!(berkas.len() >= 37, "berkas uji std tinggal {}", berkas.len());
+        // LLVM acuan (2026-12-15): mesin yang tertinggal dari LLVM tercatat di `perkakas/belum_ikut_llvm.txt`.
+        let tertinggal = std::fs::read_to_string(std::path::Path::new(akar()).join("perkakas/belum_ikut_llvm.txt")).unwrap();
+        let tercatat = |modul: &str, mesin: &str| tertinggal.lines().filter(|b| !b.starts_with('#'))
+            .any(|b| { let mut k = b.split_whitespace(); k.next() == Some(modul) && k.next().is_some_and(|m| m.split(',').any(|x| x == mesin)) });
         let mut jumlah = 0usize;
         for f in &berkas {
+            let modul = f.file_stem().unwrap().to_string_lossy().trim_start_matches("uji_").to_string();
             for vm in [false, true] {
                 let mut c = Command::new(jrgc());
                 c.arg(f).arg("--uji").arg("--sopan");
                 if vm { c.arg("--vm"); }
                 let o = c.env("JRG_SOPAN", "1").stdin(Stdio::null()).output().unwrap();
                 let t = String::from_utf8_lossy(&o.stdout).to_string();
-                assert!(o.status.success() && t.contains(" 0 gagal"),
+                let lulus = o.status.success() && t.contains(" 0 gagal");
+                if tercatat(&modul, if vm { "vm" } else { "interp" }) {
+                    assert!(!lulus, "{} (vm={}) sudah lulus: hapus dari perkakas/belum_ikut_llvm.txt", f.display(), vm);
+                    continue;
+                }
+                assert!(lulus,
                     "{} (vm={}) gagal:\n{}{}", f.display(), vm, t, String::from_utf8_lossy(&o.stderr));
                 if !vm {
                     let n = t.lines().filter_map(|b| b.strip_prefix("--- "))

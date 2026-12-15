@@ -53,12 +53,22 @@ jobs:
           if-no-files-found: warn
 
       # Biner `jrgc` hasil build CI: diunduh untuk uji paritas, pembanding acak dan ukuran tanpa membangun di laptop.
+      # Pustaka LLVM dari build yang SAMA ikut di samping `jrgc`, supaya `--emit-llvm` jalan di mesin lain (usul Bayu).
+      - name: Kemas jrgc dan pustaka LLVM
+        if: always()
+        run: |
+          mkdir -p jrgc-paket
+          cp target/release/jrgc jrgc-paket/ 2>/dev/null || true
+          cp runtime/target/release/libjrgrt.a jembatan/target/release/libjrgjembatan.so jrgc-paket/ 2>/dev/null || true
+          ls -la jrgc-paket
+        shell: bash
+
       - name: Simpan biner jrgc
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: jrgc-biner
-          path: target/release/jrgc
+          path: jrgc-paket/
           if-no-files-found: warn
 
       - name: Simpan log sapuan

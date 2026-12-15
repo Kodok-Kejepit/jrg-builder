@@ -76,25 +76,42 @@ rm -f /tmp/_sapu_std.jrg
 printf '  %s\n' "$([ $n -eq 0 ] && echo 'semua modul bisa di-import di dua backend' || echo "$n gagal")"
 gagal=$((gagal+n))
 
-bab "tes std/ lewat --uji: interpreter sama dengan --emit-llvm"
+bab "tes std/ lewat --uji: LLVM acuan, interpreter dan VM mengikuti"
 if command -v "${JRGC_CLANG:-clang}" >/dev/null 2>&1; then
-  # Celah LLVM tercatat di `perkakas/belum_llvm_std.txt`; mengaudit diri: yang sudah sama dan masih tercatat memerahkan.
+  # LLVM acuan (arahan pemilik 2026-12-15): tiap berkas uji wajib lulus di `--emit-llvm`; interpreter/VM yang beda harus
+  # tercatat di `perkakas/belum_ikut_llvm.txt`. `belum_llvm_std.txt` cuma sisa lama. Keduanya mengaudit diri (BASI).
   n=0
   for f in stdlib/uji/*.jrg; do
     m=$(basename "$f" .jrg); m=${m#uji_}
     g=$(sed -n "s/^$m //p" perkakas/belum_llvm_std.txt)
-    a=$(JRG_SOPAN=1 timeout 300 $jrgc "$f" --uji 2>&1); ra=$?
+    t=$(sed -n "s/^$m \([a-z,]*\).*/\1/p" perkakas/belum_ikut_llvm.txt)
     l=$(JRG_SOPAN=1 JRGC_BATAS_MEMORI=3000 timeout 600 $jrgc "$f" --uji --emit-llvm -o /tmp/_sapu_uji.bin 2>&1); rl=$?
-    if [ "$a" = "$l" ] && [ $ra -eq $rl ]; then
-      [ -z "$g" ] || { echo "  BASI $f: sudah sama di LLVM, hapus dari perkakas/belum_llvm_std.txt"; n=$((n+1)); }
-    elif [ -n "$g" ]; then
-      echo "  (celah LLVM tercatat, golongan $g) $f"
-    else
-      echo "  BEDA $f (rc $ra/$rl)"; n=$((n+1))
+    if [ -n "$g" ]; then
+      a=$(JRG_SOPAN=1 timeout 300 $jrgc "$f" --uji 2>&1); ra=$?
+      if [ "$a" = "$l" ] && [ $ra -eq $rl ]; then
+        echo "  BASI $f: sudah sama di LLVM, hapus dari perkakas/belum_llvm_std.txt"; n=$((n+1))
+      else
+        echo "  (celah LLVM lama tercatat, golongan $g) $f"
+      fi
+      continue
     fi
+    if [ $rl -ne 0 ] || ! printf '%s\n' "$l" | grep -q ' 0 gagal'; then
+      echo "  GAGAL DI LLVM (acuan) $f (rc $rl)"; n=$((n+1)); continue
+    fi
+    for x in interp vm; do
+      a=$(JRG_SOPAN=1 timeout 300 $jrgc "$f" --uji $([ $x = vm ] && echo --vm) 2>&1); ra=$?
+      case ",$t," in *",$x,"*) tercatat=1 ;; *) tercatat= ;; esac
+      if [ "$a" = "$l" ] && [ $ra -eq $rl ]; then
+        [ -z "$tercatat" ] || { echo "  BASI $f: $x sudah ikut LLVM, hapus dari perkakas/belum_ikut_llvm.txt"; n=$((n+1)); }
+      elif [ -n "$tercatat" ]; then
+        echo "  ($x tertinggal dari LLVM, tercatat) $f"
+      else
+        echo "  BEDA $f: $x tidak sama dengan LLVM (rc $ra/$rl)"; n=$((n+1))
+      fi
+    done
   done
   rm -f /tmp/_sapu_uji.bin
-  printf '  %s\n' "$([ $n -eq 0 ] && echo 'semua sama' || echo "$n beda")"
+  printf '  %s\n' "$([ $n -eq 0 ] && echo 'semua sesuai LLVM' || echo "$n beda")"
   gagal=$((gagal+n))
 else
   echo "  (dilewati: butuh clang)"
