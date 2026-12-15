@@ -271,6 +271,8 @@ impl Codegen {
                 let (p, l) = self.split_str(&s);
                 self.emit(format!("call void @jrg_print_str(ptr {}, i64 {}, i32 {})", p, l, se));
             }
+            // Argumen yang tak pernah selesai (`wok(str::upper())` gagal saat jalan di argumennya): tak ada yang dicetak.
+            JrgType::Never => {}
             other => return Err(format!("[{}:{}] `wok`/`eprint`: mencetak tipe `{}` belum didukung backend LLVM v1", span.lo.0, span.hi.0, other.display_name())),
         }
         Ok(())

@@ -316,9 +316,10 @@ impl Codegen {
             Expr::Field { .. } | Expr::Index { .. } => cg.tipe_jalur(e),
             lain => cg.peek_expr_type(lain),
         };
+        // Dua elemen yang terbaca dan berbeda sudah cukup, walau yang lain tak terbaca (`[k, k + np, lapis]`, editor).
         let beda_tipe = elems.len() > 1 && {
-            let ts: Option<Vec<JrgType>> = elems.iter().map(|e| tipe_cepat(self, e)).collect();
-            ts.is_some_and(|ts| ts.iter().any(|t| *t != ts[0]))
+            let ts: Vec<JrgType> = elems.iter().filter_map(|e| tipe_cepat(self, e)).collect();
+            ts.iter().any(|t| *t != ts[0])
         };
         // Literal array berbeda panjang (`[[t], [t, t]]` atas variabel/tuple) jadi slice; dulu ditolak `[2]T` vs `[1]T`.
         let panjang = |e: &Expr| match inti(e) { Expr::Array { elems, .. } => Some(elems.len()), _ => None };
@@ -332,7 +333,9 @@ impl Codegen {
             || elems.iter().all(lit_dict)
             || elems.iter().any(|e| nama_struct(e).is_some() && nama_struct(e) != nama_struct(&elems[0]))
             || beda_tipe
-            || elems.iter().any(|e| matches!(e, Expr::Ident(..)) && tipe_cepat(self, e).is_none()));
+            // Nama atau panggilan yang tipenya tak terbaca tanpa diturunkan (`[arr::join(b, ":"), str::to_int(x)]`).
+            || elems.iter().any(|e| matches!(e, Expr::Ident(..) | Expr::Call { .. } | Expr::Method { .. })
+                && tipe_cepat(self, e).is_none()));
         // Petunjuk dari luar tidak menang atas isi yang TIDAK bisa menjadi tipenya: struct dan
         // enum berbeda di satu literal (`[menu_baru, Option::Some(a)]`) tetap bertag.
         let buram = |t: &JrgType| matches!(t, JrgType::Struct(_) | JrgType::Enum(_) | JrgType::Tuple(_));

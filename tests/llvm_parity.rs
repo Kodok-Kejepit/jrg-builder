@@ -1451,11 +1451,7 @@ pub fn main() {
         "`int` kebanyakan argumen: paling banyak 1, diberi 2",
         "`int` kebanyakan argumen: paling banyak 1, diberi 2",
     ),
-    (
-        "builtin kurang argumen satu kalimat (llvm)",
-        "package main\npub fn main() { wok(str::upper()) }",
-        "`str::upper` butuh 1 argumen, dapat 0", "`str::upper` butuh 1 argumen, dapat 0",
-    ),
+    // `wok(str::upper())` pindah ke `GAGAL_SAAT_JALAN` (AGI-20261203-14): argumen yang kurang gagal SAAT JALAN.
 ];
 
 // ─── Tabel 4: divergensi yang DIKETAHUI dan tidak bisa ditutup

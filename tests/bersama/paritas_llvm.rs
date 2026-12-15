@@ -8104,4 +8104,35 @@ pub fn main() {
     wok(k)
 }
 "#),
+("literal larik campur dengan panggilan dan elemen tak terbaca", r#"
+package main
+fn angka(s) { return len(s) > 0 }
+fn urai(teks) {
+    var keluar = []
+    for _, b in str::split(teks, "\n") {
+        let k = str::split(b, "\t")
+        if len(k) >= 4 && angka(k[1]) {
+            keluar = keluar + [[k[0], str::to_int(k[1]), str::to_int(k[2]), arr::join(k[3:], " ")]]
+        }
+    }
+    return keluar
+}
+fn di_baris(t, p) { return [1, 4] }
+fn lapis(teks, kini, kol) {
+    var lapisan = [[0, 1, "x"]]
+    var temu = []
+    for _, k in di_baris(teks, "a") {
+        let l = (kini && k == kol) $ "kini" : "cocok"
+        temu = temu + [[k, k + 2, l]]
+    }
+    lapisan = temu + lapisan
+    return lapisan
+}
+pub fn main() {
+    wok(urai("/a\t3\t7\tpesan satu\n"))
+    let b = ["a", "3"]
+    wok([arr::join(b, ":"), str::to_int(b[1])])
+    wok(lapis("aa", true, 4))
+}
+"#),
 ];

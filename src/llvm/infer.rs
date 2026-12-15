@@ -611,6 +611,9 @@ impl Codegen {
                         // `satukan_literal` — dulu elemen pertama (`dict<campur>`) memaksa yang lain.
                         Some(t) if golongan(&t) == 2 && golongan(&et) == 2 && t != et =>
                             return Some(JrgType::Array(Box::new(JrgType::Dict(Box::new(JrgType::Any))), elems.len() as u64)),
+                        // Elemen tak terbaca bersama skalar (`[str::slice(..), i]`): bisa skalar lain, jadi literalnya tak
+                        // terbaca — bukan disamakan dengan yang pertama (penurun membuatnya bertag, editor/lengkap).
+                        None if et == JrgType::Str || et.is_numeric() || et == JrgType::Bool => return None,
                         _ => {}
                     }
                 }
@@ -892,7 +895,9 @@ impl Codegen {
                 let Expr::PathExpr { segments, .. } = func.as_ref() else { return None };
                 let method = tanpa_awalan_bawaan(segments)[1].clone();
                 let sebagai = Expr::Method { obj: Box::new(args[0].clone()), method, args: args[1..].to_vec(), span: *span };
+                // Bentuk method tak terbaca (`s.to_int()`): tanda tangan `--doc` bentuk namespace-nya.
                 self.tipe_ekspresi(&sebagai, lokal, subst, nama_diri)
+                    .or_else(|| tipe_hasil_bawaan(&tanpa_awalan_bawaan(segments).join("::")))
             }
             // `Tipe::method(x)`: tipenya dari ANOTASI method itu, seperti fungsi
             // bernama. Namespace bawaan (`math::abs`) tidak punya `impl`, jadi gugur.
@@ -900,8 +905,14 @@ impl Codegen {
                 if matches!(func.as_ref(), Expr::PathExpr { segments, .. } if segments.len() == 2) =>
             {
                 let Expr::PathExpr { segments, .. } = func.as_ref() else { return None };
-                let m = self.tables.find_method(&segments[0], &segments[1])?;
-                self.tipe_dari_anotasi(m.ret_type.as_ref()?, subst)
+                match self.tables.find_method(&segments[0], &segments[1]) {
+                    Some(m) => self.tipe_dari_anotasi(m.ret_type.as_ref()?, subst),
+                    // Builtin bernamespace berhasil skalar (`str::to_int(..)`): dari tanda tangan `--doc`, seperti nama
+                    // telanjang — dulu tak terbaca, jadi `[arr::join(..), str::to_int(..)]` disimpulkan `[]string`.
+                    None if self.unit_alias(&segments[0]).is_none() =>
+                        tipe_hasil_bawaan(&format!("{}::{}", segments[0], segments[1])),
+                    None => None,
+                }
             }
             Expr::Call { func, .. } => {
                 let Expr::Ident(n, _) = func.as_ref() else { return None };

@@ -1364,4 +1364,7 @@ pub fn main() {
     ("argumen HOF bernamespace kurang: argumennya dievaluasi dulu",
      "package main\nfn efek() -> []int {\n    wok(\"EFEK_JALAN\")\n    return [1, 2]\n}\npub fn main() {\n    let _ = arr::map(efek())\n}\n",
      "EFEK_JALAN", "`arr::map` butuh 2 argumen, dapat 1"),
+    ("builtin bernamespace kurang argumen di dalam wok",
+     "package main\npub fn main() {\n    wok(\"sebelum\")\n    wok(str::upper())\n}\n",
+     "sebelum", "`str::upper` butuh 1 argumen, dapat 0"),
 ];
