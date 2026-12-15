@@ -207,7 +207,7 @@ struct Cli {
     output: PathBuf,
 
     /// Level optimisasi 0-3
-    #[arg(short = 'O', default_value_t = 2,
+    #[arg(short = 'O', default_value_t = 3,
           hide_short_help = true, help_heading = "Kompilasi native (--emit-llvm)")]
     opt_level: u8,
 

@@ -320,7 +320,8 @@ pub struct NativeCompileOptions {
 impl Default for NativeCompileOptions {
     fn default() -> Self {
         Self {
-            opt_level: 2,
+            // N5: -O3 bawaan — waktu kompilasi sama dengan -O2 (diukur), `match_dispatch` −16 %.
+            opt_level: 3,
             target: None,
             native_cpu: false,
             aggressive: false,
@@ -1214,7 +1215,7 @@ mod tests {
     #[test]
     fn production_defaults_are_optimized_and_dead_strip_sections() {
         let options = NativeCompileOptions::default();
-        assert_eq!(options.opt_level, 2);
+        assert_eq!(options.opt_level, 3);
         assert!(options.gc_sections);
         assert!(!options.native_cpu);
         assert!(!options.aggressive);
