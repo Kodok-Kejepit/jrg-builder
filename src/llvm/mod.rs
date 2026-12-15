@@ -328,7 +328,7 @@ impl Default for NativeCompileOptions {
             gc_sections: true,
             strip: false,
             lto: LtoMode::Off,
-            linker: LinkerMode::System,
+            linker: LinkerMode::AutoLld,
             pgo: PgoMode::Off,
         }
     }
@@ -488,7 +488,21 @@ fn find_lld(clang: &Path) -> Option<PathBuf> {
             }
         }
     }
-    None
+    lld_rust()
+}
+
+/// lld bawaan toolchain Rust (`rust-lld` lewat pembungkus `gcc-ld/ld.lld`) — backend ini sudah butuh toolchain Rust untuk
+/// runtime-nya. N4: lld memangkas seksi kalimat gabungan per kalimat; `ld` GNU menyimpan semuanya (call_recursion 138 → 104 KB).
+fn lld_rust() -> Option<PathBuf> {
+    static JALUR: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    JALUR.get_or_init(|| {
+        let keluar = |args: &[&str]| Command::new("rustc").args(args).output().ok()
+            .filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).to_string());
+        let akar = keluar(&["--print", "sysroot"])?;
+        let host = keluar(&["-vV"])?.lines().find_map(|l| l.strip_prefix("host: ").map(str::to_string))?;
+        let p = PathBuf::from(akar.trim()).join("lib/rustlib").join(host).join("bin/gcc-ld/ld.lld");
+        p.is_file().then_some(p)
+    }).clone()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -822,7 +836,9 @@ pub fn compile_ir_to_native(
     if linker_flavor == TargetLinkerFlavor::Elf {
         cmd.arg("-Wl,--as-needed");
         if lld.is_some() {
-            cmd.arg("-Wl,--icf=all");
+            // `safe`: fungsi yang alamatnya dibandingkan tidak digabung — `all` bisa menyatukan dua penunjuk fungsi C
+            // runtime yang dibandingkan, dan sejak N4 lld jadi bawaan.
+            cmd.arg("-Wl,--icf=safe");
         }
     }
     if let PgoMode::Generate(path) = &options.pgo {
@@ -1205,7 +1221,7 @@ mod tests {
         assert!(!options.fast_math);
         assert!(!options.strip);
         assert_eq!(options.lto, LtoMode::Off);
-        assert_eq!(options.linker, LinkerMode::System);
+        assert_eq!(options.linker, LinkerMode::AutoLld);
         assert_eq!(options.pgo, PgoMode::Off);
     }
 

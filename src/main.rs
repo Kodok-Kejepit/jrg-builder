@@ -520,7 +520,8 @@ fn run_sumber(nama: &str, src: String, dir: PathBuf, cli: &Cli) -> Result<(), Ve
             lto,
             linker: if cli.lld {
                 llvm::LinkerMode::RequireLld
-            } else if cli.full_power || cli.release {
+            } else if cli.full_power || cli.release || cli.target.is_none() {
+                // N4: lld (sistem atau `rust-lld`) bila ada — memangkas kalimat runtime yang tak dirujuk.
                 llvm::LinkerMode::AutoLld
             } else {
                 llvm::LinkerMode::System
