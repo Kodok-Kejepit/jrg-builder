@@ -145,11 +145,13 @@ pub(crate) fn definisi(konstanta: &[(String, Vec<u8>)], externs: &std::collectio
         id.split("{}").all(|s| s.is_empty() || rt.contains(s) || program.contains(s))
             || (ada(penuh, id) && !per_berkas.iter().any(|t| ada(t, id)))
     });
-    let mut teks: Vec<u8> = blob.into_bytes();
-    let n = teks.len();
-    teks.push(0);
-    let mut ir = format!("@jrg_terjemah_teks = private constant [{} x i8] c\"{}\"\n@jrg_terjemah_n = private constant i64 {}\n",
-        teks.len(), teks.iter().map(|b| format!("\\{:02X}", b)).collect::<String>(), n);
+    // N4 (rencana-rilis-nol-overhead): tabel DEFLATE, dibongkar runtime saat galat pertama — 19,5 → ±7 KB di kernel.
+    let asli: Vec<u8> = blob.into_bytes();
+    let z = crate::kompres::deflate(&asli);
+    let mut ir = format!("@jrg_terjemah_teks = private constant [{} x i8] c\"{}\"\n@jrg_terjemah_n = private constant i64 {}\n\
+        @jrg_terjemah_z = private constant i64 {}\n",
+        z.len().max(1), if z.is_empty() { "\\00".to_string() } else { z.iter().map(|b| format!("\\{:02X}", b)).collect::<String>() },
+        asli.len(), z.len());
     // Sidik di nama simbol: jembatan versi lain tidak tertaut, `.so` yang ditukar ditolak pemuat sebelum `main`.
     if jb == Jembatan::Pustaka {
         ir.push_str(&format!("declare ptr @jrg_jembatan_terjemah_{s:016x}(ptr, i64, ptr)\n\

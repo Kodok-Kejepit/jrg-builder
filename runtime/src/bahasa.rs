@@ -20,14 +20,15 @@ extern "C" {
     static jrg_terjemah_lain: Option<unsafe extern "C" fn(*const u8, i64, *mut i64) -> *const u8>;
 }
 
-static mut TABEL: (*const u8, i64) = (core::ptr::null(), 0);
+/// (penunjuk, panjang DEFLATE, panjang asli): tabel ditanam terkompresi, dibongkar saat galat pertama yang diterjemahkan.
+static mut TABEL: (*const u8, i64, i64) = (core::ptr::null(), 0, 0);
 /// 0 = belum dibaca, 1 = Indonesia, 2 = Inggris.
 static mut BAHASA: u8 = 0;
 static mut POLA: Option<(Vec<Pola<'static>>, Vec<(&'static str, &'static str)>)> = None;
 
 #[no_mangle]
-pub unsafe extern "C" fn jrg_terjemah_pasang(p: *const u8, n: i64) {
-    TABEL = (p, n);
+pub unsafe extern "C" fn jrg_terjemah_pasang(p: *const u8, z: i64, n: i64) {
+    TABEL = (p, z, n);
 }
 
 unsafe fn cstr<'a>(p: *const u8) -> Option<&'a [u8]> {
@@ -95,9 +96,10 @@ pub fn t(teks: &str) -> String {
         }
         let p = &mut *core::ptr::addr_of_mut!(POLA);
         if p.is_none() {
-            let (ptr, n) = TABEL;
-            if ptr.is_null() || n <= 0 { return teks.to_owned(); }
-            let blob: &'static str = core::str::from_utf8(core::slice::from_raw_parts(ptr, n as usize)).unwrap_or("");
+            let (ptr, z, n) = TABEL;
+            if ptr.is_null() || n <= 0 || z <= 0 { return teks.to_owned(); }
+            let isi = crate::kompres::inflate(core::slice::from_raw_parts(ptr, z as usize), n as usize).unwrap_or_default();
+            let blob: &'static str = alloc::boxed::Box::leak(String::from_utf8(isi).unwrap_or_default().into_boxed_str());
             let (tabel, kata) = terjemah_inti::urai_blob(blob);
             *p = Some((terjemah_inti::siapkan_terurut(tabel.into_iter()), kata));
         }
