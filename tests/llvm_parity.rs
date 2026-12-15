@@ -628,6 +628,15 @@ pub fn main() {\n var t = 0\n for i in 0..20 { t = t + fib(i) }\n wok(t, str::up
     assert!(k1.starts_with("10945 OK [1, 2, 3]") && g1.contains("di luar batas"), "{:?}\n{}", k1, g1);
     let nm = Command::new("nm").arg(&b1).env("LC_ALL", "C").output().expect("nm");
     assert!(String::from_utf8_lossy(&nm.stderr).contains("no symbols"), "biner --release masih bersimbol");
+    // Nilai bertag dari `dict::new()` yang cuma MUNGKIN titipan: jembatan mini tidak tertaut (dulu 901 KB).
+    let dict = dir.join("dict.jrg");
+    std::fs::write(&dict, "package main\npub fn main() {\n var d = dict::new()\n d[\"a\"] = 1\n wok(typeof(d[\"a\"]), d[\"a\"], d == d)\n}\n")
+        .expect("tulis sumber");
+    let b2 = dir.join("dict");
+    let out = Command::new(jrgc()).arg(&dict).arg("--emit-llvm").arg("-o").arg(&b2).env("JRG_SOPAN", "1").output().expect("jrgc");
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "int 1 true\n", "{}", String::from_utf8_lossy(&out.stderr));
+    let nm = Command::new("nm").arg(&b2).env("LC_ALL", "C").output().expect("nm");
+    assert!(!String::from_utf8_lossy(&nm.stdout).contains("jrg_jembatan_mini"), "jembatan mini tertaut tanpa dipakai");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

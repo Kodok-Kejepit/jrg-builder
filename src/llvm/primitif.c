@@ -1402,10 +1402,22 @@ void jrg_jembatan_lepas(const JrgAny *v) {
 int32_t jrg_jembatan_mini(const char *, int64_t, const JrgAny *, int64_t, JrgAny *);
 
 // Hasil: 0 nilai biasa, 1 `Some`/`Ok`, 2 `None`, 3 `Err`; kegagalan builtinnya menghentikan program.
+static int32_t jembatan_pustaka(const char *nama, int64_t nl, const JrgAny *args, int64_t n, JrgAny *out);
+
 int32_t jrg_jembatan(const char *nama, int64_t nl, const JrgAny *args, int64_t n, JrgAny *out) {
     int32_t m = jrg_jembatan_mini(nama, nl, args, n, out);
     if (m == -1) jrg_panic((const unsigned char *)out->isi.s.ptr, out->isi.s.len);
     if (m != -100) return m;
+    return jembatan_pustaka(nama, nl, args, n, out);
+}
+
+// Pertanyaan atas nilai titipan (tag 9: `::tampil`, `::typeof`, `::sama`, `::field`) — titipan cuma lahir dari pustaka,
+// jadi jembatan mini dilewati dan tidak ikut tertaut di program yang cuma MUNGKIN memegang titipan (`dict_ops` 901 KB).
+int32_t jrg_jembatan_titipan(const char *nama, int64_t nl, const JrgAny *args, int64_t n, JrgAny *out) {
+    return jembatan_pustaka(nama, nl, args, n, out);
+}
+
+static int32_t jembatan_pustaka(const char *nama, int64_t nl, const JrgAny *args, int64_t n, JrgAny *out) {
     static const JrgKait kait = { jrg_alloc, jrg_dict_tempat, jrg_any_ubah, jrg_buram_jembatan_isi, jrg_ko_serah, jrg_ko_lain, jrg_ko_spawn, jrg_ko_aktor, jrg_ko_siap_lain, jrg_titipan_catat };
     // Pustakanya tidak ditautkan: cuma kernel `--bebas` yang sampai di sini, lewat jembatan CADANGAN (mis.
     // `json::stringify` atas wadah berisi `any` yang ternyata memuat struct) — biner biasa selalu menautkannya.

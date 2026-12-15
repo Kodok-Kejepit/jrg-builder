@@ -802,9 +802,9 @@ impl Codegen {
         let keluar = self.alloca_typed("jbi.", &JrgType::Any);
         let teks = self.intern_string("::field");
         let (np, nl) = self.split_str(&teks);
-        self.ensure_extern("declare i32 @jrg_jembatan(ptr, i64, ptr, i64, ptr)", "jrg_jembatan");
+        self.ensure_extern("declare i32 @jrg_jembatan_titipan(ptr, i64, ptr, i64, ptr)", "jrg_jembatan_titipan");
         let r = self.fresh("jbr.");
-        self.emit(format!("{} = call i32 @jrg_jembatan(ptr {}, i64 {}, ptr {}, i64 2, ptr {})", r, np, nl, larik, keluar));
+        self.emit(format!("{} = call i32 @jrg_jembatan_titipan(ptr {}, i64 {}, ptr {}, i64 2, ptr {})", r, np, nl, larik, keluar));
         Ok(self.load_place(&keluar, &JrgType::Any))
     }
 
@@ -816,9 +816,9 @@ impl Codegen {
         let keluar = self.alloca_typed("jbt.", &JrgType::Any);
         let teks = self.intern_string(apa);
         let (np, nl) = self.split_str(&teks);
-        self.ensure_extern("declare i32 @jrg_jembatan(ptr, i64, ptr, i64, ptr)", "jrg_jembatan");
+        self.ensure_extern("declare i32 @jrg_jembatan_titipan(ptr, i64, ptr, i64, ptr)", "jrg_jembatan_titipan");
         let r = self.fresh("jbr.");
-        self.emit(format!("{} = call i32 @jrg_jembatan(ptr {}, i64 {}, ptr {}, i64 1, ptr {})", r, np, nl, tempat, keluar));
+        self.emit(format!("{} = call i32 @jrg_jembatan_titipan(ptr {}, i64 {}, ptr {}, i64 1, ptr {})", r, np, nl, tempat, keluar));
         let mp = self.fresh("jbm.");
         self.emit(format!("{} = getelementptr %JrgAny, ptr {}, i32 0, i32 1", mp, keluar));
         self.load_place(&mp, &JrgType::Str)

@@ -545,9 +545,9 @@ impl Codegen {
                 let keluar = self.alloca_typed("anyeqto.", &JrgType::Any);
                 let teks = self.intern_string("::sama");
                 let (np, nl) = self.split_str(&teks);
-                self.ensure_extern("declare i32 @jrg_jembatan(ptr, i64, ptr, i64, ptr)", "jrg_jembatan");
+                self.ensure_extern("declare i32 @jrg_jembatan_titipan(ptr, i64, ptr, i64, ptr)", "jrg_jembatan_titipan");
                 let r = self.fresh("anyeqtr.");
-                self.emit(format!("{} = call i32 @jrg_jembatan(ptr {}, i64 {}, ptr {}, i64 2, ptr {})", r, np, nl, pasangan, keluar));
+                self.emit(format!("{} = call i32 @jrg_jembatan_titipan(ptr {}, i64 {}, ptr {}, i64 2, ptr {})", r, np, nl, pasangan, keluar));
                 let mp = self.fresh("anyeqtm.");
                 self.emit(format!("{} = getelementptr %JrgAny, ptr {}, i32 0, i32 1, i64 0", mp, keluar));
                 let hasil = self.load_place(&mp, &JrgType::lebar_mesin());
