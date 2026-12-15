@@ -1,0 +1,142 @@
+package std_cek_digit
+
+// `cek_digit` — digit kontrol: Luhn (kartu, IMEI), ISBN-10/13, EAN-8/UPC-A/EAN-13/GTIN-14, ISSN.
+// Pemeriksa menjawab `Ok(bentuk_baku)` atau `Err(alasan)`; pemisah yang diterima cuma spasi dan `-`.
+
+fn _rapat(s, siapa) {
+    if typeof(s) != "string" { panik("cek_digit::" + siapa + ": butuh teks, dapat `" + typeof(s) + "`") }
+    return str::replace(str::replace(s, " ", ""), "-", "")
+}
+
+fn _angka(c) { return c >= '0' && c <= '9' }
+
+fn _nilai(c) { return int(c) - 48 }
+
+fn _bukan_digit(s) {
+    for k, c in s {
+        if !_angka(c) { return Some((k, c)) }
+    }
+    return None
+}
+
+fn _cek_digit_saja(s, nama) {
+    if s == "" { return Err(nama + " kosong") }
+    let b = _bukan_digit(s)
+    if b.is_some() { return Err(nama + ": `" + str(b.unwrap().1) + "` bukan digit") }
+    return Ok(s)
+}
+
+fn _luhn_jumlah(s, ganda_awal) {
+    var jumlah = 0
+    var ganda = ganda_awal
+    var i = len(s) - 1
+    while i >= 0 {
+        var d = _nilai(s[i])
+        if ganda {
+            d = d * 2
+            if d > 9 { d = d - 9 }
+        }
+        jumlah = jumlah + d
+        ganda = !ganda
+        i = i - 1
+    }
+    return jumlah
+}
+
+/// Digit Luhn yang harus ditambahkan di belakang `badan` (deret digit). Bukan digit gagal keras.
+pub fn luhn_hitung(badan) {
+    let s = _rapat(badan, "luhn_hitung")
+    let r = _cek_digit_saja(s, "luhn_hitung")
+    if r.is_err() { panik("cek_digit::" + r.unwrap_err()) }
+    return (10 - _luhn_jumlah(s, true) % 10) % 10
+}
+
+/// Nomor dengan digit Luhn terakhir (kartu pembayaran, IMEI): `Ok(digit_rapat)` atau `Err(alasan)`.
+pub fn luhn(s0) {
+    let s = _rapat(s0, "luhn")
+    let r = _cek_digit_saja(s, "nomor Luhn")
+    if r.is_err() { return r }
+    if len(s) < 2 { return Err("nomor Luhn butuh paling sedikit 2 digit") }
+    if _luhn_jumlah(s, false) % 10 != 0 { return Err("digit kontrol Luhn salah (harusnya " + str(luhn_hitung(s[0:len(s) - 1])) + ")") }
+    return Ok(s)
+}
+
+fn _gtin_hitung(badan) {
+    var jumlah = 0
+    var bobot = 3
+    var i = len(badan) - 1
+    while i >= 0 {
+        jumlah = jumlah + _nilai(badan[i]) * bobot
+        bobot = 4 - bobot
+        i = i - 1
+    }
+    return (10 - jumlah % 10) % 10
+}
+
+/// Kode barang GS1 — EAN-8, UPC-A (12), EAN-13, GTIN-14: `Ok(digit_rapat)` atau `Err(alasan)`.
+pub fn gtin(s0) {
+    let s = _rapat(s0, "gtin")
+    let r = _cek_digit_saja(s, "kode GTIN")
+    if r.is_err() { return r }
+    if !arr::contains([8, 12, 13, 14], len(s)) {
+        return Err("kode GTIN harus 8, 12, 13 atau 14 digit, dapat " + str(len(s)))
+    }
+    let k = _gtin_hitung(s[0:len(s) - 1])
+    if k != _nilai(s[len(s) - 1]) { return Err("digit kontrol GTIN salah (harusnya " + str(k) + ")") }
+    return Ok(s)
+}
+
+fn _isbn10_kontrol(badan) {
+    var jumlah = 0
+    for k, c in badan { jumlah = jumlah + (10 - k) * _nilai(c) }
+    return (11 - jumlah % 11) % 11
+}
+
+/// ISBN-10 atau ISBN-13 (pemisah `-`/spasi boleh): `Ok(isbn13)` — ISBN-10 sah diubah ke bentuk 13 digit `978…`.
+pub fn isbn(s0) {
+    let s = str::upper(_rapat(s0, "isbn"))
+    if len(s) == 10 {
+        let r = _cek_digit_saja(s[0:9], "ISBN-10")
+        if r.is_err() { return r }
+        let akhir = s[9]
+        if akhir != 'X' && !_angka(akhir) { return Err("ISBN-10: `" + str(akhir) + "` bukan digit atau X") }
+        let k = _isbn10_kontrol(s[0:9])
+        let tulis = akhir == 'X' $ 10 : _nilai(akhir)
+        if k != tulis { return Err("digit kontrol ISBN-10 salah (harusnya " + (k == 10 $ "X" : str(k)) + ")") }
+        let b = "978" + s[0:9]
+        return Ok(b + str(_gtin_hitung(b)))
+    }
+    if len(s) == 13 {
+        if !str::starts_with(s, "978") && !str::starts_with(s, "979") { return Err("ISBN-13 harus berawalan 978 atau 979") }
+        let r = gtin(s)
+        if r.is_err() { return Err(str::replace(r.unwrap_err(), "GTIN", "ISBN-13")) }
+        return r
+    }
+    return Err("ISBN harus 10 atau 13 digit, dapat " + str(len(s)))
+}
+
+/// ISBN-13 berawalan 978 ke ISBN-10; `None` untuk 979 (tidak punya bentuk 10 digit). ISBN tidak sah gagal keras.
+pub fn isbn10(s0) {
+    let r = isbn(s0)
+    if r.is_err() { panik("cek_digit::isbn10: " + r.unwrap_err()) }
+    let s = r.unwrap()
+    if !str::starts_with(s, "978") { return None }
+    let badan = s[3:12]
+    let k = _isbn10_kontrol(badan)
+    return Some(badan + (k == 10 $ "X" : str(k)))
+}
+
+/// ISSN `NNNN-NNNC` (C digit atau X): `Ok("NNNN-NNNC")` atau `Err(alasan)`.
+pub fn issn(s0) {
+    let s = str::upper(_rapat(s0, "issn"))
+    if len(s) != 8 { return Err("ISSN harus 8 karakter, dapat " + str(len(s))) }
+    let r = _cek_digit_saja(s[0:7], "ISSN")
+    if r.is_err() { return r }
+    var jumlah = 0
+    for k, c in s[0:7] { jumlah = jumlah + (8 - k) * _nilai(c) }
+    let k = (11 - jumlah % 11) % 11
+    let akhir = s[7]
+    if akhir != 'X' && !_angka(akhir) { return Err("ISSN: `" + str(akhir) + "` bukan digit atau X") }
+    if k != (akhir == 'X' $ 10 : _nilai(akhir)) { return Err("digit kontrol ISSN salah (harusnya " + (k == 10 $ "X" : str(k)) + ")") }
+    return Ok(s[0:4] + "-" + s[4:8])
+}

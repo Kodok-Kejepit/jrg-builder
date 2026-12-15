@@ -184,7 +184,11 @@ impl Codegen {
     }
 
     /// Turunkan sebuah argumen dan pastikan ia dict.
-    fn arg_dict(&mut self, e: &Expr, fungsi: &str, span: Span)
+    fn arg_dict(&mut self, e: &Expr, fungsi: &str, span: Span) -> Result<(Val, JrgType), String> {
+        self.arg_dict_ke(e, fungsi, 1, span)
+    }
+
+    fn arg_dict_ke(&mut self, e: &Expr, fungsi: &str, ke: usize, span: Span)
         -> Result<(Val, JrgType), String>
     {
         // Gerbang: `DictCampur` masuk ke sini sebagai dict biasa bernilai `Any`.
@@ -197,6 +201,18 @@ impl Codegen {
         };
         match &d.ty {
             JrgType::Dict(v) => { let v = (**v).clone(); Ok((d, v)) }
+            // Fungsi, teks, angka, larik: gagal SAAT JALAN dengan kalimat acuan, seperti acuan — cabang yang tak pernah
+            // jalan untuk instans ini (`if tx == "dict" && len(dict::keys(x))`, std/yaml) dulu menggagalkan kompilasi.
+            t if matches!(t, JrgType::Fn(..) | JrgType::Str | JrgType::Bool | JrgType::Slice(_) | JrgType::Array(..))
+                || t.is_int() || t.is_float() => {
+                let k = self.kotak_any(&d, span)?;
+                let nama = format!("dict::{}", fungsi);
+                self.panik_tipe_any(&k, |t| crate::interpreter::pesan_arg_harus_dict(&nama, ke, t));
+                let lanjut = self.fresh_label("sesudah_panik.");
+                self.start_block(lanjut);
+                let t = JrgType::Dict(Box::new(JrgType::Any));
+                Ok((self.zero_value(&t), JrgType::Any))
+            }
             other => Err(super::galat::tandai(span, format!(
                 "`dict::{}` butuh dict, diberi `{}`", fungsi, other.display_name()))),
         }
@@ -286,10 +302,13 @@ impl Codegen {
         // Semua kunci dan nilai diturunkan TEPAT SEKALI, lalu tipenya disatukan.
         let mut kunci = Vec::with_capacity(pasangan.len());
         let mut nilai = Vec::with_capacity(pasangan.len());
-        for (ke, ve) in &pasangan {
+        for (j, (ke, ve)) in pasangan.iter().enumerate() {
             let k = self.kunci_dict(ke, span)?;
             kunci.push(k);
-            nilai.push(self.codegen_expr(ve, None)?);
+            let v = self.codegen_expr(ve, None)?;
+            // Pasangan sesudahnya yang bisa menulis sumber nilai ini: nilainya disalin dulu (AGI-20261203-07).
+            let sesudah = pasangan[j + 1..].iter().flat_map(|(k, v)| [*k, *v]);
+            nilai.push(self.salin_bila_ditulis_sesudahnya(ve, v, sesudah));
         }
         // Array literal dengan panjang berbeda punya TIPE berbeda di sini (`[2]i64`
         // vs `[1]i64`) sementara acuan semantiknya menganggapnya satu tipe.
@@ -699,7 +718,7 @@ impl Codegen {
     /// `dict::merge(a, b)` — dict BARU; isi `b` menimpa isi `a`.
     fn dict_gabung(&mut self, args: &[Expr], span: Span) -> Result<Val, String> {
         let (a, vty) = self.arg_dict(&args[0], "merge", span)?;
-        let (b, vty2) = self.arg_dict(&args[1], "merge", span)?;
+        let (b, vty2) = self.arg_dict_ke(&args[1], "merge", 2, span)?;
         // Jenis isi yang berbeda: hasilnya dict bernilai bertag, seperti `dict::set` (dulu ditolak).
         let (a, b, vty, vty2) = if vty != vty2 && (super::codegen_any::ganti_jenis_isi(&vty, &vty2)
             || super::codegen_any::ganti_jenis_isi(&vty2, &vty)) {

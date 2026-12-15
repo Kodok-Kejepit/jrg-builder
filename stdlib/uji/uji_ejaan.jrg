@@ -1,0 +1,39 @@
+package main
+import "std/ejaan"
+
+fn test_judul_puebi() {
+    assert_eq(ejaan::judul("laskar pelangi dan sang pemimpi di ibu kota"), "Laskar Pelangi dan Sang Pemimpi di Ibu Kota")
+    assert_eq(ejaan::judul("dari ave maria ke jalan lain ke roma"), "Dari Ave Maria ke Jalan Lain ke Roma")
+    assert_eq(ejaan::judul("rancangan undang-undang kepegawaian"), "Rancangan Undang-Undang Kepegawaian")
+    assert_eq(ejaan::judul("PERANAN BAHASA DALAM PEMBANGUNAN"), "PERANAN BAHASA DALAM PEMBANGUNAN")
+    assert_eq(ejaan::judul("peranan bahasa DALAM pembangunan"), "Peranan Bahasa DALAM Pembangunan")
+    assert_eq(ejaan::judul("laporan DPR tentang APBN 2027"), "Laporan DPR tentang APBN 2027")
+    assert_eq(ejaan::judul("bahasa: dari mana dan ke mana?"), "Bahasa: Dari Mana dan ke Mana?")
+    assert_eq(ejaan::judul("ÉCOLE de paris o'neil"), "ÉCOLE De Paris O'neil")
+    assert_eq(ejaan::judul("éCOLE"), "École")
+    assert_eq(ejaan::judul(""), "")
+    assert_eq(ejaan::judul("  dua  spasi  "), "  Dua  Spasi  ")
+}
+
+fn test_kalimat() {
+    assert_eq(ejaan::kalimat("saya tinggal di Jakarta. apa kabar? baik! oke"),
+        "Saya tinggal di Jakarta. Apa kabar? Baik! Oke")
+    assert_eq(ejaan::kalimat("versi 3.5 rilis. \"ya.\" lalu"), "Versi 3.5 rilis. \"Ya.\" Lalu")
+    assert_eq(ejaan::kalimat("12 orang datang."), "12 orang datang.")
+    assert_eq(ejaan::kalimat(""), "")
+}
+
+fn test_slug() {
+    assert_eq(ejaan::slug("Laskar Pelangi: Edisi Ke-2!"), Some("laskar-pelangi-edisi-ke-2"))
+    assert_eq(ejaan::slug("Crème brûlée à la Straße"), Some("creme-brulee-a-la-strasse"))
+    assert_eq(ejaan::slug("  --O'Neil's café--  "), Some("oneils-cafe"))
+    assert_eq(ejaan::slug("北京 2027"), Some("北京-2027"))
+    assert_eq(ejaan::slug("!!! ---"), None)
+    assert_eq(ejaan::slug(""), None)
+}
+
+fn test_salah_pakai() {
+    assert(tangkap(|| ejaan::judul(5)).is_err())
+    assert(tangkap(|| ejaan::slug(nil)).is_err())
+    assert(str::contains(tangkap(|| ejaan::kalimat([])).unwrap_err().pesan, "butuh teks"))
+}

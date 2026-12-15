@@ -132,6 +132,8 @@ impl Codegen {
                         .or_else(|| v.init.as_ref()
                             .and_then(|e| self.tipe_ekspresi(e, lokal, subst, nama_diri)))
                     {
+                        // `var v = nil` tanpa anotasi bertag, seperti di penurun dan `telusuri_stmt`.
+                        let t = if t == JrgType::Nil && v.ty.is_none() { JrgType::Any } else { t };
                         lokal.insert(v.name.clone(), t);
                     }
                 }
@@ -162,6 +164,22 @@ impl Codegen {
                                 _ => None,
                             };
                             calon.insert(v.name.clone(), elem);
+                        }
+                    }
+                }
+                // `a, k = f(..)` atas `var k = []`: bagian ke-i tuple-nya juga menentukan jenis `k` (tak terbaca =
+                // tetap ditulis, jadi bertag) — dulu `k` tinggal `[0]int` dan pembongkarannya ditolak (std/acak).
+                Stmt::Assign(a) if a.targets.len() > 1 && a.values.len() == 1 => {
+                    let ts = match self.tipe_ekspresi(&a.values[0], lokal, subst, nama_diri) {
+                        Some(JrgType::Tuple(ts)) if ts.len() == a.targets.len() => Some(ts),
+                        _ => None,
+                    };
+                    for (i, t) in a.targets.iter().enumerate() {
+                        if let Expr::Ident(n, _) = t {
+                            if calon.contains_key(n) {
+                                let ti = ts.as_ref().map(|ts| ts[i].clone());
+                                ditugasi.entry(n.clone()).or_default().push((a.values[0].clone(), ti));
+                            }
                         }
                     }
                 }

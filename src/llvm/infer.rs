@@ -27,6 +27,9 @@ pub use super::infer_bentrok::*;
 /// Tipe variabel lokal yang sudah terbaca selama penelusuran.
 pub type Lokal = HashMap<String, JrgType>;
 
+/// Kunci `Lokal` untuk lokal yang diisi panggilan rekursif (`let r = f(..)` di dalam `f`).
+const AWALAN_REKURSI: &str = "\u{2}rekursi ";
+
 impl Codegen {
     /// Tipe return `decl`, disimpulkan dari badannya. `None` = tidak yakin.
     pub fn simpulkan_tipe_return(&self, decl: &FnDecl, subst: &TypeSubst) -> Option<JrgType> {
@@ -215,8 +218,13 @@ impl Codegen {
             Stmt::Let(l) => {
                 let t = self.tipe_dari_anotasi(&l.ty.clone().unwrap_or(TypeExpr::Inferred), subst)
                     .or_else(|| self.tipe_ekspresi(&l.init, lokal, subst, nama_diri));
-                if let (Some(nama), Some(t)) = (pola_nama(&l.pattern), t) {
-                    lokal.insert(nama, t);
+                match (pola_nama(&l.pattern), t) {
+                    (Some(nama), Some(t)) => { lokal.insert(nama, t); }
+                    // `let r = f(..)` di dalam `f`: tipenya tipe kembalian `f` sendiri (lihat `Stmt::Return`).
+                    (Some(nama), None) if self.dari_rekursi(&l.init, lokal, nama_diri) => {
+                        lokal.insert(format!("{}{}", AWALAN_REKURSI, nama), JrgType::Never);
+                    }
+                    _ => {}
                 }
             }
             Stmt::Var(v) => {
@@ -235,6 +243,12 @@ impl Codegen {
                         self.opsi_tertunda.borrow_mut().insert(nama.clone(), JrgType::Any);
                         JrgType::Enum(nama)
                     }));
+                // `var v = nil` tanpa anotasi: tempatnya bertag di penurun (`codegen_var`), jadi di sini juga — dulu
+                // `nil`, dan `[v, x]` sesudah `v = "a"` bertabrakan (std/yaml).
+                let t = match t {
+                    Some(JrgType::Nil) if v.ty.is_none() => Some(JrgType::Any),
+                    lain => lain,
+                };
                 if let Some(t) = t {
                     lokal.insert(v.name.clone(), t);
                 }
@@ -261,6 +275,9 @@ impl Codegen {
                 for e in &r.values {
                     match self.tipe_ekspresi(e, lokal, subst, nama_diri) {
                         Some(t) => bagian.push(t),
+                        // Tak terbaca KARENA rekursi (`return -f(b, a)`, `return -r` dengan `r = f(..)`): nilainya
+                        // bertipe kembalian `f` sendiri, jadi `return` lain yang menentukan (golongan N).
+                        None if self.dari_rekursi(e, lokal, nama_diri) => return,
                         None => {
                             // Ada `return <expr>` yang tipenya tidak terbaca.
                             // Menganggapnya Unit akan salah, dan memilih
@@ -348,6 +365,16 @@ impl Codegen {
     }
 
     /// Tipe sebuah ekspresi, sejauh bisa dipastikan tanpa menurunkannya.
+    /// `e` menyebut panggilan ke fungsi yang sedang disimpulkan, atau lokal yang diisi darinya.
+    fn dari_rekursi(&self, e: &Expr, lokal: &Lokal, nama_diri: &str) -> bool {
+        let diri = nama_diri.strip_prefix('\u{0}').unwrap_or(nama_diri);
+        if diri.is_empty() || lokal.contains_key(diri) { return false; }
+        // Method juga (`-self.beda(b, a)`): namanya tidak termasuk nama yang disebut, jadi dicari di bentuk pohonnya.
+        crate::interpreter::capture::names_mentioned(e).iter()
+            .any(|n| n == diri || lokal.contains_key(&format!("{}{}", AWALAN_REKURSI, n)))
+            || format!("{:?}", e).contains(&format!("method: {:?}", diri))
+    }
+
     pub(crate) fn tipe_ekspresi(
         &self,
         e: &Expr,
@@ -523,6 +550,9 @@ impl Codegen {
                             && *b != JrgType::Any => Some(JrgType::Str),
                         // Vektor SIMD di salah satu sisi: hasilnya vektor itu (`2 * a`).
                         (Some(JrgType::Vektor(n)), _) | (_, Some(JrgType::Vektor(n))) => Some(JrgType::Vektor(n)),
+                        // Kiri berupa panggilan yang tak terbaca (`m::dari(1) + 0.5`): hasilnya bisa struct dengan `add`
+                        // sendiri, jadi tak terbaca juga — dulu meminjam jenis kanan (`float`), std/desimal.
+                        (None, _) if matches!(**lhs, Expr::Call { .. } | Expr::Method { .. }) => None,
                         _ => kiri.or(kanan),
                     }
                 }

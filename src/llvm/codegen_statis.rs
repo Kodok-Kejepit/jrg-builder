@@ -9,6 +9,20 @@ use super::types::JrgType;
 use super::sema::TypeSubst;
 
 /// Kunci `lokal` untuk alias `let t = typeof(x)`: tipe `x` disimpan di bawah `ALIAS_TYPEOF + "t"`.
+/// Jawaban `nama_typeof_statis` untuk nilai fungsi: keluarganya pasti, namanya (`function`/`closure`) belum.
+const KELUARGA_FN: &str = "\u{1}fungsi";
+
+/// Nilai bertag dijawab saat jalan (tag); nilai fungsi cuma keluarganya (ada/tidaknya lingkungan saat jalan).
+fn nama_statis(t: &JrgType) -> Option<String> {
+    match t {
+        JrgType::Any | JrgType::Never => None,
+        JrgType::Fn(..) => Some(KELUARGA_FN.to_string()),
+        JrgType::Kotak(d) if matches!(**d, JrgType::Any) => None,
+        JrgType::Kotak(d) if matches!(**d, JrgType::Fn(..)) => Some(KELUARGA_FN.to_string()),
+        lain => Some(lain.nama_typeof()),
+    }
+}
+
 pub(crate) const ALIAS_TYPEOF: &str = "\u{1}typeof ";
 
 impl Codegen {
@@ -44,6 +58,11 @@ impl Codegen {
                     (Some(n), Some(l)) => (n, l),
                     _ => (self.nama_typeof_statis(rhs, tipe)?, teks_literal(lhs)?),
                 };
+                // Nilai fungsi: `function`/`closure`/`native_fn`/`enum_ctor:..` baru pasti saat jalan, nama lain pasti tidak.
+                if nama == KELUARGA_FN {
+                    let fungsi = matches!(lit, "function" | "closure" | "native_fn") || lit.starts_with("enum_ctor:");
+                    return if fungsi { None } else { Some(*op == BinaryOp::Ne) };
+                }
                 Some((nama == lit) == (*op == BinaryOp::Eq))
             }
             _ => None,
@@ -53,7 +72,7 @@ impl Codegen {
     /// Jawaban `typeof(nama)` kalau sudah pasti dari tipe statis nama itu.
     fn nama_typeof_statis(&self, e: &Expr, tipe: &dyn Fn(&str) -> Option<JrgType>) -> Option<String> {
         // `t` dari `let t = typeof(x)` yang jawabannya pasti: `tipe` menjawab tipe `x` di kunci `ALIAS_TYPEOF + "t"`.
-        if let Expr::Ident(n, _) = e { return tipe(&format!("{}{}", ALIAS_TYPEOF, n)).map(|t| t.nama_typeof()); }
+        if let Expr::Ident(n, _) = e { return tipe(&format!("{}{}", ALIAS_TYPEOF, n)).and_then(|t| nama_statis(&t)); }
         let Expr::Call { func, args, .. } = e else { return None };
         let Expr::Ident(f, _) = &**func else { return None };
         if f != "typeof" || args.len() != 1 || !self.typeof_bawaan(&|n| tipe(n).is_some()) { return None; }
@@ -61,10 +80,7 @@ impl Codegen {
         let t = tipe(n)?;
         // `var x: T` tanpa nilai awal yang dijaga saat jalan: pembacaannya bisa gagal, jadi tidak dilipat (AGI-20261202-12).
         if self.lookup_local(n).is_some_and(|(p, _)| self.bendera_isi.contains_key(&p)) { return None; }
-        // Nilai bertag dan nilai fungsi dijawab saat jalan (tag; ada/tidaknya lingkungan).
-        if matches!(t, JrgType::Any | JrgType::Fn(..) | JrgType::Never) { return None; }
-        if let JrgType::Kotak(d) = &t { if matches!(**d, JrgType::Any | JrgType::Fn(..)) { return None; } }
-        Some(t.nama_typeof())
+        nama_statis(&t)
     }
 
     /// Badan `decl` untuk tipe argumen `subst` pasti `panik` sebelum apa pun lain (`_wajib_fungsi(.., 5)`: `let t =

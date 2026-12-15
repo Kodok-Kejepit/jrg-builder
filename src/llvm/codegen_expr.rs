@@ -1031,6 +1031,17 @@ impl Codegen {
             ));
             return Ok(Val { text: r, ty: lv.ty.clone() });
         }
+        // Struct/enum tanpa method operatornya (`d / d` atas `Desimal` tanpa `div`): gagal SAAT JALAN dengan kalimat
+        // acuan, lewat jalur nilai bertag — dulu ditolak saat kompilasi, jadi `tangkap(|| a / b)` tak bisa ditulis.
+        if matches!(lv.ty, JrgType::Struct(_) | JrgType::Enum(_)) || matches!(rv.ty, JrgType::Struct(_) | JrgType::Enum(_)) {
+            let span = self.span_kini.unwrap_or_else(crate::lexer::Span::dummy);
+            let (l, r) = (self.kotak_any(lv, span)?, self.kotak_any(rv, span)?);
+            let lt = self.tag_any(&l);
+            self.panik_op_any(op, &l, &r, &lt);
+            let lanjut = self.fresh_label("sesudah_panik.");
+            self.start_block(lanjut);
+            return Ok(Val { text: "zeroinitializer".into(), ty: JrgType::Any });
+        }
         if !lv.ty.is_int() {
             return Err(format!("operator aritmetika/bitwise tidak berlaku untuk tipe `{}`", lv.ty));
         }

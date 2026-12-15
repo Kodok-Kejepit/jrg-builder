@@ -1,0 +1,52 @@
+package main
+import "std/ukuran"
+
+fn test_tulis() {
+    assert_eq(ukuran::tulis(0), "0 B")
+    assert_eq(ukuran::tulis(999), "999 B")
+    assert_eq(ukuran::tulis(1000), "1.0 kB")
+    assert_eq(ukuran::tulis(1536000), "1.5 MB")
+    assert_eq(ukuran::tulis(999950), "1.0 MB")
+    assert_eq(ukuran::tulis(9223372036854775807), "9.2 EB")
+    assert_eq(ukuran::tulis_biner(1023), "1023 B")
+    assert_eq(ukuran::tulis_biner(1024), "1.0 KiB")
+    assert_eq(ukuran::tulis_biner(1572864), "1.5 MiB")
+    assert_eq(ukuran::tulis_biner(1073741824), "1.0 GiB")
+    assert(tangkap(|| ukuran::tulis(-1)).is_err())
+    assert(tangkap(|| ukuran::tulis(1.5)).is_err())
+}
+
+fn test_baca() {
+    assert_eq(ukuran::baca("2048"), Ok(2048))
+    assert_eq(ukuran::baca("512 B"), Ok(512))
+    assert_eq(ukuran::baca("1.5MB"), Ok(1500000))
+    assert_eq(ukuran::baca(" 10 GiB "), Ok(10737418240))
+    assert_eq(ukuran::baca("0.5 KiB"), Ok(512))
+    assert_eq(ukuran::baca("8 EiB").is_err(), true)
+    assert_eq(ukuran::baca("7 EiB"), Ok(8070450532247928832))
+}
+
+fn test_baca_ditolak() {
+    assert_eq(ukuran::baca("10 KB"), Err("satuan `KB` ambigu — tulis `kB` (1000) atau `KiB` (1024)"))
+    assert_eq(ukuran::baca("10K"), Err("satuan `K` ambigu — tulis `kB` (1000) atau `KiB` (1024)"))
+    assert_eq(ukuran::baca("10 mb"), Err("satuan `mb` ambigu — tulis `MB` (1000) atau `MiB` (1024)"))
+    assert_eq(ukuran::baca("10 G"), Err("satuan `G` ambigu — tulis `GB` (1000) atau `GiB` (1024)"))
+    assert_eq(ukuran::baca("3 b"), Err("satuan `b` — tulis `B`"))
+    assert(str::contains(ukuran::baca("1.5 B").unwrap_err(), "tidak bulat dalam byte"))
+    assert(str::contains(ukuran::baca("0.3 KiB").unwrap_err(), "tidak bulat"))
+    assert(str::contains(ukuran::baca("1.2.3 MB").unwrap_err(), "tidak sah"))
+    assert(str::contains(ukuran::baca("1. MB").unwrap_err(), "tidak sah"))
+    assert(str::contains(ukuran::baca("MB").unwrap_err(), "tidak diawali angka"))
+    assert(str::contains(ukuran::baca("-5 MB").unwrap_err(), "tidak diawali angka"))
+    assert(str::contains(ukuran::baca("5 meter").unwrap_err(), "tidak dikenal"))
+    assert(str::contains(ukuran::baca("99999999999999999999 B").unwrap_err(), "2^63"))
+    assert(str::contains(ukuran::baca("1.0000000000000000000001 MB").unwrap_err(), "18 digit pecahan"))
+}
+
+fn test_bolak_balik() {
+    for _, n in [0, 1, 999, 1000, 1500000, 10737418240] {
+        assert_eq(ukuran::baca(str(n)), Ok(n))
+    }
+    assert_eq(ukuran::baca(ukuran::tulis(1500000)), Ok(1500000))
+    assert_eq(ukuran::baca(ukuran::tulis_biner(1572864)), Ok(1572864))
+}

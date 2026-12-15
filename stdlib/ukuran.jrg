@@ -1,0 +1,103 @@
+package std_ukuran
+
+// `ukuran` — ukuran data dalam byte: tulis (`1.5 MB`, `1.4 MiB`) dan baca (`"10 GiB"` → bulat byte).
+// SI (kB = 1000) dan IEC (KiB = 1024) dibedakan; `KB`/`mb`/`K` ambigu dan ditolak, tidak ditebak.
+
+const _SI = ["B", "kB", "MB", "GB", "TB", "PB", "EB"]
+const _IEC = ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"]
+const _MAKS = 9223372036854775807
+
+fn _pangkat(b, k) {
+    var h = 1
+    var i = 0
+    while i < k {
+        h = h * b
+        i = i + 1
+    }
+    return h
+}
+
+fn _tulis(n, basis, satuan) {
+    if typeof(n) != "int" { panik("ukuran::tulis: butuh bilangan bulat byte, dapat `" + typeof(n) + "`") }
+    if n < 0 { panik("ukuran::tulis: ukuran negatif " + str(n)) }
+    if n < basis { return str(n) + " B" }
+    var k = 1
+    while k < 6 && n >= _pangkat(basis, k + 1) { k = k + 1 }
+    var x = math::round((n as float) / (_pangkat(basis, k) as float) * 10.0) / 10.0
+    if x >= (basis as float) && k < 6 {
+        k = k + 1
+        x = math::round((n as float) / (_pangkat(basis, k) as float) * 10.0) / 10.0
+    }
+    return str(x) + " " + satuan[k]
+}
+
+/// Ukuran byte dalam satuan SI (kelipatan 1000), satu angka di belakang titik: `1536000` → `"1.5 MB"`.
+pub fn tulis(n) { return _tulis(n, 1000, _SI) }
+
+/// Ukuran byte dalam satuan IEC (kelipatan 1024): `1572864` → `"1.5 MiB"`.
+pub fn tulis_biner(n) { return _tulis(n, 1024, _IEC) }
+
+fn _satuan(t) {
+    for k, s in _SI { if s == t { return Some(_pangkat(1000, k)) } }
+    for k, s in _IEC { if s == t { return Some(_pangkat(1024, k)) } }
+    return None
+}
+
+/// Indeks satuan yang cocok tanpa membedakan kapital (`mb`, `M`, `gib`, `Gi`).
+fn _indeks_longgar(k) {
+    for j, x in _SI {
+        let a = str::lower(x)
+        let b = str::lower(_IEC[j])
+        if k == a || k == b || k + "b" == a || k + "b" == b || k + "ib" == b { return Some(j) }
+    }
+    return None
+}
+
+fn _hitung(utuh, pecahan, faktor) {
+    var n = int(utuh) * faktor
+    if pecahan != "" {
+        let p = _pangkat(10, len(pecahan))
+        let a = int(pecahan) * faktor
+        if a % p != 0 { return Err("tidak bulat dalam byte") }
+        n = n + a / p
+    }
+    return Ok(n)
+}
+
+/// Teks ukuran ke bulat byte: `"10 GiB"`, `"1.5MB"`, `"512 B"`, `"2048"` (tanpa satuan = byte). `Ok(n)` atau `Err`.
+pub fn baca(s0) {
+    if typeof(s0) != "string" { panik("ukuran::baca: butuh teks, dapat `" + typeof(s0) + "`") }
+    let s = str::trim(s0)
+    var i = 0
+    while i < len(s) && ((s[i] >= '0' && s[i] <= '9') || s[i] == '.') { i = i + 1 }
+    let angka = s[0:i]
+    let satuan = str::trim(s[i:len(s)])
+    if angka == "" { return Err("`" + s0 + "` tidak diawali angka") }
+    let bagian = str::split(angka, ".")
+    if len(bagian) > 2 || bagian[0] == "" || (len(bagian) == 2 && bagian[1] == "") {
+        return Err("angka `" + angka + "` tidak sah")
+    }
+    var faktor = 1
+    if satuan != "" {
+        let f = _satuan(satuan)
+        if f.is_none() {
+            let k = str::lower(satuan)
+            if k == "kb" || k == "k" { return Err("satuan `" + satuan + "` ambigu — tulis `kB` (1000) atau `KiB` (1024)") }
+            let idx = _indeks_longgar(k)
+            if idx.is_some() {
+                let j = idx.unwrap()
+                if j == 0 { return Err("satuan `" + satuan + "` — tulis `B`") }
+                return Err("satuan `" + satuan + "` ambigu — tulis `" + _SI[j] + "` (1000) atau `" + _IEC[j] + "` (1024)")
+            }
+            return Err("satuan `" + satuan + "` tidak dikenal (B, kB, MB, GB, TB, PB, EB, KiB, MiB, GiB, TiB, PiB, EiB)")
+        }
+        faktor = f.unwrap()
+    }
+    let pecahan = len(bagian) == 2 $ bagian[1] : ""
+    if len(pecahan) > 18 { return Err("angka `" + angka + "` punya lebih dari 18 digit pecahan") }
+    let r = tangkap(|| _hitung(bagian[0], pecahan, faktor))
+    if r.is_err() || (r.unwrap().is_ok() && r.unwrap().unwrap() > _MAKS) { return Err("`" + s0 + "` di luar 2^63 - 1 byte") }
+    let h = r.unwrap()
+    if h.is_err() { return Err("`" + s0 + "` " + h.unwrap_err()) }
+    return h
+}

@@ -1082,6 +1082,20 @@ impl Codegen {
     /// `-x` atas nilai bertag: bulat (luapan diperiksa), pecahan, `f32`, `f128` menurut tagnya; yang lain gagal saat
     /// jalan dengan kalimat acuan (`pesan_op_unary`), menyebut tipenya — dulu ditolak saat kompilasi.
     pub(crate) fn negasi_any(&mut self, v: &Val, span: Span) -> Result<Val, String> {
+        let pola = crate::interpreter::pesan_op_unary("-", super::codegen_konversi::PENANDA);
+        self.angka_any(v, span, &pola, |cg, x| Ok(if x.ty.is_int() { cg.negasi_terperiksa(x, 4) }
+            else if x.ty == JrgType::F128 { cg.negasi_f128(x) }
+            else {
+                let r = cg.fresh("neg.");
+                cg.emit(format!("{} = fneg{} {} {}", r, cg.fast_math_flag(), x.ty.llvm_ty(), x.text));
+                Val { text: r, ty: x.ty.clone() }
+            }))
+    }
+
+    /// Operasi satu angka atas nilai bertag: dipilih dari tagnya saat jalan (bulat, pecahan, `f32`, `f128`), yang
+    /// bukan angka gagal dengan `pola` acuan (penanda `PENANDA` diganti tipenya).
+    pub(crate) fn angka_any(&mut self, v: &Val, span: Span, pola: &str,
+                            op: impl Fn(&mut Self, &Val) -> Result<Val, String>) -> Result<Val, String> {
         let k = self.kotak_any(v, span)?;
         let tag = self.tag_any(&k);
         let slot = self.alloca_typed("nany.", &JrgType::Any);
@@ -1095,21 +1109,14 @@ impl Codegen {
         for ((_, ty), l) in jenis.iter().zip(label) {
             self.start_block(l);
             let x = self.buka_any(&k, ty, span)?;
-            let h = if ty.is_int() { self.negasi_terperiksa(&x, 4) }
-                else if *ty == JrgType::F128 { self.negasi_f128(&x) }
-                else {
-                    let r = self.fresh("neg.");
-                    self.emit(format!("{} = fneg{} {} {}", r, self.fast_math_flag(), ty.llvm_ty(), x.text));
-                    Val { text: r, ty: ty.clone() }
-                };
+            let h = op(self, &x)?;
             let kh = self.kotak_any(&h, span)?;
             self.emit(format!("store %JrgAny {}, ptr {}", kh.text, slot));
             self.terminate(format!("br label %{}", gab));
         }
         self.start_block(tolak);
         let nama = self.typeof_any(&k)?;
-        let pola = crate::interpreter::pesan_op_unary("-", super::codegen_konversi::PENANDA);
-        self.panik_sisip(&pola, &super::codegen_konversi::Cetak::Teks(nama));
+        self.panik_sisip(pola, &super::codegen_konversi::Cetak::Teks(nama));
         self.start_block(gab);
         Ok(self.load_place(&slot, &JrgType::Any))
     }
@@ -1364,7 +1371,7 @@ impl Codegen {
 
 impl Codegen {
     /// Gagal dengan kalimat acuan `pesan_op_biner`, kedua tipenya dibaca dari tag saat jalan.
-    fn panik_op_any(&mut self, op: &crate::parser::BinaryOp, l: &Val, r: &Val, lt: &Val) {
+    pub(crate) fn panik_op_any(&mut self, op: &crate::parser::BinaryOp, l: &Val, r: &Val, lt: &Val) {
         use super::codegen_konversi::{Cetak, PENANDA};
         let sim = crate::interpreter::operator::simbol_biner(op);
         let Ok(tl) = self.typeof_any(l) else { return self.panik(&crate::interpreter::pesan_op_biner(sim, "nilai", "nilai")) };

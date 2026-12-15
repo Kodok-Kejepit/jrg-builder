@@ -710,6 +710,17 @@ impl Codegen {
     /// dikembalikan dibaca dari sana.
     pub(crate) fn tipe_return_duga(&mut self, decl: &FnDecl, subst: &TypeSubst, mangled: &str,
                                    self_ty: Option<&JrgType>, arity: usize) -> Result<JrgType, String> {
+        // Badan `decl` disimpulkan di unit PEMILIKNYA: `m::dari(..)` yang memanggil `baru()` milik `m` dulu mencari
+        // `baru` di unit pemanggil, jadi kembaliannya terbaca `()` (std/trie).
+        let unit = self.unit_simbol_dari(mangled);
+        let lama = std::mem::replace(&mut self.unit_kini, unit);
+        let r = self.tipe_return_duga_inti(decl, subst, mangled, self_ty, arity);
+        self.unit_kini = lama;
+        r
+    }
+
+    fn tipe_return_duga_inti(&mut self, decl: &FnDecl, subst: &TypeSubst, mangled: &str,
+                             self_ty: Option<&JrgType>, arity: usize) -> Result<JrgType, String> {
         // Instans yang pasti `panik` (`_wajib_fungsi(.., 5)`): sisa blok pemanggilnya tidak diturunkan.
         if self.selalu_panik(decl, subst) { self.fn_tak_kembali.insert(mangled.to_string()); }
         let t = self.tipe_return(decl, subst)?;
@@ -739,6 +750,16 @@ impl Codegen {
             self.fn_tak_kembali.insert(mangled.to_string());
         }
         let mut hasil = salinan.hasil_duga.take().filter(|t| !Self::memuat_never(t));
+        // `return h` (`Result<T, E>`) bersama `return Ok(x)` berjenis lain: paruh yang berbeda bertag, seperti acuan
+        // yang tak peduli jenis isinya (std/matriks, golongan O).
+        if let Some(JrgType::Enum(r)) = hasil.clone() {
+            if let Some((rt, re)) = salinan.result_args.get(&r).cloned() {
+                let (t, e) = salinan.separuh_duga.clone();
+                let nt = match t { Some(t) if t != rt => JrgType::Any, _ => rt.clone() };
+                let ne = match e { Some(e) if e != re => JrgType::Any, _ => re.clone() };
+                if nt != rt || ne != re { hasil = Some(JrgType::Enum(salinan.instantiate_result(&nt, &ne))); }
+            }
+        }
         // `return Err(..)` (atau `?`) di satu cabang dan `return Ok(..)` di cabang lain: dua separuh itu
         // bersama-sama menyebut `Result<T, E>`. Separuh yang tidak terlihat bertag, seperti `Ok(..)` biasa.
         if hasil.is_none() {

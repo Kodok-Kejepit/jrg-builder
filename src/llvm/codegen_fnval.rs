@@ -283,6 +283,9 @@ impl Codegen {
     /// lingkungan, `<fn nama>` kalau fungsi bernama (namanya dicari `@jrg_nama_fn`).
     pub(crate) fn tampilan_fungsi(&mut self, v: &Val) -> Val {
         self.pakai_nama_fn = true;
+        let asal = self.fresh("fna.");
+        self.emit(format!("{} = call %JrgFn @jrg_fn_asal(%JrgFn {})", asal, v.text));
+        let v = &Val { text: asal, ty: v.ty.clone() };
         let kode = self.fresh("fnk.");
         self.emit(format!("{} = extractvalue %JrgFn {}, 0", kode, v.text));
         let env = self.fresh("fne.");
@@ -317,7 +320,32 @@ impl Codegen {
         let t = "<fn>";
         konst.push_str(&teks(n, t));
         badan.push_str(&format!("c{}:\n  ret %JrgStr {{ ptr @.nfn.{}, i64 {} }}\n}}\n", n, n, t.len()));
-        konst + &badan + &self.definisi_jenis_fn()
+        konst + &badan + &self.definisi_jenis_fn() + &self.definisi_fn_asal()
+    }
+
+    /// `@jrg_fn_asal(f)`: nilai fungsi di balik lapisan adaptor tanda tangan (`let f: fn(int) -> () = tambah`), supaya
+    /// `typeof`/`str` menjawab identitas aslinya — dulu `closure`/`<closure>`, karena adaptor berlingkungan (AGI-20261203-13).
+    fn definisi_fn_asal(&self) -> String {
+        let mut nama: Vec<&String> = self.adaptor_ada.values().collect();
+        nama.sort();
+        let mut s = String::from("define internal %JrgFn @jrg_fn_asal(%JrgFn %f0) cold {\nentry:\n  br label %ulang\n\
+            ulang:\n  %f = phi %JrgFn [ %f0, %entry ], [ %dalam, %buka ]\n  %k = extractvalue %JrgFn %f, 0\n");
+        let mut lanjut = String::from("buka");
+        for (i, n) in nama.iter().enumerate() {
+            s.push_str(&format!("  %a{i} = icmp eq ptr %k, @{}\n", super::mangle::llvm_quoted_ident(n)));
+        }
+        if nama.is_empty() { return "define internal %JrgFn @jrg_fn_asal(%JrgFn %f0) cold {\nentry:\n  ret %JrgFn %f0\n}\n".to_string(); }
+        let ada: Vec<String> = (0..nama.len()).map(|i| format!("%a{}", i)).collect();
+        let mut akhir = ada[0].clone();
+        for (i, a) in ada.iter().enumerate().skip(1) {
+            s.push_str(&format!("  %o{i} = or i1 {}, {}\n", akhir, a));
+            akhir = format!("%o{}", i);
+        }
+        s.push_str(&format!("  br i1 {}, label %{}, label %selesai\n", akhir, lanjut));
+        lanjut.clear();
+        s.push_str("buka:\n  %e = extractvalue %JrgFn %f, 1\n  %dalam = load %JrgFn, ptr %e\n  br label %ulang\n\
+            selesai:\n  ret %JrgFn %f\n}\n");
+        s
     }
 
     /// `@jrg_jenis_fn(kode)`: jawaban `typeof` fungsi tanpa lingkungan — `enum_ctor:E::A`

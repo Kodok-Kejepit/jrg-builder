@@ -1,0 +1,130 @@
+package std_ejaan
+
+// `ejaan` — kapitalisasi judul dan kalimat menurut PUEBI, dan slug URL.
+// Bedanya dengan `str::title`: kata tugas di tengah judul tetap kecil, akronim tetap kapital.
+
+/// Kata tugas yang ditulis kecil di tengah judul (PUEBI: preposisi, konjungsi). `si`/`sang` tidak ikut: di judul
+/// keduanya biasanya bagian nama (`Sang Pemimpi`).
+pub const KATA_TUGAS = ["di", "ke", "dari", "dan", "yang", "untuk", "dalam", "pada", "atau", "dengan", "oleh", "bagi",
+    "tentang", "serta", "sebagai", "terhadap", "akan", "agar", "karena", "daripada", "hingga", "sampai", "tetapi",
+    "sejak", "kepada", "antara", "per", "pun", "tanpa", "melalui", "menuju"]
+
+const _AKHIR_KALIMAT = [".", "?", "!", ":"]
+
+fn _huruf(c) { return str::is_alphanumeric(str(c)) || c == '\'' || c == '’' }
+
+fn _akronim(k) {
+    var huruf = 0
+    for _, c in k {
+        if str::is_alpha(str(c)) {
+            if str::lower(str(c)) == str(c) { return false }
+            huruf = huruf + 1
+        }
+    }
+    return huruf >= 2
+}
+
+fn _kapital(k) {
+    if k == "" { return k }
+    return str::upper(str(k[0])) + k[1:len(k)]
+}
+
+/// Pecah teks jadi potongan `[teks, kata?]`: urutan huruf/angka (dengan apostrof) dan sisanya apa adanya.
+fn _potong(s) {
+    var hasil = []
+    var kini = ""
+    var kata = false
+    for _, c in s {
+        let h = _huruf(c)
+        if kini != "" && h != kata {
+            hasil = hasil + [(kini, kata)]
+            kini = ""
+        }
+        kata = h
+        kini = kini + str(c)
+    }
+    if kini != "" { hasil = hasil + [(kini, kata)] }
+    return hasil
+}
+
+fn _cek_teks(siapa, s) {
+    if typeof(s) != "string" { panik("ejaan::" + siapa + ": butuh teks, dapat `" + typeof(s) + "`") }
+}
+
+/// Judul menurut PUEBI: tiap kata berhuruf awal kapital, termasuk unsur kata ulang (`Undang-Undang`), kecuali kata
+/// tugas yang tidak di awal (judul atau sesudah `:` `.` `?` `!`). Akronim (dua huruf kapital atau lebih) dibiarkan.
+pub fn judul(s) {
+    _cek_teks("judul", s)
+    var hasil = ""
+    var awal = true
+    for _, p in _potong(s) {
+        let t = p.0
+        if !p.1 {
+            hasil = hasil + t
+            for _, a in _AKHIR_KALIMAT { if str::contains(t, a) { awal = true } }
+            continue
+        }
+        if _akronim(t) { hasil = hasil + t }
+        else {
+            let k = str::lower(t)
+            if !awal && arr::contains(KATA_TUGAS, k) && !str::ends_with(hasil, "-") { hasil = hasil + k }
+            else { hasil = hasil + _kapital(k) }
+        }
+        awal = false
+    }
+    return hasil
+}
+
+/// Huruf pertama tiap kalimat (awal teks, dan sesudah `.` `?` `!` diikuti spasi) jadi kapital; sisanya TIDAK diubah —
+/// nama diri dan akronim di tengah kalimat tetap seperti ditulis.
+pub fn kalimat(s) {
+    _cek_teks("kalimat", s)
+    var hasil = ""
+    var awal = true
+    var tunggu_spasi = false
+    for _, c in s {
+        let t = str(c)
+        if awal && str::is_alpha(t) {
+            hasil = hasil + str::upper(t)
+            awal = false
+            continue
+        }
+        if str::is_alphanumeric(t) { awal = false }
+        if t == "." || t == "?" || t == "!" { tunggu_spasi = true }
+        else if tunggu_spasi && (t == " " || t == "\n" || t == "\t") {
+            awal = true
+            tunggu_spasi = false
+        } else if t != "\"" && t != "'" && t != ")" { tunggu_spasi = false }
+        hasil = hasil + t
+    }
+    return hasil
+}
+
+const _ALIH = [("àáâãäåāă", "a"), ("æ", "ae"), ("çćč", "c"), ("ďđ", "d"), ("èéêëēěę", "e"), ("ğ", "g"),
+    ("ìíîïīı", "i"), ("ł", "l"), ("ñńň", "n"), ("òóôõöøō", "o"), ("œ", "oe"), ("ř", "r"), ("śşšș", "s"), ("ß", "ss"),
+    ("ťţț", "t"), ("ùúûüūů", "u"), ("ýÿ", "y"), ("źżž", "z")]
+
+fn _latin(c) {
+    for _, p in _ALIH {
+        if str::contains(p.0, c) { return p.1 }
+    }
+    return c
+}
+
+/// Slug URL: huruf kecil, huruf Latin beraksen jadi ASCII (`é` → `e`, `ß` → `ss`), selain huruf/angka jadi satu `-`.
+/// Huruf aksara lain (mis. Han) dibiarkan apa adanya. `None` kalau tidak ada satu pun huruf/angka.
+pub fn slug(s) {
+    _cek_teks("slug", s)
+    var hasil = ""
+    var pisah = false
+    for _, c in str::lower(s) {
+        let t = str(c)
+        if str::is_alphanumeric(t) {
+            if pisah && hasil != "" { hasil = hasil + "-" }
+            pisah = false
+            hasil = hasil + _latin(t)
+        } else if t != "'" && t != "’" { pisah = true }
+    }
+    if hasil == "" { return None }
+    return Some(hasil)
+}

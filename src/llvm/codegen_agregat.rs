@@ -362,10 +362,12 @@ impl Codegen {
                     else { self.codegen_expr(&elems[0], elem_hint.as_ref())? };
         let ety = elem_hint.unwrap_or_else(|| first.ty.clone());
         let first = self.coerce(&first, &ety);
+        let first = self.salin_bila_ditulis_sesudahnya(&elems[0], first, elems[1..].iter());
         let mut vals = vec![first];
-        for e in &elems[1..] {
+        for (i, e) in elems.iter().enumerate().skip(1) {
             let v = if campur { self.codegen_expr(e, None)? } else { self.codegen_expr(e, Some(&ety))? };
-            vals.push(self.coerce(&v, &ety));
+            let v = self.coerce(&v, &ety);
+            vals.push(self.salin_bila_ditulis_sesudahnya(e, v, elems[i + 1..].iter()));
         }
         if let Some(n) = &pindah {
             for (e, v) in elems.iter().zip(vals.iter_mut()) {
@@ -430,12 +432,17 @@ impl Codegen {
         Ok(Val { text: agg, ty: tty })
     }
 
-    /// Nilai yang berakar di `var` modul disalin kalau ekspresi sesudahnya di literal yang sama bisa menulis modul
-    /// (`(g, ubah())`): tanpa itu elemen yang sudah dihitung ikut berubah (AGI-20261202-16), aturan `codegen_binary`.
+    /// Elemen literal berakar `var` modul (atau lokal tertangkap closure) disalin kalau ekspresi sesudahnya bisa
+    /// menulisnya (`(g, ubah())`, `[loc, ubah_loc()]`): tanpa itu yang sudah dihitung ikut berubah (AGI-20261202-16,
+    /// AGI-20261203-07), aturan `codegen_binary`.
     pub(crate) fn salin_bila_ditulis_sesudahnya<'e>(&mut self, e: &Expr, v: Val, sesudah: impl Iterator<Item = &'e Expr>) -> Val {
-        let mut sesudah = sesudah;
-        if (Self::punya_penunjuk(&v.ty) || self.isi_dalam_perlu_salin(&v.ty)) && self.akar_var_modul(e)
-            && sesudah.any(|x| self.bisa_menulis_modul(x)) { self.salin_dalam(&v) } else { v }
+        if !(Self::punya_penunjuk(&v.ty) || self.isi_dalam_perlu_salin(&v.ty)) { return v; }
+        let sesudah: Vec<&Expr> = sesudah.collect();
+        let tertangkap = Self::nama_akar(e).is_some_and(|n| self.lookup_local(n).is_some()
+            && (self.tangkapan.contains(n) || self.tangkap_masuk.contains(n)));
+        let tulis = (self.akar_var_modul(e) && sesudah.iter().any(|x| self.bisa_menulis_modul(x)))
+            || (tertangkap && sesudah.iter().any(|x| crate::interpreter::capture::ada_panggilan(x)));
+        if tulis { self.salin_dalam(&v) } else { v }
     }
 
     // ── enum construction ────────────────────────────────────────────────
@@ -853,7 +860,11 @@ impl Codegen {
                     mentah[i] = milik;
                     v
                 }
-                None => { let v = self.codegen_expr(a, Some(&fty))?; self.coerce(&v, &fty) }
+                None => {
+                    let v = self.codegen_expr(a, Some(&fty))?;
+                    let v = self.coerce(&v, &fty);
+                    self.salin_bila_ditulis_sesudahnya(a, v, args[i + 1..].iter())
+                }
             };
             vals.push(v);
         }

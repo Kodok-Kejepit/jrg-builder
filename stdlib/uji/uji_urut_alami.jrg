@@ -1,0 +1,35 @@
+package main
+import "std/urut_alami"
+
+fn test_urut() {
+    assert_eq(urut_alami::urut(["berkas10.txt", "berkas2.txt", "berkas1.txt", "berkas1a.txt"]),
+        ["berkas1.txt", "berkas1a.txt", "berkas2.txt", "berkas10.txt"])
+    assert_eq(urut_alami::urut(["v1.10.0", "v1.2.0", "v1.9.3", "v0.99"]), ["v0.99", "v1.2.0", "v1.9.3", "v1.10.0"])
+    assert_eq(urut_alami::urut(["b", "a10", "a9", "10", "9", ""]), ["", "9", "10", "a9", "a10", "b"])
+    assert_eq(urut_alami::urut([]), [])
+}
+
+fn test_banding() {
+    assert_eq(urut_alami::banding("a2", "a10"), -1)
+    assert_eq(urut_alami::banding("a10", "a2"), 1)
+    assert_eq(urut_alami::banding("a2", "a2"), 0)
+    // Nol di depan: sama sebagai bilangan, lalu urutan teks — tidak pernah 0 untuk dua teks berbeda.
+    assert_eq(urut_alami::banding("a01", "a1"), -1)
+    assert_eq(urut_alami::banding("a1", "a01"), 1)
+    // Bilangan di luar int tetap terbanding.
+    assert_eq(urut_alami::banding("x99999999999999999999999999999999999999999", "x100000000000000000000000000000000000000000"), -1)
+    assert_eq(urut_alami::banding("1", "a"), -1)
+    assert_eq(urut_alami::banding("a", "a1"), -1)
+}
+
+fn test_kapital() {
+    assert_eq(urut_alami::urut(["berkas3", "Berkas2", "berkas1"]), ["Berkas2", "berkas1", "berkas3"])
+    assert_eq(urut_alami::urut_tanpa_kapital(["berkas3", "Berkas2", "berkas1"]), ["berkas1", "Berkas2", "berkas3"])
+    assert_eq(urut_alami::banding_tanpa_kapital("A", "a"), -1)
+    assert_eq(urut_alami::banding_tanpa_kapital("a", "B"), -1)
+}
+
+fn test_salah_pakai() {
+    assert(tangkap(|| urut_alami::urut(["a", 2])).is_err())
+    assert(str::contains(tangkap(|| urut_alami::banding(1, "a")).unwrap_err().pesan, "butuh teks"))
+}

@@ -220,6 +220,15 @@ impl Codegen {
                 }
             }
         }
+        // `Result<T, E>` menuju `Result` yang paruhnya bertag (`Result<any, E>`): isinya masuk kotak (golongan O).
+        if let (JrgType::Enum(a), JrgType::Enum(b)) = (&v.ty, target) {
+            if let (Some((ta, ea)), Some((tb, eb))) = (self.result_args.get(a).cloned(), self.result_args.get(b).cloned()) {
+                let cocok = |x: &JrgType, y: &JrgType| x == y || (*y == JrgType::Any && super::codegen_any::tag_untuk(x).is_some());
+                if a != b && cocok(&ta, &tb) && cocok(&ea, &eb) {
+                    if let Some(r) = self.kotak_isi_hasil(v, (&ta, &ea), (&tb, &eb), b) { return r; }
+                }
+            }
+        }
         // `Option<T>` menuju `Option` bernilai bertag: isinya (kalau ada) masuk kotak.
         if let (JrgType::Enum(a), JrgType::Enum(b)) = (&v.ty, target) {
             if let (Some(ta), Some(JrgType::Any)) = (self.option_args.get(a).cloned(), self.option_args.get(b).cloned()) {
@@ -423,9 +432,9 @@ impl Codegen {
                 "bool", &target.nama_typeof()));
             return Val { text: "undef".to_string(), ty: target.clone() };
         }
-        // `Never` is the type of an expression that cannot produce a value because
-        // control flow already left (a `return`/`break` tail, a diverging arm).
-        if v.ty == JrgType::Never {
+        // `Never`: kendali sudah pergi. `()` di blok yang tak terjangkau lagi (sesudah instans yang pasti panik,
+        // `str::upper(rapat(5))`): kodenya mati, bukan penolakan — dulu std/cek_digit ditolak saat kompilasi.
+        if v.ty == JrgType::Never || (v.ty == JrgType::Unit && self.terminated) {
             return Val { text: "undef".to_string(), ty: target.clone() };
         }
         if v.ty == JrgType::Any {
@@ -1168,6 +1177,37 @@ impl Codegen {
             || self.peek_expr_type(o) == Some(JrgType::Any)
     }
 
+    /// `x[i]` atas nilai bertag: teks diindeks sebagai teks (karakter), selain itu sebagai larik bertag; hasilnya bertag.
+    fn indeks_any_teks_atau_larik(&mut self, kotak: &Val, idx: &Expr, span: Span) -> Result<Val, String> {
+        let tag = self.tag_any(kotak);
+        let c = self.fresh("ixa.");
+        self.emit(format!("{} = icmp eq i32 {}, {}", c, tag.text, super::codegen_any::TAG_STR));
+        let (lt, la, lz) = (self.fresh_label("ixa.teks."), self.fresh_label("ixa.larik."), self.fresh_label("ixa.akhir."));
+        self.terminate(format!("br i1 {}, label %{}, label %{}", c, lt, la));
+        let mut masuk = Vec::new();
+        for (lbl, wadah) in [(lt, JrgType::Str), (la, JrgType::Slice(Box::new(JrgType::Any)))] {
+            self.start_block(lbl);
+            let isi = self.buka_any(kotak, &wadah, span)?;
+            let tmp = self.spill_to_place(&isi);
+            self.push_scope();
+            self.define_local("$ixa_wadah", tmp, wadah.clone());
+            let r = self.codegen_index(&Expr::Ident("$ixa_wadah".into(), span), idx, span);
+            self.pop_scope();
+            let r = r?;
+            let r = self.kotak_any(&r, span)?;
+            if !self.terminated {
+                masuk.push((r.text, self.cur_label.clone()));
+                self.terminate(format!("br label %{}", lz));
+            }
+        }
+        self.start_block(lz);
+        if masuk.is_empty() { return Ok(Val { text: "zeroinitializer".into(), ty: JrgType::Any }); }
+        let r = self.fresh("ixa.");
+        let isi: Vec<String> = masuk.iter().map(|(v, l)| format!("[ {}, %{} ]", v, l)).collect();
+        self.emit(format!("{} = phi %JrgAny {}", r, isi.join(", ")));
+        Ok(Val { text: r, ty: JrgType::Any })
+    }
+
     pub fn codegen_index(&mut self, obj: &Expr, idx: &Expr, span: Span) -> Result<Val, String> {
         // String tidak lewat `get_place`: nilainya `%JrgStr` (ptr+len), dan `s[i]`
         // menghasilkan sebuah `rune` yang DIHITUNG, bukan alamat yang dibaca.
@@ -1241,6 +1281,11 @@ impl Codegen {
                 let r = self.fresh("ixt.");
                 self.emit(format!("{} = phi %JrgAny [ {}, %{} ], [ {}, %{} ]", r, a.text, lt_akhir, b.text, ld_akhir));
                 return Ok(Val { text: r, ty: JrgType::Any });
+            }
+            // Indeks bulat atas nilai bertag berisi TEKS (`xs[1][0]` atas `[1, "ab"]`): karakternya, seperti acuan —
+            // dulu selalu dibuka sebagai larik dan gagal saat jalan (std/yaml, golongan P).
+            if matches!(dalam, JrgType::Slice(_)) && !kunci_teks && self.peek_tipe_dict_campur(obj).is_none() {
+                return self.indeks_any_teks_atau_larik(&kotak, idx, span);
             }
             let nilai = self.buka_any(&kotak, &dalam, span)?;
             let tempat = self.spill_to_place(&nilai);

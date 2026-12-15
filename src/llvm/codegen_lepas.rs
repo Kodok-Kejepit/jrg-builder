@@ -72,8 +72,23 @@ fn panggilan_ffi_kepala(func: &Expr) -> bool {
 }
 
 fn ganti_blok(b: &mut Block, h: &str) {
+    // Blok yang mendeklarasikan `wok`/`str`/.. sendiri (`fn wok(x)` di blok anak): nama itu bukan bawaan di sana,
+    // jadi kemunculan `h` di dalamnya tidak diganti — terhitung menyebut, tidak dilepas (AGI-20261203-04).
+    if b.stmts.iter().any(membayangi_bawaan) { return; }
     for s in b.stmts.iter_mut() { ganti_s(s, h); }
     if let Some(t) = b.tail.as_deref_mut() { ganti_e(t, h); }
+}
+
+fn membayangi_bawaan(s: &Stmt) -> bool {
+    let bawaan = |n: &str| matches!(n, "wok" | "wok_" | "str" | "typeof");
+    match s {
+        Stmt::Fn(f) => bawaan(&f.name),
+        Stmt::Let(l) => super::isi_pasti::pola_mengikat_salah_satu(&l.pattern, &["wok", "wok_", "str", "typeof"]),
+        Stmt::Var(v) => bawaan(&v.name),
+        Stmt::Const(c) => bawaan(&c.name),
+        Stmt::ShortDecl(d) => d.names.iter().any(|n| bawaan(n)),
+        _ => false,
+    }
 }
 
 fn ganti_s(s: &mut Stmt, h: &str) {
@@ -87,7 +102,10 @@ fn ganti_s(s: &mut Stmt, h: &str) {
         Stmt::If(i) => ganti_if(i, h),
         Stmt::While(w) => { ganti_e(&mut w.cond, h); ganti_blok(&mut w.body, h); }
         Stmt::Loop(l) => ganti_blok(&mut l.body, h),
-        Stmt::For(ForStmt::Range { iter, body, .. }) => { ganti_e(iter, h); ganti_blok(body, h); }
+        Stmt::For(ForStmt::Range { iter, body, vars, .. }) => {
+            ganti_e(iter, h);
+            if !vars.iter().any(|v| matches!(v.as_str(), "wok" | "wok_" | "str" | "typeof")) { ganti_blok(body, h); }
+        }
         _ => {}
     }
 }

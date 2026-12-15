@@ -1,0 +1,48 @@
+package std_romawi
+
+// `romawi` — angka Romawi 1 sampai 3999, bentuk BAKU saja (`IV`, bukan `IIII`; `XC`, bukan `LXXXX`).
+// `baca` menolak bentuk tak baku alih-alih menebak, karena satu nilai harus punya satu ejaan.
+
+const _NILAI = [1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1]
+const _LAMBANG = ["M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I"]
+
+/// Bilangan 1–3999 ke angka Romawi baku. Di luar rentang atau bukan `int` gagal keras.
+pub fn tulis(n) {
+    if typeof(n) != "int" { panik("romawi::tulis: butuh bilangan bulat, dapat `" + typeof(n) + "`") }
+    if n < 1 || n > 3999 { panik("romawi::tulis: " + str(n) + " di luar 1 sampai 3999 (Romawi tidak punya nol, dan bentuk baku berhenti di MMMCMXCIX)") }
+    var sisa = n
+    var hasil = ""
+    for k, v in _NILAI {
+        while sisa >= v {
+            hasil = hasil + _LAMBANG[k]
+            sisa = sisa - v
+        }
+    }
+    return hasil
+}
+
+/// Angka Romawi baku (huruf besar atau kecil) ke bilangan: `Ok(n)` atau `Err(alasan)`.
+pub fn baca(s) {
+    if typeof(s) != "string" { panik("romawi::baca: butuh teks, dapat `" + typeof(s) + "`") }
+    let t = str::upper(s)
+    if t == "" { return Err("angka Romawi kosong") }
+    for _, c in t {
+        if !str::contains("MDCLXVI", str(c)) { return Err("`" + str(c) + "` bukan lambang Romawi (yang ada: I V X L C D M)") }
+    }
+    var n = 0
+    var p = 0
+    for k, v in _NILAI {
+        let l = _LAMBANG[k]
+        while p + len(l) <= len(t) && t[p:p + len(l)] == l {
+            n = n + v
+            p = p + len(l)
+        }
+    }
+    if p < len(t) || n < 1 || n > 3999 || tulis(n) != t {
+        if n >= 1 && n <= 3999 && p == len(t) {
+            return Err("`" + s + "` bukan bentuk baku — tulis `" + tulis(n) + "`")
+        }
+        return Err("`" + s + "` bukan angka Romawi baku")
+    }
+    return Ok(n)
+}

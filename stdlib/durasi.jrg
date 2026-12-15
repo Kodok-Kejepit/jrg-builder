@@ -1,0 +1,117 @@
+package std_durasi
+
+// `durasi` — lama waktu dalam detik utuh: ISO 8601 (`PT1H30M`), bentuk ringkas (`1h30m`), dan teks Indonesia.
+// Tahun dan bulan (`P1Y`, `P1M`) ditolak: panjangnya dalam detik bergantung pada tanggal mulainya.
+
+fn _cek_bulat(siapa, n) {
+    if typeof(n) != "int" { panik("durasi::" + siapa + ": butuh detik bulat, dapat `" + typeof(n) + "`") }
+    if n < 0 { panik("durasi::" + siapa + ": durasi negatif " + str(n)) }
+}
+
+/// Teks Indonesia: `5405` → `"1 jam 30 menit 5 detik"`; bagian nol dilewati, `0` → `"0 detik"`.
+pub fn tulis(n) {
+    _cek_bulat("tulis", n)
+    if n == 0 { return "0 detik" }
+    var bagian = []
+    let h = n / 86400
+    let j = n % 86400 / 3600
+    let m = n % 3600 / 60
+    let d = n % 60
+    if h > 0 { bagian = bagian + [str(h) + " hari"] }
+    if j > 0 { bagian = bagian + [str(j) + " jam"] }
+    if m > 0 { bagian = bagian + [str(m) + " menit"] }
+    if d > 0 { bagian = bagian + [str(d) + " detik"] }
+    return str::join(bagian, " ")
+}
+
+/// ISO 8601 dalam jam, menit, detik: `5405` → `"PT1H30M5S"`, `0` → `"PT0S"`. Hari tidak dipakai (`PT26H`), karena `D`
+/// ISO berarti hari kalender, yang tidak selalu 24 jam.
+pub fn iso(n) {
+    _cek_bulat("iso", n)
+    if n == 0 { return "PT0S" }
+    var t = "PT"
+    if n >= 3600 { t = t + str(n / 3600) + "H" }
+    if n % 3600 >= 60 { t = t + str(n % 3600 / 60) + "M" }
+    if n % 60 > 0 { t = t + str(n % 60) + "S" }
+    return t
+}
+
+/// Pasangan `[(angka, huruf)]` dari teks `12H30M`; `Err` kalau ada yang bukan pasangan bilangan-huruf.
+fn _pasangan(s, asal) {
+    var hasil = []
+    var angka = ""
+    for _, c in s {
+        if c >= '0' && c <= '9' { angka = angka + str(c) }
+        else {
+            if angka == "" { return Err("`" + asal + "`: `" + str(c) + "` tanpa angka di depannya") }
+            hasil = hasil + [(angka, str(c))]
+            angka = ""
+        }
+    }
+    if angka != "" { return Err("`" + asal + "`: angka `" + angka + "` tanpa satuan di belakangnya") }
+    return Ok(hasil)
+}
+
+fn _jumlahkan(ps, faktor, urutan, asal) {
+    var n = 0
+    var terakhir = -1
+    for _, p in ps {
+        let k = arr::index_of(urutan, p.1)
+        if k.is_none() { return Err("`" + asal + "`: satuan `" + p.1 + "` tidak dikenal di sini") }
+        if k.unwrap() <= terakhir { return Err("`" + asal + "`: satuan `" + p.1 + "` ganda atau tidak urut") }
+        terakhir = k.unwrap()
+        n = n + int(p.0) * faktor[k.unwrap()]
+    }
+    return Ok(n)
+}
+
+fn _hitung_iso(s0) {
+    let s = str::upper(s0)
+    if !str::starts_with(s, "P") || len(s) < 3 { return Err("`" + s0 + "` bukan durasi ISO 8601 (bentuknya `P…`, mis. `PT1H30M`)") }
+    let bagi = str::split(s[1:len(s)], "T")
+    if len(bagi) > 2 { return Err("`" + s0 + "`: `T` ganda") }
+    if len(bagi) == 2 && bagi[1] == "" { return Err("`" + s0 + "`: `T` tanpa jam/menit/detik sesudahnya") }
+    if str::contains(bagi[0], ".") || (len(bagi) == 2 && str::contains(bagi[1], ".")) || str::contains(s, ",") {
+        return Err("`" + s0 + "`: pecahan tidak didukung — durasi di sini detik utuh")
+    }
+    let tgl = _pasangan(bagi[0], s0)?
+    for _, p in tgl {
+        if p.1 == "Y" || p.1 == "M" {
+            return Err("`" + s0 + "`: tahun/bulan (`" + p.1 + "`) tidak punya panjang tetap dalam detik — pakai `std/tanggal::tambah_bulan`, atau tulis menit sebagai `PT" + p.0 + "M`")
+        }
+    }
+    var n = _jumlahkan(tgl, [604800, 86400], ["W", "D"], s0)?
+    if len(bagi) == 2 { n = n + _jumlahkan(_pasangan(bagi[1], s0)?, [3600, 60, 1], ["H", "M", "S"], s0)? }
+    return Ok(n)
+}
+
+/// Durasi ISO 8601 ke detik: `PT1H30M`, `P2DT3H`, `P1W`. `D` = 86400 detik, `W` = 7 hari. `Err` untuk `Y`/`M`
+/// (tahun/bulan) di bagian tanggal, pecahan, tanda negatif, satuan ganda atau tidak urut.
+pub fn baca_iso(s) {
+    if typeof(s) != "string" { panik("durasi::baca_iso: butuh teks, dapat `" + typeof(s) + "`") }
+    return _batas(tangkap(|| _hitung_iso(s)), s)
+}
+
+fn _batas(r, s) {
+    if r.is_err() || (r.unwrap().is_ok() && r.unwrap().unwrap() > 9223372036854775807) {
+        return Err("`" + s + "` di luar 2^63 - 1 detik")
+    }
+    return r.unwrap()
+}
+
+fn _hitung_ringkas(s0) {
+    let s = str::trim(s0)
+    if s == "" { return Err("durasi kosong") }
+    if str::contains(s, ".") || str::contains(s, ",") { return Err("`" + s0 + "`: pecahan tidak didukung — tulis `1h30m`, bukan `1.5h`") }
+    let ps = _pasangan(s, s0)?
+    for _, p in ps {
+        if p.1 == "d" || p.1 == "D" || p.1 == "M" { return Err("`" + s0 + "`: `" + p.1 + "` ambigu (hari? detik? bulan?) — bentuk ringkas cuma `h`, `m`, `s`") }
+    }
+    return _jumlahkan(ps, [3600, 60, 1], ["h", "m", "s"], s0)
+}
+
+/// Bentuk ringkas (gaya Go, tanpa pecahan): `"1h30m"`, `"90s"`, `"2h5s"` → detik. Satuan cuma `h` `m` `s`, urut.
+pub fn baca(s) {
+    if typeof(s) != "string" { panik("durasi::baca: butuh teks, dapat `" + typeof(s) + "`") }
+    return _batas(tangkap(|| _hitung_ringkas(s)), s)
+}

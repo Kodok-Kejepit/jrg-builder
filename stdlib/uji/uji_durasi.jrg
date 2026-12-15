@@ -1,0 +1,56 @@
+package main
+import "std/durasi"
+
+fn salah(r) { return r.unwrap_err() }
+
+fn test_tulis() {
+    assert_eq(durasi::tulis(0), "0 detik")
+    assert_eq(durasi::tulis(5405), "1 jam 30 menit 5 detik")
+    assert_eq(durasi::tulis(90000), "1 hari 1 jam")
+    assert_eq(durasi::tulis(60), "1 menit")
+    assert_eq(durasi::iso(0), "PT0S")
+    assert_eq(durasi::iso(5405), "PT1H30M5S")
+    assert_eq(durasi::iso(93600), "PT26H")
+    assert_eq(durasi::iso(65), "PT1M5S")
+    assert(tangkap(|| durasi::tulis(-1)).is_err())
+    assert(tangkap(|| durasi::iso(1.5)).is_err())
+}
+
+fn test_baca_iso() {
+    assert_eq(durasi::baca_iso("PT1H30M"), Ok(5400))
+    assert_eq(durasi::baca_iso("P2DT3H"), Ok(183600))
+    assert_eq(durasi::baca_iso("P1W"), Ok(604800))
+    assert_eq(durasi::baca_iso("pt5s"), Ok(5))
+    assert_eq(durasi::baca_iso("PT0S"), Ok(0))
+    for _, n in [0, 1, 59, 60, 3599, 3600, 5405, 93600, 31536000] {
+        assert_eq(durasi::baca_iso(durasi::iso(n)), Ok(n))
+    }
+}
+
+fn test_baca_iso_ditolak() {
+    assert(str::contains(salah(durasi::baca_iso("P1M")), "tidak punya panjang tetap"))
+    assert(str::contains(salah(durasi::baca_iso("P1Y")), "tahun/bulan"))
+    assert(str::contains(salah(durasi::baca_iso("PT1.5S")), "pecahan"))
+    assert(str::contains(salah(durasi::baca_iso("PT1H1H")), "ganda atau tidak urut"))
+    assert(str::contains(salah(durasi::baca_iso("PT1S1H")), "tidak urut"))
+    assert(str::contains(salah(durasi::baca_iso("P1H")), "tidak dikenal di sini"))
+    assert(str::contains(salah(durasi::baca_iso("PT")), "bukan durasi"))
+    assert(str::contains(salah(durasi::baca_iso("P1DT")), "`T` tanpa"))
+    assert(str::contains(salah(durasi::baca_iso("1H")), "bukan durasi"))
+    assert(str::contains(salah(durasi::baca_iso("-PT1H")), "bukan durasi"))
+    assert(str::contains(salah(durasi::baca_iso("PTH")), "tanpa angka"))
+    assert(str::contains(salah(durasi::baca_iso("PT99999999999999999999H")), "2^63"))
+}
+
+fn test_baca_ringkas() {
+    assert_eq(durasi::baca("1h30m"), Ok(5400))
+    assert_eq(durasi::baca(" 90s "), Ok(90))
+    assert_eq(durasi::baca("2h5s"), Ok(7205))
+    assert(str::contains(salah(durasi::baca("1d")), "ambigu"))
+    assert(str::contains(salah(durasi::baca("5M")), "ambigu"))
+    assert(str::contains(salah(durasi::baca("1m1h")), "tidak urut"))
+    assert(str::contains(salah(durasi::baca("90")), "tanpa satuan"))
+    assert(str::contains(salah(durasi::baca("1.5h")), "pecahan"))
+    assert_eq(salah(durasi::baca("")), "durasi kosong")
+    assert(tangkap(|| durasi::baca(5)).is_err())
+}

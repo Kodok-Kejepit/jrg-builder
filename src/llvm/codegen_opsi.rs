@@ -95,6 +95,34 @@ impl Codegen {
         Some(self.load_place(&slot, &tuju_ty))
     }
 
+    /// `Result<T, E>` → `Result<T', E'>` yang paruhnya sama atau bertag: paruh yang beda dikotakkan.
+    pub(crate) fn kotak_isi_hasil(&mut self, v: &Val, asal: (&JrgType, &JrgType), tuju: (&JrgType, &JrgType), sasaran: &str)
+        -> Option<Val> {
+        let asal_l = self.types.enums.get(match &v.ty { JrgType::Enum(n) => n, _ => return None })?.clone();
+        let tuju_l = self.types.enums.get(sasaran)?.clone();
+        let tuju_ty = JrgType::Enum(sasaran.to_string());
+        let tempat = self.spill_to_place(v);
+        let slot = self.alloca_typed("kih.", &tuju_ty);
+        let tag = self.get_tag(&tempat, &v.ty);
+        let (va_ok, vt_ok) = (asal_l.variant("Ok")?.clone(), tuju_l.variant("Ok")?.clone());
+        let (va_err, vt_err) = (asal_l.variant("Err")?.clone(), tuju_l.variant("Err")?.clone());
+        let ok = self.fresh("kiho.");
+        self.emit(format!("{} = icmp eq i32 {}, {}", ok, tag, va_ok.tag));
+        let (l_ok, l_err, l_end) = (self.fresh_label("kih.ok."), self.fresh_label("kih.err."), self.fresh_label("kih.end."));
+        self.terminate(format!("br i1 {}, label %{}, label %{}", ok, l_ok, l_err));
+        let nol = Span { lo: crate::lexer::BytePos(0), hi: crate::lexer::BytePos(0), file_id: 0 };
+        for (lbl, va, vt, dari, ke) in [(l_ok, &va_ok, &vt_ok, asal.0, tuju.0), (l_err, &va_err, &vt_err, asal.1, tuju.1)] {
+            self.start_block(lbl);
+            let x = self.get_payload_field(&tempat, &v.ty, &va.payload.as_llvm_struct(), 0, dari);
+            let x = if dari != ke { self.kotak_any(&x, nol).ok()? } else { x };
+            let baru = self.build_enum_value(sasaran, &tuju_l, vt, &[x]).ok()?;
+            self.emit(format!("store {} {}, ptr {}", tuju_ty.llvm_ty(), baru.text, slot));
+            self.terminate(format!("br label %{}", l_end));
+        }
+        self.start_block(l_end);
+        Some(self.load_place(&slot, &tuju_ty))
+    }
+
     /// `Option<nilai bertag>` → `Option<T>`: `Some(kotak)` jadi `Some(isi)` (tag diperiksa saat jalan).
     pub(crate) fn buka_isi_opsi(&mut self, v: &Val, isi: &JrgType, sasaran: &str) -> Option<Val> {
         let asal_l = self.types.enums.get(match &v.ty { JrgType::Enum(n) => n, _ => return None })?.clone();

@@ -126,7 +126,12 @@ impl Codegen {
                 }
                 Err(crate::llvm::galat::tandai(*pspan, crate::interpreter::pesan_bukan_bawaan(name, None)))
             }
-            Expr::PathExpr { segments, span: pspan } => self.codegen_path_call(segments, args, expected, *pspan),
+            Expr::PathExpr { segments, span: pspan } => {
+                let lama = self.span_panggil.replace(span);
+                let r = self.codegen_path_call(segments, args, expected, *pspan);
+                self.span_panggil = lama;
+                r
+            }
             // Closure yang LANGSUNG dipanggil di tempat: `(|x| x * 2)(4)`.
             Expr::Closure { params, body, is_move, span: cspan, .. }
                 if params.len() == args.len()
@@ -152,13 +157,15 @@ impl Codegen {
     /// Jumlah argumen builtin diperiksa dengan batas dan kalimat dua mesin acuan
     /// (`interpreter::arity`); nama tanpa entri di sana dibiarkan ke penurunnya.
     fn aritas_bawaan(nama: &str, n: usize, span: Span) -> Option<String> {
+        Self::pesan_aritas_bawaan(nama, n).map(|p| super::galat::tandai(span, p))
+    }
+
+    fn pesan_aritas_bawaan(nama: &str, n: usize) -> Option<String> {
         use crate::interpreter::arity;
         let maks = arity::maks(nama);
-        if let Some(m) = maks.filter(|m| n > *m) {
-            return Some(super::galat::tandai(span, arity::pesan_kebanyakan(nama, m, n)));
-        }
+        if let Some(m) = maks.filter(|m| n > *m) { return Some(arity::pesan_kebanyakan(nama, m, n)); }
         let min = arity::minimal(nama).filter(|m| n < *m)?;
-        Some(super::galat::tandai(span, arity::pesan_kurang(nama, min, maks, n, arity::tanda_tangan(nama))))
+        Some(arity::pesan_kurang(nama, min, maks, n, arity::tanda_tangan(nama)))
     }
 
     /// Nomor unit di balik alias `ns`, dilihat dari unit yang sedang diturunkan.
@@ -260,6 +267,8 @@ impl Codegen {
     }
 
     pub(crate) fn codegen_path_call(&mut self, segments: &[String], args: &[Expr], expected: Option<&JrgType>, span: Span) -> Result<Val, String> {
+        // Diambil SEKARANG: panggilan jalur lain di dalam argumen tidak boleh mewarisinya.
+        let span_utuh = self.span_panggil.take().unwrap_or(span);
         if segments.len() == 2 {
             let (ns, item) = (segments[0].as_str(), segments[1].as_str());
             // Alias yang di-`import` UNIT INI menang atas namespace bawaan bernama sama.
@@ -274,7 +283,14 @@ impl Codegen {
             }
             if ns == "asli" { return self.codegen_asli(item, args, span); }
             let qualified = format!("{}::{}", ns, item);
-            if let Some(g) = Self::aritas_bawaan(&qualified, args.len(), span) { return Err(g); }
+            // Argumen KURANG (kelebihan sudah ditolak parser): argumennya dievaluasi dulu lalu gagal SAAT JALAN, seperti
+            // acuan — `arr::map(efek())` dulu ditolak saat kompilasi tanpa menjalankan `efek()` (AGI-20261203-14).
+            if let Some(p) = Self::pesan_aritas_bawaan(&qualified, args.len()) {
+                let lama = self.masuk_span(span_utuh);
+                let r = self.gagal_sesudah_argumen(&p, args);
+                self.pulih_span(lama);
+                return r.map(|_| Self::nilai_belum_tahu());
+            }
             if let Some(r) = self.try_builtin_call(&qualified, args, expected, span) { return r; }
 
             // `Status::Err(..)` milik program bukan `Result::Err` (AGI-20261120-09): cuma kalau `ns` bukan enum program.
@@ -1593,7 +1609,7 @@ impl Codegen {
     }
 
     fn emit_call_inti(&mut self, mangled: &str, qname: &str, argstr: &[String], ret_ty: &JrgType) -> Result<Val, String> {
-        if *ret_ty == JrgType::Unit {
+        if matches!(ret_ty, JrgType::Unit | JrgType::Never) {
             self.emit(format!("call void @{}({})", qname, argstr.join(", ")));
             // Instans yang tidak pernah kembali: sisa blok pemanggil tidak tercapai (dan tidak diturunkan).
             if self.fn_tak_kembali.contains(mangled) { self.terminate("unreachable".to_string()); }

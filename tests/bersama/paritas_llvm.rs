@@ -7780,4 +7780,328 @@ pub fn main() {
     wok(simpan[0], simpan[1], simpan[39])
 }
 "#),
+("lokal tertangkap closure tidak dimutasi di tempat oleh method/fungsi yang membacanya lewat callback", r#"
+package main
+struct Box { pub xs: []int }
+impl Box {
+    fn ubah(self, baca: fn() -> int) -> Box {
+        self.xs[0] = 999
+        let lama = baca()
+        self.xs[1] = lama
+        return self
+    }
+    fn ubah_tuple(self, baca: fn() -> int) -> (Box, int) {
+        self.xs[0] = 999
+        let lama = baca()
+        return (self, lama)
+    }
+}
+fn ubah_fn(b: Box, baca: fn() -> int) -> Box {
+    b.xs[0] = 777
+    let lama = baca()
+    b.xs[1] = lama
+    return b
+}
+pub fn main() {
+    var s = Box { xs: [10, 20] }
+    let baca = || s.xs[0]
+    let jalankan = || { s = s.ubah(baca) }
+    jalankan()
+    wok(s.xs)
+    var t = Box { xs: [10, 20] }
+    let baca2 = || t.xs[0]
+    let dua = || {
+        var n = 0
+        t, n = t.ubah_tuple(baca2)
+        wok(n)
+        t = ubah_fn(t, baca2)
+    }
+    dua()
+    wok(t.xs)
+}
+"#),
+("d = dict::set(d, k, f()) dengan f yang menulis d: d lama disalin dulu", r#"
+package main
+var d = {"a": 1}
+fn ubah() -> int {
+    d = {"b": 2}
+    return 99
+}
+pub fn main() {
+    d = dict::set(d, "a", ubah())
+    wok(dict::has(d, "b"), d["a"])
+    var e = {"x": 1}
+    let tulis = || {
+        e = {"y": 2}
+        return 5
+    }
+    e = dict::set(e, "x", tulis())
+    wok(e)
+}
+"#),
+("elemen literal disalin sebelum elemen sesudahnya menulis sumbernya", r#"
+package main
+var g: []int = [1, 2]
+fn ubah_g() -> []int {
+    g[0] = 999
+    return [3, 4]
+}
+enum Pasangan {
+    Dua([]int, []int),
+}
+pub fn main() {
+    let a = [g, ubah_g()]
+    wok(a[0])
+    g = [10, 20]
+    let d = {"a": g, "b": ubah_g()}
+    wok(d["a"])
+    var loc: []int = [5, 6]
+    let ubah_loc = || {
+        loc[0] = 888
+        return [0]
+    }
+    let t = (loc, ubah_loc())
+    wok(t.0, [loc, ubah_loc()][0])
+    g = [7, 8]
+    let e = Pasangan::Dua(g, ubah_g())
+    match e {
+        Pasangan::Dua(x, _) => wok(x),
+    }
+}
+"#),
+("ptr::new dan ptr::set menyalin struct berisi slice sampai ke dalam", r#"
+package main
+struct Box { pub xs: []int }
+pub fn main() {
+    var b = Box { xs: [1, 2] }
+    let p = ptr::new(b)
+    b.xs[0] = 999
+    let b2: Box = ptr::get(p)
+    wok(b2.xs)
+    var arrb: []Box = [Box { xs: [3, 4] }]
+    let p2 = ptr::new(arrb)
+    arrb[0].xs[0] = 888
+    let arrb2: []Box = ptr::get(p2)
+    wok(arrb2[0].xs)
+    var c = Box { xs: [5] }
+    ptr::set(p, c)
+    c.xs[0] = 0
+    let c2: Box = ptr::get(p)
+    wok(c2.xs)
+}
+"#),
+("method tanpa anotasi yang return a, b, dan dibongkar", r#"
+package main
+struct K { pub n: int }
+impl K {
+    fn maju(self) { return K { n: self.n + 1 }, self.n }
+}
+fn f(x) { return x + 1, x * 2 }
+pub fn main() {
+    var k = K { n: 1 }
+    var v = 0
+    k, v = k.maju()
+    a, b := f(3)
+    wok(k.n, v, a, b)
+}
+"#),
+("math::abs atas nilai bertag dipilih dari tagnya", r#"
+package main
+fn buat() { return dict { n: -4, rata: -2.5 } }
+pub fn main() {
+    let r = buat()
+    wok(math::abs(r["rata"]), math::abs(r["n"]))
+    let xs = [1, -2.5, "x"]
+    wok(math::abs(xs[1]))
+    wok(tangkap(|| math::abs(xs[2])).map_err(|e| e.pesan))
+}
+"#),
+("tulis indeks bersarang lewat field array bertag", r#"
+package main
+struct M { pub isi: array }
+pub fn main() {
+    var m = M { isi: [[0, 0], [0, 0]] }
+    m.isi[1][1] = 5
+    let i = 0
+    m.isi[i][1] = "x"
+    wok(m.isi)
+    var d = M { isi: [{"a": 1}] }
+    d.isi[0]["b"] = 2
+    wok(d.isi)
+}
+"#),
+("rekursi diri di dalam ekspresi: tipe kembalian dari return lain", r#"
+package main
+struct K { pub n: int }
+impl K {
+    fn beda(self, a, b) {
+        if a > b { return -self.beda(b, a) }
+        return b - a
+    }
+}
+fn beda(a, b) {
+    if a > b { return -beda(b, a) }
+    return b - a
+}
+fn beda2(a, b) {
+    if a > b {
+        let r = beda2(b, a)
+        return -r
+    }
+    return b - a
+}
+pub fn main() {
+    wok(beda(5, 2), beda2(5, 2), K { n: 0 }.beda(5, 2))
+}
+"#),
+("while true tanpa break di ujung fungsi, dan a, k = f(..) atas var k = []", r#"
+package main
+struct G { pub s: int }
+impl G {
+    fn bulat(self, n) {
+        var g = self
+        while true {
+            g = G { s: g.s + 1 }
+            if g.s > n { return g, g.s }
+        }
+    }
+}
+fn f(n) {
+    var i = 0
+    while true {
+        i = i + 1
+        if i > n { return i }
+    }
+}
+fn h(n) {
+    var i = 0
+    loop {
+        i = i + 2
+        if i > n { return i }
+    }
+}
+fn bagi(xs) { return 1, xs }
+pub fn main() {
+    wok(f(3), h(3))
+    var g = G { s: 0 }
+    var u = 0
+    g, u = g.bulat(4)
+    wok(g.s, u)
+    var k = []
+    var a = 0
+    a, k = bagi([1, 2, 3])
+    wok(a, k)
+}
+"#),
+("typeof nilai fungsi: keluarganya pasti, cabang dict/array untuk instans fungsi tidak diturunkan", r#"
+package main
+fn tulis(v) {
+    let t = typeof(v)
+    if t == "dict" && len(dict::keys(v)) > 0 { return "dict" }
+    if t == "array" && len(v) > 0 { return "array" }
+    if typeof(v) == "string" { return "teks " + v }
+    return "lain"
+}
+pub fn main() {
+    wok(tulis({"a": 1}), tulis([1]), tulis("x"), tulis(|x| x), tulis(len))
+}
+"#),
+("indeks atas nilai bertag berisi teks, dan var v = nil yang diisi jenis lain", r#"
+package main
+fn peta(isi) {
+    if isi[0] == '[' { return false }
+    return str::contains(isi, ": ")
+}
+fn f(x) {
+    var v = nil
+    if x == 1 { v = "a" }
+    else if x == 2 { v = 5 }
+    return [v, x]
+}
+fn kumpul(n) {
+    var hasil = []
+    var i = 0
+    while i < n {
+        var v = nil
+        if i % 2 == 0 { v = "g" } else { v = i }
+        hasil = hasil + [v]
+        i = i + 1
+    }
+    return hasil
+}
+pub fn main() {
+    let xs = [1, "ab", [7, 8]]
+    wok(xs[1][0], xs[2][1])
+    let L = [[0, "a: 1", 1, []]]
+    wok(peta(L[0][1]))
+    wok(f(1), f(2), f(3))
+    wok(kumpul(4))
+}
+"#),
+("Result yang paruh Ok-nya berganti jenis antar-return", r#"
+package main
+struct M { pub isi: array }
+fn g(n) {
+    if n < 0 { return Err("negatif") }
+    return Ok([1.0, 2.0])
+}
+fn f(n) {
+    let h = g(n)
+    if h.is_err() { return h }
+    return Ok(M { isi: h.unwrap() })
+}
+pub fn main() {
+    wok(f(1), f(-1))
+    match f(2) {
+        Ok(m) => wok(typeof(m), m.isi),
+        Err(e) => wok("gagal", e),
+    }
+}
+"#),
+("instans yang pasti panik bertipe Never: pemakai hasilnya tetap terkompilasi", r#"
+package main
+fn rapat(s) {
+    if typeof(s) != "string" { panik("butuh teks") }
+    return str::replace(s, " ", "")
+}
+fn b(s0) {
+    let s = str::upper(rapat(s0))
+    return len(s)
+}
+pub fn main() {
+    wok(b("a b"), tangkap(|| b(5)).is_err())
+}
+"#),
+("fungsi bernama lewat adaptor tanda tangan tetap function", r#"
+package main
+fn tambah(x: int) -> int {
+    return x + 1
+}
+pub fn main() {
+    let fs = [tambah, |x: int| x + 2]
+    wok(typeof(fs[0]), str(fs[0]), typeof(fs[1]))
+    let f: fn(int) -> () = tambah
+    wok(typeof(f), str(f))
+    let g: fn(int) -> () = |x: int| x * 2
+    wok(typeof(g), str(g))
+}
+"#),
+("k = arr::concat(k, x) dengan x bertag dari larik campur", r#"
+package main
+fn ratakan(isi) {
+    var keluar = []
+    for _, x in isi {
+        if typeof(x) == "array" { keluar = arr::concat(keluar, x) }
+        else { keluar = arr::push(keluar, x) }
+    }
+    return keluar
+}
+pub fn main() {
+    wok(ratakan([[1, 2], 3, [4]]), ratakan([1, 2]))
+    let xs = [[1, 2], 3]
+    var k = [xs[1]]
+    k = arr::concat(k, xs[0])
+    wok(k)
+}
+"#),
 ];

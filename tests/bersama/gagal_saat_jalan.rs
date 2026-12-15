@@ -1353,4 +1353,15 @@ pub fn main() {
     ("nil ke tempat fungsi lalu dipanggil",
      "package main\nfn panggil(f: fn() -> int) -> int {\n    return f()\n}\npub fn main() {\n    wok(\"sebelum\")\n    var g: fn() -> int = nil\n    wok(panggil(g))\n}\n",
      "sebelum", "nilai bertipe `nil` bukan fungsi"),
+    // Struct tanpa method operatornya dan `dict::` atas bukan-dict: gagal SAAT JALAN seperti acuan (std/desimal, std/yaml).
+    ("operator atas struct tanpa method operatornya",
+     "package main\nstruct D { pub n: int }\nimpl D {\n    pub fn add(self, b) { return D { n: self.n + b.n } }\n}\npub fn main() {\n    wok((D { n: 1 } + D { n: 2 }).n)\n    wok(tangkap(|| D { n: 1 } / D { n: 3 }).is_err())\n    wok(\"sebelum\")\n    wok(D { n: 1 } / D { n: 3 })\n}\n",
+     "3\ntrue\nsebelum", "tidak bisa `/` antara `struct:D` dan `struct:D`"),
+    ("dict:: atas fungsi",
+     "package main\npub fn main() {\n    wok(\"sebelum\")\n    wok(dict::keys(|x| x))\n}\n",
+     "sebelum", "dict::keys: argumen ke-1 harus dict, dapat `closure`"),
+    // AGI-20261203-14: argumen builtin bernamespace yang kurang dievaluasi dulu, lalu gagal saat jalan.
+    ("argumen HOF bernamespace kurang: argumennya dievaluasi dulu",
+     "package main\nfn efek() -> []int {\n    wok(\"EFEK_JALAN\")\n    return [1, 2]\n}\npub fn main() {\n    let _ = arr::map(efek())\n}\n",
+     "EFEK_JALAN", "`arr::map` butuh 2 argumen, dapat 1"),
 ];

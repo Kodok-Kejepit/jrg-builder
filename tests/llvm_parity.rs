@@ -364,6 +364,23 @@ fn modul_pemakai_sama_di_tiga_mesin() {
             }
         }
     }
+    // Badan fungsi modul disimpulkan di unitnya sendiri: `tm::dari` memanggil `baru()` milik `tm` (std/trie).
+    tulis("tm.jrg", "package tm\npub struct T { isi: array, pub n: int }\npub fn baru() {\n    return T { isi: [], n: 0 }\n}\n\
+        impl T {\n    pub fn pasang(self, k) {\n        self.isi = self.isi + [k]\n        self.n = self.n + 1\n        return self\n    }\n}\n\
+        pub fn dari(xs) {\n    var t = baru()\n    for _, p in xs { t = t.pasang(p.0) }\n    return t\n}\n");
+    tulis("tm_pakai.jrg", "package main\nimport \"tm\"\npub fn main() {\n    let t = tm::dari([(\"a\", 1), (\"b\", 2)])\n    wok(t.n)\n}\n");
+    // `m::dari(1) + 0.5` di closure: kiri tak terbaca, jadi hasilnya bukan `float` pinjaman kanan (std/desimal).
+    tulis("dm.jrg", "package dm\npub struct D { pub n: int }\nfn _d(x) {\n    let t = typeof(x)\n    if t == \"int\" { return D { n: x } }\n\
+        if t == \"float\" { panik(\"tidak tepat\") }\n    return x\n}\npub fn dari(n) { return D { n: n } }\n\
+        impl D {\n    pub fn add(self, b) {\n        let o = _d(b)\n        return D { n: self.n + o.n }\n    }\n}\n");
+    tulis("dm_pakai.jrg", "package main\nimport \"dm\"\nfn pesan(f) { return tangkap(f).unwrap_err().pesan }\n\
+        pub fn main() {\n    wok((dm::dari(1) + 2).n, pesan(|| dm::dari(1) + 0.5))\n}\n");
+    let (i, _, oki) = jalan("dm_pakai.jrg", &[]);
+    let (l, galat, okl) = jalan("dm_pakai.jrg", &llvm);
+    if !oki || i != "3 tidak tepat" || !okl || l != i { masalah.push(format!("dm: interpreter {:?}, llvm {:?}\n{}", i, l, galat)); }
+    let (i, _, oki) = jalan("tm_pakai.jrg", &[]);
+    let (l, galat, okl) = jalan("tm_pakai.jrg", &llvm);
+    if !oki || i != "2" || !okl || l != i { masalah.push(format!("tm: interpreter {:?}, llvm {:?}\n{}", i, l, galat)); }
     let _ = std::fs::remove_dir_all(&dir);
     assert!(masalah.is_empty(), "{} masalah modul lewat LLVM:\n{}", masalah.len(), masalah.join("\n"));
 }
@@ -2322,7 +2339,25 @@ pub fn main() {
     }
     wok(simpan)
 }
-"#, None)] {
+"#, None),
+                         // AGI-20261203-04: `fn wok` di blok anak membayangi bawaan, jadi `wok(h)` di sana menyalin `h`.
+                         (r#"package main
+var simpan = py::ref("None").unwrap()
+fn ambil() {
+    let h = py::ref("[10, 20, 30]").unwrap()
+    {
+        fn wok(x) {
+            simpan = x
+        }
+        wok(h)
+    }
+}
+pub fn main() {
+    ambil()
+    let h2 = py::ref("'lain'").unwrap()
+    wok(str(simpan), str(h2), py::ref_method(simpan, "__len__").unwrap())
+}
+"#, Some("<py list #2> <py str #3> <py int #4>"))] {
         let (i, l) = (jalankan_interp(src), jalankan_llvm(src));
         assert!(i.sukses && l.sukses, "gagal:\n{}\n{}", i.galat, l.galat);
         assert_eq!(i.keluaran, l.keluaran, "LLVM menjawab lain:\n{}", src);

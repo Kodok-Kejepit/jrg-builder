@@ -539,8 +539,10 @@ impl Codegen {
                 if self.lookup_local(nama).is_none() && self.var_global.get(&self.k(nama)).is_some_and(|g| g.1 == JrgType::Any) {
                     return self.tulis_indeks_bertag(obj, index, nilai, *span);
                 }
-            } else if matches!(**obj, Expr::Index { .. } | Expr::Field { .. })
-                && self.akar_lokal_polos(obj) && self.tempat_bertag(obj) {
+            } else if matches!(**obj, Expr::Index { .. } | Expr::Field { .. }) && self.akar_lokal_polos(obj)
+                // `m.isi[i][j] = v` atas field `array` juga: tipenya terbaca dari tempatnya walau tidak dari
+                // penyimpul (golongan K, dulu ditolak saat kompilasi).
+                && (self.tempat_bertag(obj) || self.tipe_jalur(obj) == Some(JrgType::Any)) {
                 return self.tulis_indeks_bertag(obj, index, nilai, *span);
             }
         }
@@ -553,7 +555,7 @@ impl Codegen {
         self.elemen_pindah = self.elemen_dipindahkan(a);
         self.ktor_pindah = self.ktor_dipindahkan(a);
         // `d = dict::set(d, k, v)` adalah `d[k] = v`: disisipkan di tempat, tanpa menyalin dict.
-        if let Some(langsung) = Self::pasang_di_tempat(a) { return self.codegen_assign(&langsung); }
+        if let Some(langsung) = self.pasang_di_tempat(a) { return self.codegen_assign(&langsung); }
         // Semua sisi kanan dulu, baru ditulis (`a, b = b, a`). Sasaran tunggal `a[i]`/`p.x` juga
         // mencari tempatnya SESUDAH sisi kanan, seperti dua mesin acuan (#750).
         let tunda = match (a.targets.as_slice(), a.values.len()) {
@@ -941,7 +943,14 @@ impl Codegen {
         if !self.terminated { self.terminate(format!("br label %{}", cond_lbl)); }
 
         self.start_block(end_lbl);
+        if matches!(*w.cond, Expr::Literal(LitKind::Bool(true), _)) { self.tak_terjangkau_tanpa_break(&w.body); }
         Ok(())
+    }
+
+    /// Loop tanpa syarat keluar (`while true`, `loop`) yang badannya tidak memuat `break` sama sekali: blok sesudahnya
+    /// tak terjangkau, jadi `while true { .. return .. }` di ujung fungsi bukan jalur yang tidak kembali (std/acak).
+    fn tak_terjangkau_tanpa_break(&mut self, badan: &Block) {
+        if !format!("{:?}", badan).contains("Break(") { self.terminate("unreachable".to_string()); }
     }
 
     pub(crate) fn codegen_loop(&mut self, l: &LoopStmt) -> Result<(), String> {
@@ -958,6 +967,7 @@ impl Codegen {
         if !self.terminated { self.terminate(format!("br label %{}", body_lbl)); }
 
         self.start_block(end_lbl);
+        self.tak_terjangkau_tanpa_break(&l.body);
         Ok(())
     }
 
@@ -1023,6 +1033,13 @@ impl Codegen {
         // multiple return values -> build the tuple aggregate then return it
         let field_tys: Vec<JrgType> = match &ret_ty {
             JrgType::Tuple(ts) => ts.clone(),
+            // Kembalian TEBAKAN (method tanpa anotasi yang `self`-nya tak terbaca penyimpul): tuple-nya dari nilainya,
+            // seperti `return x` tunggal — dulu galat, padahal fungsi bebas berbentuk sama jalan (golongan I).
+            _ if self.ret_ditebak => {
+                let v = self.codegen_tuple_lit(&r.values, None, r.span)?;
+                self.emit_return(&v, &ret_ty);
+                return Ok(());
+            }
             _ => return Err("return: banyak nilai dikembalikan tapi tipe return fungsi bukan tuple".into()),
         };
         if field_tys.len() != r.values.len() {

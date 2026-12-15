@@ -1,0 +1,93 @@
+package std_urut_alami
+
+// `urut_alami` — urutan "alami": deret digit dibandingkan sebagai BILANGAN (`berkas2` < `berkas10`), sisanya per karakter.
+// Bilangan dibandingkan lewat panjang lalu digitnya, jadi deret sepanjang apa pun tidak pernah meluap.
+
+fn _angka(c) { return c >= '0' && c <= '9' }
+
+/// Potongan `[(teks, digit?)]` berurutan.
+fn _potong(s) {
+    var hasil = []
+    var kini = ""
+    var digit = false
+    for _, c in s {
+        let d = _angka(c)
+        if kini != "" && d != digit {
+            hasil = hasil + [(kini, digit)]
+            kini = ""
+        }
+        digit = d
+        kini = kini + str(c)
+    }
+    if kini != "" { hasil = hasil + [(kini, digit)] }
+    return hasil
+}
+
+fn _tanpa_nol(s) {
+    var k = 0
+    while k < len(s) - 1 && s[k] == '0' { k = k + 1 }
+    return s[k:len(s)]
+}
+
+fn _banding_teks(a, b) {
+    if a < b { return -1 }
+    if a > b { return 1 }
+    return 0
+}
+
+fn _banding_bilangan(a, b) {
+    let x = _tanpa_nol(a)
+    let y = _tanpa_nol(b)
+    if len(x) != len(y) { return len(x) < len(y) $ -1 : 1 }
+    return _banding_teks(x, y)
+}
+
+fn _banding(a, b, kecil) {
+    let pa = _potong(kecil $ str::lower(a) : a)
+    let pb = _potong(kecil $ str::lower(b) : b)
+    var i = 0
+    while i < len(pa) && i < len(pb) {
+        let x = pa[i]
+        let y = pb[i]
+        var h = 0
+        if x.1 && y.1 { h = _banding_bilangan(x.0, y.0) }
+        else if x.1 != y.1 { h = x.1 $ -1 : 1 }
+        else { h = _banding_teks(x.0, y.0) }
+        if h != 0 { return h }
+        i = i + 1
+    }
+    if len(pa) != len(pb) { return len(pa) < len(pb) $ -1 : 1 }
+    // Sama secara alami (`a01` lawan `a1`, `A` lawan `a`): urutan teks biasa, supaya urutannya total.
+    return _banding_teks(a, b)
+}
+
+fn _cek(siapa, a) {
+    if typeof(a) != "string" { panik("urut_alami::" + siapa + ": butuh teks, dapat `" + typeof(a) + "`") }
+}
+
+/// -1, 0 atau 1. Deret digit dibandingkan sebagai bilangan (nol di depan tidak mengubah nilainya), digit sebelum
+/// huruf, sisanya per titik kode. Dua teks berbeda tidak pernah 0.
+pub fn banding(a, b) {
+    _cek("banding", a)
+    _cek("banding", b)
+    return _banding(a, b, false)
+}
+
+/// Seperti `banding`, tapi huruf besar/kecil dianggap sama lebih dulu (`Berkas` di antara `berkas1` dan `berkas3`).
+pub fn banding_tanpa_kapital(a, b) {
+    _cek("banding_tanpa_kapital", a)
+    _cek("banding_tanpa_kapital", b)
+    return _banding(a, b, true)
+}
+
+/// Larik teks terurut alami (stabil).
+pub fn urut(xs) {
+    for _, x in xs { _cek("urut", x) }
+    return arr::sort_by(xs, |a, b| _banding(a, b, false))
+}
+
+/// Larik teks terurut alami tanpa membedakan kapital (stabil).
+pub fn urut_tanpa_kapital(xs) {
+    for _, x in xs { _cek("urut_tanpa_kapital", x) }
+    return arr::sort_by(xs, |a, b| _banding(a, b, true))
+}

@@ -44,6 +44,7 @@ impl Codegen {
                     Some(a) => self.codegen_expr(a, None)?,
                     None => Val { text: "zeroinitializer".into(), ty: JrgType::Any },
                 };
+                let v = self.salin_isi_sel(v);
                 let k = self.kotak_any(&v, span)?;
                 let slot = self.spill_to_place(&k);
                 self.ensure_extern("declare i64 @jrg_ptr_baru(ptr)", "jrg_ptr_baru");
@@ -85,6 +86,7 @@ impl Codegen {
                 let v = self.codegen_expr(&args[1], None)?;
                 let id = self.id_ptr(&p, &fname, span)?;
                 self.buka_ptr(&id, &fname);
+                let v = self.salin_isi_sel(v);
                 let k = self.kotak_any(&v, span)?;
                 let slot = self.spill_to_place(&k);
                 self.ensure_extern("declare void @jrg_ptr_tulis(i64, ptr)", "jrg_ptr_tulis");
@@ -115,6 +117,12 @@ impl Codegen {
                 }
             }
         }
+    }
+
+    /// Isi sel `ptr::` disalin sampai ke dalam saat MASUK: salinan runtime (`jrg_any_salin`) tidak menembus nilai buram
+    /// (struct berisi slice), jadi `b.xs[0] = 9` sesudah `ptr::new(b)` dulu ikut mengubah isi sel (AGI-20261203-09).
+    fn salin_isi_sel(&mut self, v: Val) -> Val {
+        if Self::punya_penunjuk(&v.ty) || self.isi_dalam_perlu_salin(&v.ty) { self.salin_dalam(&v) } else { v }
     }
 
     fn pegangan_ptr(&mut self, id: &str) -> Val {

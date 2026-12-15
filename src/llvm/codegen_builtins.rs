@@ -948,6 +948,9 @@ impl Codegen {
         if matches!(v.ty, JrgType::Fn(..)) {
             // Tanpa lingkungan: `function`, atau `enum_ctor:E::A` untuk konstruktor.
             self.pakai_nama_fn = true;
+            let asal = self.fresh("tfa.");
+            self.emit(format!("{} = call %JrgFn @jrg_fn_asal(%JrgFn {})", asal, v.text));
+            let v = Val { text: asal, ty: v.ty.clone() };
             let c = self.intern_string("closure");
             let (kode, f) = (self.fresh("tfk."), self.fresh("tff."));
             let (env, nol, hasil) = (self.fresh("tfe."), self.fresh("tfn."), self.fresh("tfh."));
@@ -1179,6 +1182,15 @@ impl Codegen {
         if args.len() != 1 { return Err(format!("[{}:{}] `abs` butuh 1 argumen", span.lo.0, span.hi.0)); }
         // Yang bukan angka dulu dijawab apa adanya: `math::abs(true)` = `true`.
         let v = self.codegen_expr(&args[0], None)?;
+        // Nilai bertag (`r["rata"]` dari dict campur fungsi lain) dipilih dari tagnya saat jalan (golongan J).
+        if v.ty == JrgType::Any {
+            let pola = format!("math::abs: butuh angka, dapat `{}`", super::codegen_konversi::PENANDA);
+            return self.angka_any(&v, span, &pola, |cg, x| cg.abs_angka(x.clone(), span));
+        }
+        self.abs_angka(v, span)
+    }
+
+    fn abs_angka(&mut self, v: Val, span: Span) -> Result<Val, String> {
         if v.ty == JrgType::F128 { return Ok(self.abs_f128(&v)); }
         let v = self.angka_cek(v, "math::abs", span)?;
         if v.ty.is_float() {
