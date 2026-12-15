@@ -1571,9 +1571,12 @@ impl Codegen {
         }
         let qname = llvm_quoted_ident(mangled);
         let rekursi = self.rekaman_rekursi(mangled);
-        if let Some(g) = &rekursi { self.emit(format!("store volatile ptr {}, ptr @jrg_rekursi", g)); }
+        // N3: di Linux/Android native rekamannya cuma dicatat untuk tabel — nol tulisan per panggilan (−16 % instruksi
+        // `call_recursion`); WebAssembly, `--bebas` dan sasaran lain tetap menulis `jrg_rekursi`.
+        let tulis = rekursi.is_some() && !self.options.rekursi_tabel;
+        if let (true, Some(g)) = (tulis, &rekursi) { self.emit(format!("store volatile ptr {}, ptr @jrg_rekursi", g)); }
         let hasil = self.emit_call_inti(mangled, &qname, &argstr, ret_ty);
-        if rekursi.is_some() { self.emit("store volatile ptr null, ptr @jrg_rekursi".to_string()); }
+        if tulis { self.emit("store volatile ptr null, ptr @jrg_rekursi".to_string()); }
         hasil
     }
 
@@ -1583,7 +1586,10 @@ impl Codegen {
         let nama = match &self.rekursi_kini { Some((m, n)) if m == mangled => n.clone(), _ => return None };
         if self.span_ekor.is_some() && self.span_ekor == self.span_kini { return None; }
         let situs = self.nomor_situs()?;
-        if let Some(i) = self.rekursi_nomor.get(&situs) { return Some(format!("@jrg.rek.{}", i)); }
+        if let Some(i) = self.rekursi_nomor.get(&situs) {
+            if !self.rekursi_di_fn.contains(i) { self.rekursi_di_fn.push(*i); }
+            return Some(format!("@jrg.rek.{}", i));
+        }
         let gname = match self.string_dedup.get(nama.as_str()) {
             Some(g) => g.clone(),
             None => {
@@ -1596,6 +1602,7 @@ impl Codegen {
         let i = self.rekursi_rekaman.len();
         self.rekursi_rekaman.push((situs, gname, nama.len()));
         self.rekursi_nomor.insert(situs, i);
+        self.rekursi_di_fn.push(i);
         Some(format!("@jrg.rek.{}", i))
     }
 
@@ -1604,6 +1611,20 @@ impl Codegen {
         for (i, (situs, g, n)) in self.rekursi_rekaman.iter().enumerate() {
             out.push_str(&format!("@jrg.rek.{} = private unnamed_addr constant {{ i32, ptr, i64 }} {{ i32 {}, ptr {}, i64 {} }}\n",
                 i, situs, g, n));
+        }
+        if self.options.rekursi_tabel {
+            // Satu situs: rekamannya (lokasi pasti). Lebih dari satu: nama saja (situs 0) — lokasi tidak pernah dikarang.
+            let mut isi = Vec::new();
+            for (k, (fungsi, rek)) in self.rekursi_fungsi.iter().enumerate() {
+                let r = if rek.len() == 1 { format!("@jrg.rek.{}", rek[0]) } else {
+                    let (_, g, n) = &self.rekursi_rekaman[rek[0]];
+                    out.push_str(&format!("@jrg.rekf.{} = private unnamed_addr constant {{ i32, ptr, i64 }} {{ i32 0, ptr {}, i64 {} }}\n", k, g, n));
+                    format!("@jrg.rekf.{}", k)
+                };
+                isi.push(format!("{{ ptr, ptr }} {{ ptr {}, ptr {} }}", format!("@{}", llvm_quoted_ident(fungsi)), r));
+            }
+            out.push_str(&format!("@jrg_rek_fungsi = constant [{} x {{ ptr, ptr }}] [{}]\n@jrg_rek_n = constant i64 {}\n",
+                isi.len(), isi.join(", "), isi.len()));
         }
         out
     }

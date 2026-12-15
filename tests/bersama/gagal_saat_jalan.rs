@@ -1,6 +1,9 @@
 // Tabel bersama `tests/llvm_parity.rs` dan `tests/jit_parity.rs`; disisipkan lewat `include!`.
 
 const GAGAL_SAAT_JALAN: &[(&str, &str, &str, &str)] = &[
+    // N3 (rencana-rilis-nol-overhead): tanpa tulisan per panggilan, nama fungsi dan lokasi satu-situsnya tetap disebut.
+    ("stack habis menyebut fungsi rekursif satu situs", "package main\nfn turun(n: int) -> int { return turun(n + 1) + 1 }\npub fn main() {\n wok(\"mulai\")\n wok(turun(0))\n}\n",
+     "mulai", "rekursi terlalu dalam di fungsi `turun`"),
     // Temuan Bayu 2026-12-14: deret tetap dulu menjawab `NaN` tanpa suara.
     ("dok::stat_correlation atas deret tetap", "package main\npub fn main() {\n wok(\"a\")\n wok(dok::stat_correlation([1, 2, 3], [2, 2, 2]))\n}\n", "a", "deret ke-2 tetap (semua nilainya sama), korelasi tidak terdefinisi"),
     ("dok::stat_linreg atas x yang semuanya sama", "package main\npub fn main() {\n wok(\"a\")\n wok(dok::stat_linreg([4, 4, 4], [1, 2, 3]))\n}\n", "a", "semua nilai x sama, garis regresinya tidak terdefinisi"),

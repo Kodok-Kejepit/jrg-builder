@@ -55,6 +55,7 @@ impl Codegen {
         self.kedalaman_match = 0;
         self.is_main_fn = mangled == "main";
         self.rekursi_kini = Some((mangled.to_string(), crate::ruang_tipe::bersih(&decl.name).to_string()));
+        let rekursi_luar = std::mem::take(&mut self.rekursi_di_fn);
         // Diisi di sini, bukan sesudah badannya diturunkan: lihat catatan di
         // deklarasi `cur_self_ty`.
         self.cur_self_ty = match &self_ty {
@@ -295,12 +296,19 @@ impl Codegen {
         let is_main = mangled == "main";
         let ret_spelling = if is_main { "i32".to_string() } else { ret_ty.llvm_ret_ty() };
         let linkage = if is_main { "dso_local" } else { "internal" };
+        // N3: fungsi yang memanggil dirinya sendiri ke seksi `jrgrek` (rentang alamatnya = `__start_`/`__stop_jrgrek`).
+        let rek = std::mem::replace(&mut self.rekursi_di_fn, rekursi_luar);
+        let seksi = if self.options.rekursi_tabel && !rek.is_empty() {
+            self.rekursi_fungsi.push((mangled.to_string(), rek));
+            " section \"jrgrek\""
+        } else { "" };
         let def = format!(
-            "define {} {} @{}({}) local_unnamed_addr nounwind {{\n{}}}\n",
+            "define {} {} @{}({}) local_unnamed_addr nounwind{} {{\n{}}}\n",
             linkage,
             ret_spelling,
             llvm_quoted_ident(mangled),
             llparams.join(", "),
+            seksi,
             body_text
         );
         self.fn_defs.push(def);

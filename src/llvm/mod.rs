@@ -1271,6 +1271,7 @@ mod tests {
                 ptr32: false,
                 bebas: false,
                 fp128_bawaan: false,
+                rekursi_tabel: false,
             },
         )
         .unwrap();

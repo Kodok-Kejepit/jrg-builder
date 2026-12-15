@@ -53,6 +53,9 @@ pub struct CodegenOptions {
     /// `+ - * /` dan bandingan `f128` lewat `fadd fp128` dkk. (`__addtf3` compiler-rt/libgcc) — cuma sasaran yang pasti
     /// punya builtins TF (Linux/Android x86_64/aarch64, wasm32, `--bebas`); lainnya `pecahan128.c`.
     pub fp128_bawaan: bool,
+    /// N3 (rencana-rilis-nol-overhead): Linux/Android native — panggilan rekursif tidak menulis `jrg_rekursi`; fungsinya
+    /// di seksi `jrgrek` + tabel `jrg_rek_fungsi`, dan penjaga sinyal mencari fungsinya dari alamat di stack yang meluap.
+    pub rekursi_tabel: bool,
 }
 
 /// Keadaan `defer` satu fungsi.
@@ -201,6 +204,9 @@ pub struct Codegen {
     /// Rekaman `@jrg.rek.N` per situs panggilan rekursif: (situs, global nama, panjang nama).
     pub(crate) rekursi_rekaman: Vec<(usize, String, usize)>,
     pub(crate) rekursi_nomor: HashMap<usize, usize>,
+    /// N3: rekaman rekursi fungsi yang sedang diturunkan, lalu (simbol fungsi, rekaman) untuk `jrg_rek_fungsi`.
+    pub(crate) rekursi_di_fn: Vec<usize>,
+    pub(crate) rekursi_fungsi: Vec<(String, Vec<usize>)>,
     /// Span panggilan yang sedang diturunkan di posisi kembali (`return f(..)`, ekor badan).
     pub(crate) span_ekor: Option<Span>,
     /// Anotasi kembalian closure yang sedang diturunkan (`|x| -> f32 { .. }`), diambil `closure_dgn`.
@@ -506,6 +512,8 @@ impl Codegen {
             rekursi_kini: None,
             rekursi_rekaman: Vec::new(),
             rekursi_nomor: HashMap::new(),
+            rekursi_di_fn: Vec::new(),
+            rekursi_fungsi: Vec::new(),
             span_ekor: None,
             ret_closure_tertulis: None,
             spawn_berikut: false,
