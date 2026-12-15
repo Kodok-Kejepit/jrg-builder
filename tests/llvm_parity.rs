@@ -619,7 +619,10 @@ pub fn main() {\n var t = 0\n for i in 0..20 { t = t + fib(i) }\n wok(t, str::up
             .env("JRG_SOPAN", "1").output().expect("jalankan jrgc");
         (String::from_utf8_lossy(&out.stdout).to_string(), String::from_utf8_lossy(&out.stderr).to_string(), out.status.code(), b)
     };
-    let (k0, g0, c0, _) = bangun(&[], "bawaan");
+    let (k0, g0, c0, b0) = bangun(&[], "bawaan");
+    // N4: info debug pustaka runtime dibuang juga di build bawaan (440 → 145 KB), simbolnya tetap.
+    let re = Command::new("readelf").arg("-S").arg(&b0).env("LC_ALL", "C").output().expect("readelf");
+    assert!(!String::from_utf8_lossy(&re.stdout).contains(".debug_info"), "biner bawaan masih membawa info debug");
     let (k1, g1, c1, b1) = bangun(&["--release"], "rilis");
     assert_eq!((k0.as_str(), c0), (k1.as_str(), c1), "keluaran --release beda dengan bawaan:\n{}\n{}", g0, g1);
     assert!(k1.starts_with("10945 OK [1, 2, 3]") && g1.contains("di luar batas"), "{:?}\n{}", k1, g1);

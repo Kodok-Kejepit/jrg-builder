@@ -835,6 +835,10 @@ pub fn compile_ir_to_native(
                 cmd.arg("-s");
             }
         }
+    } else if linker_flavor == TargetLinkerFlavor::Elf && options.pgo == PgoMode::Off {
+        // N4: info debug pustaka runtime Rust (±300 KB dari 440 KB biner bawaan) tidak dipakai apa pun — lokasi galat dari
+        // tabel situs sendiri, runtime `panic = abort`; simbol tetap ada untuk `perf`/`gdb`.
+        cmd.arg("-Wl,--strip-debug");
     }
     match linker_flavor {
         TargetLinkerFlavor::Elf => {
