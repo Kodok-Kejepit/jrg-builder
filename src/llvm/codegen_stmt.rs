@@ -571,6 +571,7 @@ impl Codegen {
                 return self.tulis_indeks_bertag(obj, index, nilai, *span);
             }
         }
+        if let Some(rantai) = self.tambah_str_sebagai_rantai(a) { return self.codegen_assign(&rantai); }
         if self.coba_tumbuh_di_tempat(a)? { return Ok(()); }
         if self.coba_pop_di_tempat(a)? { return Ok(()); }
         if self.coba_tugas_pop_pindah(a)? { return Ok(()); }

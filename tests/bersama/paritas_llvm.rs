@@ -1,6 +1,8 @@
 // Tabel bersama `tests/llvm_parity.rs` dan `tests/jit_parity.rs`; disisipkan lewat `include!`.
 
 const PARITAS_LLVM: &[(&str, &str)] = &[
+    ("sambungan dua operand dengan str(bulat), += dan nama str milik program",
+     "package main\nvar g = \"m\"\nfn naik(x: int) -> int { return x + 1 }\npub fn main() {\n var s = \"a\"\n let t = s\n s = s + str(-5)\n s += str(-9223372036854775807 - 1)\n let u = s\n s += str(0)\n s = s + str(naik(1))\n s += str(2.5)\n g += str(3)\n let xs = [10, 20]\n s += str(xs[1] * 2 % 7)\n wok(s, t, u, g, len(s))\n var k = \"z\"\n for i in 0..3 { let lama = k\n k += str(i)\n wok(lama, k) }\n}\n"),
     // `[x; N]` besar: dulu N pasang getelementptr+store dan salinan larik sebagai satu nilai SSA — clang dibunuh.
     ("larik ulang besar terkompilasi dan disalin utuh", "package main\npub fn main() {\n var a = [0; 50000]\n for i in 0..50000 { a[i] = a[i] + i % 13 }\n let b = [7; 300]\n var c = b\n c[299] = 1\n wok(a[49999], len(a), b[299], c[299], c[0], len(c))\n}\n"),
     // Temuan Bayu 2026-12-14: `str(x)` lewat kait `to_string` seperti tiap jalur tampil (dulu `Display` polos di acuan).

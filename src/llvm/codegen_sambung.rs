@@ -23,7 +23,7 @@ impl Codegen {
         }
         ops.push(kini);
         ops.reverse();
-        if ops.len() < 3 || self.peek_expr_type(ops[0]) != Some(JrgType::Str) { return None; }
+        if ops.len() < 2 || self.peek_expr_type(ops[0]) != Some(JrgType::Str) { return None; }
         let str_bawaan = self.cari_fn_bersarang("str").is_none() && !self.tables.functions.contains_key(&self.k("str"))
             && self.lookup_local("str").is_none();
         let mut bagian = Vec::with_capacity(ops.len());
@@ -45,11 +45,26 @@ impl Codegen {
                 _ => return None,
             }
         }
+        // Dua teks polos: `jrg_str_concat` sudah memperpanjang di tempat. `s + str(n)` dulu juga ke sana, tapi teks
+        // digit sementaranya mengisi ujung arena sesudah `s`, jadi `s` disalin utuh tiap putaran (kuadrat).
+        if ops.len() == 2 && bagian.iter().all(|b| matches!(b, Bagian::Teks(_))) { return None; }
         Some(self.sambung_teks(&bagian, span))
     }
 
+    /// `s += str(x)` atas lokal teks, `x` murni (`mungkin_bulat`: tanpa panggilan): sama dengan `s = s + str(x)`,
+    /// jadi lewat rantai di atas — dulu sisi kanan dihitung dulu dan digitnya menghalangi `s` tumbuh di tempat.
+    pub(crate) fn tambah_str_sebagai_rantai(&self, a: &AssignStmt) -> Option<AssignStmt> {
+        let ([t @ Expr::Ident(n, _)], AssignOp::PlusEq, [v]) = (a.targets.as_slice(), &a.op, a.values.as_slice()) else { return None };
+        let Expr::Call { func, args, .. } = v else { return None };
+        let str_bawaan = self.cari_fn_bersarang("str").is_none() && !self.tables.functions.contains_key(&self.k("str"))
+            && self.lookup_local("str").is_none();
+        if !(str_bawaan && args.len() == 1 && matches!(&**func, Expr::Ident(f, _) if f == "str")
+            && self.lookup_local(n).is_some_and(|(_, ty)| ty == JrgType::Str) && self.mungkin_bulat(&args[0])) { return None; }
+        Some(AssignStmt { op: AssignOp::Eq, values: vec![Expr::biner(BinaryOp::Add, Box::new(t.clone()), Box::new(v.clone()), a.span)], ..a.clone() })
+    }
+
     /// Dugaan murah bahwa `e` bulat: literal bulat, jalur bertipe `int`, atau aritmetika atas keduanya.
-    fn mungkin_bulat(&self, e: &Expr) -> bool {
+    pub(crate) fn mungkin_bulat(&self, e: &Expr) -> bool {
         match e {
             Expr::Literal(LitKind::Int(_, _), _) => true,
             Expr::Ident(..) | Expr::Field { .. } | Expr::Index { .. } =>
