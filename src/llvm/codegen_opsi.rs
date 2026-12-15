@@ -406,6 +406,8 @@ impl Codegen {
             let (sp, sl) = self.split_str(&sv);
             let av = self.codegen_expr(&args[0], Some(&JrgType::Str))?;
             let av = if av.ty == JrgType::Rune { self.teks_atau_rune(&av) } else { av };
+            // Bertag (`str::find(s, p)` dengan `p` dari fungsi tanpa anotasi, editor): dibuka sebagai teks saat jalan.
+            let av = if av.ty == JrgType::Any { self.buka_terperiksa(&av, &JrgType::Str).unwrap_or(av) } else { av };
             if av.ty != JrgType::Str {
                 return Err(super::galat::tandai(span, format!(
                     "`{}` pada string butuh argumen string, diberi `{}`",

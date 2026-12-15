@@ -725,16 +725,26 @@ pub fn tipe_argumen_dan_paruh(
                     } else {
                         format!("{}{}", n, "$hasil".repeat(tingkat))
                     };
-                    if !out.arg.contains_key(&kunci) {
-                        let mut ts = Vec::with_capacity(args.len());
-                        let mut lengkap = true;
-                        for a in args {
-                            match cg.tipe_ekspresi(a, lokal, subst, "") {
-                                Some(t) => ts.push(t),
-                                None => { lengkap = false; break; }
+                    let mut ts = Vec::with_capacity(args.len());
+                    let mut lengkap = true;
+                    for a in args {
+                        match cg.tipe_ekspresi(a, lokal, subst, "") {
+                            Some(t) => ts.push(t),
+                            None => { lengkap = false; break; }
+                        }
+                    }
+                    match out.arg.get_mut(&kunci) {
+                        None => if lengkap { out.arg.insert(kunci, ts); },
+                        // Situs lain berjenis lain (`n(1)` lalu `n("a")`): posisi itu bertag, seperti acuan yang tak peduli
+                        // jenis argumen closure — dulu situs pertama mengikat dan yang kedua ditolak (golongan H).
+                        Some(lama) if lengkap && lama.len() == ts.len() => {
+                            for (l, t) in lama.iter_mut().zip(ts) {
+                                if *l != t && super::codegen_any::tag_untuk(l).is_some() && super::codegen_any::tag_untuk(&t).is_some() {
+                                    *l = JrgType::Any;
+                                }
                             }
                         }
-                        if lengkap { out.arg.insert(kunci, ts); }
+                        Some(_) => {}
                     }
                     // Paruh `Result`/`Option` per posisi argumen, dikumpulkan dari SEMUA situs —
                     // bukan cuma yang pertama seperti peta di atas.

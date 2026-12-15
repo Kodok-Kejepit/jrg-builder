@@ -333,9 +333,9 @@ impl Codegen {
             || elems.iter().all(lit_dict)
             || elems.iter().any(|e| nama_struct(e).is_some() && nama_struct(e) != nama_struct(&elems[0]))
             || beda_tipe
-            // Nama atau panggilan yang tipenya tak terbaca tanpa diturunkan (`[arr::join(b, ":"), str::to_int(x)]`).
-            || elems.iter().any(|e| matches!(e, Expr::Ident(..) | Expr::Call { .. } | Expr::Method { .. })
-                && tipe_cepat(self, e).is_none()));
+            // Elemen bukan literal yang tipenya tak terbaca tanpa diturunkan (`[arr::join(b, ":"), str::to_int(x)]`,
+            // `[m::ringkas(n) + tanda, i]`): ditentukan dengan menurunkannya.
+            || elems.iter().any(|e| !matches!(inti(e), Expr::Literal(..)) && tipe_cepat(self, e).is_none()));
         // Petunjuk dari luar tidak menang atas isi yang TIDAK bisa menjadi tipenya: struct dan
         // enum berbeda di satu literal (`[menu_baru, Option::Some(a)]`) tetap bertag.
         let buram = |t: &JrgType| matches!(t, JrgType::Struct(_) | JrgType::Enum(_) | JrgType::Tuple(_));

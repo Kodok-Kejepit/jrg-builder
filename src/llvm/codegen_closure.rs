@@ -284,7 +284,8 @@ impl Codegen {
         for (n, (_, t)) in &self.var_global {
             awal.push((n.clone(), t.clone()));
         }
-        if let Some(t) = self.simpulkan_tipe_return_dgn(&palsu, &subst, &awal) {
+        // `Never` dari penyimpul berarti "tak bisa disimpulkan", bukan tipe: lanjut ke penduga (editor perintah).
+        if let Some(t) = self.simpulkan_tipe_return_dgn(&palsu, &subst, &awal).filter(|t| *t != JrgType::Never) {
             self.wujudkan_opsi();
             return Ok(t);
         }

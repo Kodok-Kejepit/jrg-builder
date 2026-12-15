@@ -611,9 +611,9 @@ impl Codegen {
                         // `satukan_literal` — dulu elemen pertama (`dict<campur>`) memaksa yang lain.
                         Some(t) if golongan(&t) == 2 && golongan(&et) == 2 && t != et =>
                             return Some(JrgType::Array(Box::new(JrgType::Dict(Box::new(JrgType::Any))), elems.len() as u64)),
-                        // Elemen tak terbaca bersama skalar (`[str::slice(..), i]`): bisa skalar lain, jadi literalnya tak
-                        // terbaca — bukan disamakan dengan yang pertama (penurun membuatnya bertag, editor/lengkap).
-                        None if et == JrgType::Str || et.is_numeric() || et == JrgType::Bool => return None,
+                        // Elemen tak terbaca (`[str::slice(..), i]`, `[keluar, h[1]]`): bisa jenis lain, jadi literalnya tak
+                        // terbaca — bukan disamakan dengan yang pertama (penurun membuatnya bertag, editor lengkap/sorot).
+                        None => return None,
                         _ => {}
                     }
                 }

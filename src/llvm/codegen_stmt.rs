@@ -531,6 +531,31 @@ impl Codegen {
             }
         }
         if let ([Expr::Index { obj, idx: index, span }], [nilai], AssignOp::Eq) = (a.targets.as_slice(), a.values.as_slice(), &a.op) {
+            // `x.f[i] = v` dengan `x` lokal bertag (struct di dalam kotak, editor `keadaan::ganti`): lewat salinan antara,
+            // `t = x.f; t[i] = v; x.f = t`, sesudah `v` dihitung. Indeksnya murni karena tempatnya dibaca sekali.
+            if let Expr::Field { obj: akar, field, .. } = &**obj {
+                let murni = matches!(**index, Expr::Literal(..) | Expr::Ident(..))
+                    || matches!(&**index, Expr::Field { obj: o, .. } if matches!(**o, Expr::Ident(..)));
+                if murni && matches!(**akar, Expr::Ident(..)) && self.peek_expr_type(akar) == Some(JrgType::Any) {
+                    let id = self.fresh("tbf.").trim_start_matches('%').replace('.', "_");
+                    let (nv, nt) = (format!("$tbf_v{}", id), format!("$tbf_t{}", id));
+                    let sp = *span;
+                    let var = |nama: &str, e: Expr| Stmt::Var(VarStmt { name: nama.to_string(), ty: None, init: Some(Box::new(e)), span: sp });
+                    let tugas = |t: Expr, v: Expr| Stmt::Assign(AssignStmt { bentuk_f32: Default::default(), targets: vec![t],
+                        op: AssignOp::Eq, values: vec![v], span: sp });
+                    let ident = |n: &str| Expr::Ident(n.to_string(), sp);
+                    let blok = Block { stmts: vec![
+                        var(&nv, nilai.clone()),
+                        var(&nt, (**obj).clone()),
+                        tugas(Expr::Index { obj: Box::new(ident(&nt)), idx: index.clone(), span: sp }, ident(&nv)),
+                        tugas(Expr::Field { obj: akar.clone(), field: field.clone(), span: sp }, ident(&nt)),
+                    ], tail: None, span: sp };
+                    self.push_scope();
+                    let r = self.codegen_stmt_block(&blok);
+                    self.pop_scope();
+                    return r;
+                }
+            }
             if let Expr::Ident(nama, _) = &**obj {
                 if self.lookup_local(nama).is_some_and(|(_, t)| t == JrgType::Any) {
                     return self.tulis_indeks_bertag(obj, index, nilai, *span);

@@ -961,24 +961,35 @@ impl Codegen {
         // perlu normalisasi, cukup batas atasnya.
         let sudah_positif = matches!(idx_konst, Some(i) if i >= 0);
 
-        let ix_norm = if sudah_positif {
-            iv.text.clone()
-        } else {
-            let neg = self.fresh("ixneg.");
-            self.emit(format!("{} = icmp slt i64 {}, 0", neg, iv.text));
-            let plus = self.fresh("ixadd.");
-            self.emit(format!("{} = add i64 {}, {}", plus, iv.text, lenv.text));
-            let norm = self.fresh("ixn.");
-            self.emit(format!("{} = select i1 {}, i64 {}, i64 {}", norm, neg, plus, iv.text));
-            norm
-        };
-
-        // SATU perbandingan untuk dua syarat sekaligus.
-        let bad = self.fresh("bcoob.");
-        self.emit(format!("{} = icmp uge i64 {}, {}", bad, ix_norm, lenv.text));
         let badlbl = self.fresh_label("oob.");
         let oklbl = self.fresh_label("idxok.");
-        self.terminate_unlikely_true(&bad, &badlbl, &oklbl);
+        // N5b (rencana-rilis-nol-overhead): jalur cepat `i <u len` (indeks tak negatif sah, satu banding); gagal → `i + len`
+        // `uge len` di blok dingin (negatif sah, atau galat). Arti sama dengan normalisasi lalu banding; array_sort −19 %.
+        let ix_norm = if sudah_positif {
+            let bad = self.fresh("bcoob.");
+            self.emit(format!("{} = icmp uge i64 {}, {}", bad, iv.text, lenv.text));
+            self.terminate_unlikely_true(&bad, &badlbl, &oklbl);
+            iv.text.clone()
+        } else {
+            let (cepat, lcepat, llambat, llambat_ok) = (self.fresh("ixf."), self.fresh_label("ixcepat."),
+                self.fresh_label("ixlambat."), self.fresh_label("ixlambatok."));
+            self.emit(format!("{} = icmp ult i64 {}, {}", cepat, iv.text, lenv.text));
+            self.terminate_unlikely_false(&cepat, &lcepat, &llambat);
+            self.start_block(lcepat.clone());
+            self.terminate(format!("br label %{}", oklbl));
+            self.start_block(llambat);
+            let plus = self.fresh("ixadd.");
+            self.emit(format!("{} = add i64 {}, {}", plus, iv.text, lenv.text));
+            let bad = self.fresh("bcoob.");
+            self.emit(format!("{} = icmp uge i64 {}, {}", bad, plus, lenv.text));
+            self.terminate_unlikely_true(&bad, &badlbl, &llambat_ok);
+            self.start_block(llambat_ok.clone());
+            self.terminate(format!("br label %{}", oklbl));
+            let norm = self.fresh("ixn.");
+            self.saat_mulai_blok.entry(oklbl.clone()).or_default().push(format!(
+                "  {} = phi i64 [ {}, %{} ], [ {}, %{} ]", norm, iv.text, lcepat, plus, llambat_ok));
+            norm
+        };
         self.start_block(badlbl);
         let (jp, jl, sp, sl) = self.teks_jenis(jenis);
         let lebar = self.indeks_lebar.clone().filter(|(t, _)| *t == iv.text).map(|(_, w)| w);
@@ -1104,7 +1115,7 @@ impl Codegen {
     }
 
     /// `x.f` atau `x[k]` yang bertipe nilai bertag: tidak punya alamat, cuma nilai (jalur BACA saja).
-    fn basis_bertag(&mut self, obj: &Expr) -> bool {
+    pub(crate) fn basis_bertag(&mut self, obj: &Expr) -> bool {
         match obj {
             Expr::Field { obj: o, .. } | Expr::Index { obj: o, .. } => {
                 // `f(..)?` atas builtin jembatan menjawab nilai bertag; penduga tipenya tidak melihat ke sana.
@@ -1575,7 +1586,11 @@ empat:\n  %f1 = load i8, ptr %p1\n  %f1z = zext i8 %f1 to i32\n  %f1m = and i32 
     }
 
     pub fn codegen_slice(&mut self, obj: &Expr, lo: &Option<Box<Expr>>, hi: &Option<Box<Expr>>, span: Span) -> Result<Val, String> {
-        let (ptr, oty) = self.get_place(obj)?;
+        // Potongan atas field dari nilai bertag (`p.urung[1:]`, editor): nilai, bukan alamat — jalur baca.
+        let (ptr, oty) = if self.basis_bertag(obj) {
+            let v = self.codegen_expr(obj, None)?;
+            (self.spill_to_place(&v), v.ty)
+        } else { self.get_place(obj)? };
         // Kedua batas dievaluasi dulu, baru wadah dan jenisnya diperiksa — urutan acuan.
         let batas = |cg: &mut Self, e: &Option<Box<Expr>>| -> Result<Option<Val>, String> {
             e.as_ref().map(|e| cg.codegen_expr(e, Some(&JrgType::int_bawaan()))).transpose()

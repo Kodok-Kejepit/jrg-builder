@@ -8135,4 +8135,62 @@ pub fn main() {
     wok(lapis("aa", true, 4))
 }
 "#),
+("field dari nilai bertag berisi struct: indeks, potongan, method, tulis indeks", r#"
+package main
+struct P { pub baris: []string, pub br: int = 0, pub kol: int = 0, pub urung: array = [] }
+struct E { pub berkas: []int, pub aktif: int }
+fn rap(p) {
+    var x = p
+    let n = len(x.baris)
+    if x.br >= n { x.br = n - 1 }
+    let pj = str::len(x.baris[x.br])
+    if x.kol > pj { x.kol = pj }
+    x.urung = x.urung + [[x.br, x.kol]]
+    if len(x.urung) > 1 { x.urung = x.urung[1:] }
+    return x
+}
+fn ganti(e, p) {
+    var x = e
+    x.berkas[x.aktif] = p
+    return x
+}
+fn cari(t, pola) { return pola }
+pub fn main() {
+    let ps = [P { baris: ["ab", "c"], br: 5, kol: 9 }, 1]
+    wok(rap(ps[0]))
+    let es = [E { berkas: [1, 2], aktif: 1 }, 0]
+    wok(ganti(es[0], 9))
+    let pola = [cari("x", "b"), 1]
+    wok(str::find("abc", pola[0]))
+    wok([["fn:k", "a:f"], ""])
+}
+"#),
+("tulis field struct di dalam nilai bertag tetap struct yang sama", r#"
+package main
+struct P { pub n: int, pub nama: string = "" }
+fn ubah(x) {
+    var y = x
+    y.n = 5
+    y.nama = "baru"
+    return y
+}
+fn pakai(p: P) -> int { return p.n * 2 }
+pub fn main() {
+    let xs = [P { n: 1 }, 0]
+    let q = ubah(xs[0])
+    wok(q, typeof(q), pakai(q))
+}
+"#),
+("closure dipanggil dengan jenis argumen berbeda di situs berlainan", r#"
+package main
+fn bungkus(f) {
+    return |x| f(x)
+}
+pub fn main() {
+    let m = bungkus(|x| typeof(x))
+    wok(m(1), m("1"))
+    let n = |x| typeof(x)
+    wok(n(1), n("a"), n(2.5))
+}
+"#),
 ];

@@ -1069,7 +1069,9 @@ impl Codegen {
         if let Some(r) = self.jumlah_arg_metode_salah(obj, method, args, _expected, span) { return r; }
         // `r.keluaran.trim()` atas nilai bertag: field-nya dibaca sebagai NILAI, seperti di
         // `codegen_index` — `self` sebuah method memang salinan, jadi tidak ada tulisan yang hilang.
-        let field_bertag = matches!(obj, Expr::Field { obj: o, .. } if self.field_dibaca_nilai(o));
+        // Juga basis bertag lebih dalam (`x.baris[x.br].len()` dengan `x` bertag, editor): nilai, bukan alamat.
+        let field_bertag = matches!(obj, Expr::Field { obj: o, .. } if self.field_dibaca_nilai(o))
+            || self.basis_bertag(obj);
         // Nama yang bukan variabel (`None`, varian telanjang, `const`) dibaca sebagai nilai.
         let bukan_variabel = matches!(obj, Expr::Ident(n, _)
             if self.lookup_local(n).is_none() && !self.var_global.contains_key(&self.k(n)));

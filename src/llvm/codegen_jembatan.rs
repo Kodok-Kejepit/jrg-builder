@@ -739,6 +739,42 @@ impl Codegen {
         let c = self.lokal_sementara(pv, ty, span);
         let (ptr, _) = self.get_place(obj)?;
         let o = self.load_place(&ptr, &JrgType::Any);
+        // Struct milik program di dalam kotak: ditulis di tempat menurut kata tagnya, tetap struct yang sama — lewat
+        // jembatan ia pulang sebagai titipan `jrgc`, dan membukanya lagi ke struct itu gagal (editor `perintah`).
+        // Cuma struct yang field-nya bisa menerima nilai ini tanpa ganti jenis; yang lain tetap lewat jembatan.
+        let cocok = |f: &JrgType, v: &JrgType| {
+            let f = f.tanpa_kotak();
+            f == *v || f == JrgType::Any || *v == JrgType::Any || matches!((&f, v),
+                (JrgType::Slice(a), JrgType::Array(b, _) | JrgType::Slice(b)) if **a == super::codegen_any::luruh(b) || **a == JrgType::Any)
+        };
+        let mut calon: Vec<String> = self.types.structs.iter()
+            .filter(|(_, l)| l.field_index(field).is_some_and(|i| cocok(&l.fields[i].1, &v.ty)))
+            .map(|(n, _)| n.clone()).collect();
+        calon.sort();
+        let usai = self.fresh_label("tft.usai.");
+        if !calon.is_empty() {
+            let (slot, kp) = (self.alloca_typed("tft.", &JrgType::Any), self.fresh("tft.k."));
+            self.emit(format!("store %JrgAny {}, ptr {}", o.text, slot));
+            self.emit(format!("{} = load i32, ptr {}", kp, slot));
+            for n in calon {
+                let st = JrgType::Struct(n);
+                let kata = self.kata_buram(&st);
+                let (ya, lain, c2) = (self.fresh_label("tft.ya."), self.fresh_label("tft.lain."), self.fresh("tft.c."));
+                self.emit(format!("{} = icmp eq i32 {}, {}", c2, kp, kata));
+                self.terminate(format!("br i1 {}, label %{}, label %{}", c2, ya, lain));
+                self.start_block(ya);
+                let s = self.buka_any(&o, &st, span)?;
+                let tempat = self.spill_to_place(&s);
+                let (fp, fty) = self.get_field_place(&tempat, &st, field, span)?;
+                let vv = self.coerce(&v, &fty);
+                self.simpan_slot(&fp, &fty, &vv);
+                let s2 = self.load_place(&tempat, &st);
+                let k = self.kotak_any(&s2, span)?;
+                self.emit(format!("store %JrgAny {}, ptr {}", k.text, ptr));
+                self.terminate(format!("br label %{}", usai));
+                self.start_block(lain);
+            }
+        }
         let po = self.spill_to_place(&o);
         let a = self.lokal_sementara(po, JrgType::Any, span);
         let t = self.intern_string(field);
@@ -747,6 +783,8 @@ impl Codegen {
         let baru = self.panggil_jembatan("::field_tulis", None, None, &[a, b, c], span)?;
         let baru = self.coerce(&baru, &JrgType::Any);
         self.emit(format!("store %JrgAny {}, ptr {}", baru.text, ptr));
+        self.terminate(format!("br label %{}", usai));
+        self.start_block(usai);
         Ok(())
     }
 
