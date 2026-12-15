@@ -1,0 +1,31 @@
+package main
+import "std/relatif"
+
+fn test_lampau() {
+    assert_eq(relatif::teks(0), "baru saja")
+    assert_eq(relatif::teks(-9), "baru saja")
+    assert_eq(relatif::teks(-10), "10 detik lalu")
+    assert_eq(relatif::teks(-59), "59 detik lalu")
+    assert_eq(relatif::teks(-60), "1 menit lalu")
+    assert_eq(relatif::teks(-3599), "59 menit lalu")
+    assert_eq(relatif::teks(-3600), "1 jam lalu")
+    assert_eq(relatif::teks(-86400 * 6), "6 hari lalu")
+    assert_eq(relatif::teks(-86400 * 7), "1 minggu lalu")
+    assert_eq(relatif::teks(-86400 * 29), "4 minggu lalu")
+    assert_eq(relatif::teks(-86400 * 30), "1 bulan lalu")
+    assert_eq(relatif::teks(-86400 * 365 * 3), "3 tahun lalu")
+}
+
+fn test_mendatang() {
+    assert_eq(relatif::teks(5), "sebentar lagi")
+    assert_eq(relatif::teks(90), "1 menit lagi")
+    assert_eq(relatif::teks(7200), "2 jam lagi")
+    assert_eq(relatif::antara(1800000000, 1800000000 - 86400 * 2), "2 hari lagi")
+    assert_eq(relatif::antara(100, 400), "5 menit lalu")
+}
+
+fn test_batas() {
+    assert_eq(relatif::teks(9223372036854775807), "292471208677 tahun lagi")
+    assert_eq(relatif::teks(-9223372036854775807), "292471208677 tahun lalu")
+    assert_eq(relatif::teks(-9223372036854775807 - 1), "292471208677 tahun lalu")
+}

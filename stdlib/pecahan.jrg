@@ -1,0 +1,123 @@
+package std_pecahan
+
+// `pecahan` — bilangan rasional TEPAT `pembilang/penyebut`: `1/3 + 1/6 == 1/2`, tanpa galat pecahan biner.
+// Selalu dalam bentuk baku: disederhanakan, penyebut positif, nol = `0/1`. Operator lewat kait (`+ - * / == <`).
+
+/// Bilangan rasional dalam bentuk baku; buat lewat `baru`/`dari`.
+pub struct Pecahan {
+    pub pembilang: int,
+    pub penyebut: int,
+}
+
+fn _fpb(a0: int, b0: int) -> int {
+    var a = a0 < 0 $ -a0 : a0
+    var b = b0 < 0 $ -b0 : b0
+    while b != 0 {
+        let t = a % b
+        a = b
+        b = t
+    }
+    return a
+}
+
+fn _baku(p: int, q: int) -> Pecahan {
+    if q == 0 { panik("pecahan: penyebut nol") }
+    let g = _fpb(p, q)
+    var a = p / g
+    var b = q / g
+    if b < 0 {
+        a = -a
+        b = -b
+    }
+    return Pecahan { pembilang: a, penyebut: b }
+}
+
+/// Pecahan `p/q` disederhanakan; `q == 0` gagal keras.
+pub fn baru(p: int, q: int) -> Pecahan { return _baku(p, q) }
+
+/// Bilangan bulat sebagai pecahan `n/1`.
+pub fn bulat(n: int) -> Pecahan { return Pecahan { pembilang: n, penyebut: 1 } }
+
+/// Dari teks `"3/4"`, `"-7/2"`, `"5"`: `Ok(pecahan)` atau `Err(alasan)`. Spasi di sekitar `/` boleh.
+pub fn dari(s: string) -> Result<Pecahan, string> {
+    let bagian = str::split(str::trim(s), "/")
+    if len(bagian) > 2 { return Err("`" + s + "` punya lebih dari satu `/`") }
+    let p = str::trim(bagian[0])
+    let q = len(bagian) == 2 $ str::trim(bagian[1]) : "1"
+    if !_bulat_sah(p) || !_bulat_sah(q) { return Err("`" + s + "` bukan pecahan (bentuknya `a/b`, a dan b bilangan bulat)") }
+    if str::trim(q) == "0" || _cuma_nol(q) { return Err("`" + s + "`: penyebut nol") }
+    return Ok(_baku(int(p), int(q)))
+}
+
+fn _bulat_sah(s: string) -> bool {
+    var badan = s
+    if str::starts_with(s, "-") || str::starts_with(s, "+") { badan = s[1:len(s)] }
+    if badan == "" { return false }
+    for _, c in badan {
+        if c < '0' || c > '9' { return false }
+    }
+    return true
+}
+
+fn _cuma_nol(s: string) -> bool {
+    for _, c in s {
+        if c != '0' && c != '-' && c != '+' { return false }
+    }
+    return true
+}
+
+impl Pecahan {
+    /// Kait `+`.
+    pub fn add(self, b: Pecahan) -> Pecahan {
+        let g = _fpb(self.penyebut, b.penyebut)
+        return _baku(self.pembilang * (b.penyebut / g) + b.pembilang * (self.penyebut / g), self.penyebut / g * b.penyebut)
+    }
+
+    /// Kait `-`.
+    pub fn sub(self, b: Pecahan) -> Pecahan { return self.add(b.neg()) }
+
+    /// Kait `*`; disederhanakan silang dulu supaya hasil antara tetap kecil.
+    pub fn mul(self, b: Pecahan) -> Pecahan {
+        let g1 = _fpb(self.pembilang, b.penyebut)
+        let g2 = _fpb(b.pembilang, self.penyebut)
+        let x = g1 == 0 $ 1 : g1
+        let y = g2 == 0 $ 1 : g2
+        return _baku((self.pembilang / x) * (b.pembilang / y), (self.penyebut / y) * (b.penyebut / x))
+    }
+
+    /// Kait `/`; dibagi pecahan nol gagal keras.
+    pub fn div(self, b: Pecahan) -> Pecahan {
+        if b.pembilang == 0 { panik("pecahan: dibagi nol") }
+        return self.mul(Pecahan { pembilang: b.penyebut, penyebut: b.pembilang })
+    }
+
+    /// Kait `-` prefix.
+    pub fn neg(self) -> Pecahan { return Pecahan { pembilang: -self.pembilang, penyebut: self.penyebut } }
+
+    /// Kait `==` (bentuk baku, jadi bandingkan komponennya).
+    pub fn eq(self, b: Pecahan) -> bool { return self.pembilang == b.pembilang && self.penyebut == b.penyebut }
+
+    /// Kait `<` `<=` `>` `>=`: tanda dari `self - b`.
+    pub fn cmp(self, b: Pecahan) -> int {
+        let d = self.sub(b).pembilang
+        return d < 0 $ -1 : (d > 0 $ 1 : 0)
+    }
+
+    /// Kebalikan `q/p`; pecahan nol gagal keras.
+    pub fn kebalikan(self) -> Pecahan { return bulat(1).div(self) }
+
+    /// Nilai `float` terdekat (untuk ditampilkan; hitungan tetap di pecahan).
+    pub fn ke_float(self) -> float { return (self.pembilang as float) / (self.penyebut as float) }
+
+    /// Bagian bulat, dibulatkan ke arah negatif tak hingga (`-7/2` → `-4`).
+    pub fn lantai(self) -> int {
+        let q = self.pembilang / self.penyebut
+        return (self.pembilang % self.penyebut != 0 && self.pembilang < 0) $ q - 1 : q
+    }
+
+    /// Teks `"3/4"`; bulat ditulis tanpa `/1` (`"5"`).
+    pub fn to_string(self) -> string {
+        if self.penyebut == 1 { return str(self.pembilang) }
+        return str(self.pembilang) + "/" + str(self.penyebut)
+    }
+}

@@ -69,6 +69,8 @@ pub const STDLIB_MODULES: &[(&str, &str)] = &[
     ("ukuran",    include_str!("../../stdlib/ukuran.jrg")),
     ("durasi",    include_str!("../../stdlib/durasi.jrg")),
     ("rentang",   include_str!("../../stdlib/rentang.jrg")),
+    ("relatif",   include_str!("../../stdlib/relatif.jrg")),
+    ("pecahan",   include_str!("../../stdlib/pecahan.jrg")),
     // Mesin game 2D di atas `canvas::`. Namespace-nya komponen
     // terakhir path: `import "std/mesin/vek"` memberi `vek::`.
     ("mesin",          include_str!("../../stdlib/mesin/mesin.jrg")),

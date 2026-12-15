@@ -1,0 +1,52 @@
+package main
+import "std/pecahan"
+
+fn p(a: int, b: int) -> pecahan::Pecahan { return pecahan::baru(a, b) }
+
+fn test_baku() {
+    assert_eq(p(2, 4).to_string(), "1/2")
+    assert_eq(p(3, -6).to_string(), "-1/2")
+    assert_eq(p(0, -5).to_string(), "0")
+    assert_eq(p(10, 5).to_string(), "2")
+    assert(str::contains(tangkap(|| pecahan::baru(1, 0)).unwrap_err().pesan, "penyebut nol"))
+}
+
+fn test_hitung() {
+    assert(p(1, 3) + p(1, 6) == p(1, 2))
+    assert_eq((p(1, 2) - p(3, 4)).to_string(), "-1/4")
+    assert_eq((p(2, 3) * p(9, 4)).to_string(), "3/2")
+    assert_eq((p(1, 2) / p(1, 4)).to_string(), "2")
+    assert_eq((-p(1, 2)).to_string(), "-1/2")
+    assert(str::contains(tangkap(|| p(1, 2) / p(0, 1)).unwrap_err().pesan, "dibagi nol"))
+    var s = pecahan::bulat(0)
+    var k = 1
+    while k <= 10 {
+        s = s + p(1, k * (k + 1))
+        k = k + 1
+    }
+    assert_eq(s.to_string(), "10/11")
+    assert_eq(p(3, 4).kebalikan().to_string(), "4/3")
+    assert_eq(p(1, 4).ke_float(), 0.25)
+}
+
+fn test_urutan() {
+    assert(p(1, 3) < p(1, 2))
+    assert(p(-1, 2) < p(1, 3))
+    assert(p(2, 4) <= p(1, 2))
+    assert(p(5, 3) > pecahan::bulat(1))
+    assert_eq(p(-7, 2).lantai(), -4)
+    assert_eq(p(7, 2).lantai(), 3)
+    assert_eq(p(-6, 2).lantai(), -3)
+}
+
+fn test_dari() {
+    assert_eq(pecahan::dari("3/4").unwrap().to_string(), "3/4")
+    assert_eq(pecahan::dari(" -6 / 8 ").unwrap().to_string(), "-3/4")
+    assert_eq(pecahan::dari("5").unwrap().to_string(), "5")
+    assert(str::contains(pecahan::dari("1/0").unwrap_err(), "penyebut nol"))
+    assert(str::contains(pecahan::dari("1/00").unwrap_err(), "penyebut nol"))
+    assert(str::contains(pecahan::dari("1/2/3").unwrap_err(), "lebih dari satu"))
+    assert(str::contains(pecahan::dari("1.5/2").unwrap_err(), "bukan pecahan"))
+    assert(str::contains(pecahan::dari("").unwrap_err(), "bukan pecahan"))
+    assert(str::contains(pecahan::dari("a/b").unwrap_err(), "bukan pecahan"))
+}
