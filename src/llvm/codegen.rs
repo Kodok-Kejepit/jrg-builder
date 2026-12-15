@@ -816,7 +816,43 @@ impl Codegen {
                 out.push('\n');
             }
         }
-        out
+        self.salin_larik_lewat_memcpy(out)
+    }
+
+    /// `%x = load [N x T], ptr %s` LANGSUNG diikuti `store [N x T] %x, ptr %d`, `%x` tak dipakai lagi, larik ≥ 256 B →
+    /// `llvm.memcpy`: larik besar sebagai satu nilai SSA membuat clang memecahnya jadi N operasi (`[0; 50000]` dibunuh).
+    fn salin_larik_lewat_memcpy(&mut self, body: String) -> String {
+        if !body.contains("store [") { return body; }
+        let lebar = |t: &str| -> Option<u64> { Some(match t { "i8" | "i1" => 1, "i16" => 2, "i32" | "float" => 4,
+            "i64" | "double" | "ptr" => 8, "i128" | "fp128" => 16, _ => return None }) };
+        let baris: Vec<&str> = body.lines().collect();
+        let mut keluar = String::with_capacity(body.len());
+        let mut ganti = false;
+        let mut i = 0;
+        while i < baris.len() {
+            let parsed = (|| {
+                let (x, kanan) = baris[i].trim_start().split_once(" = load [")?;
+                let (ty, src) = kanan.split_once("], ptr ")?;
+                let (n, el) = ty.split_once(" x ")?;
+                let byte = n.parse::<u64>().ok()? * lebar(el)?;
+                let dst = baris.get(i + 1)?.trim_start().strip_prefix(&format!("store [{}] {}, ptr ", ty, x))?;
+                let dipakai = body.match_indices(x).filter(|(k, _)| {
+                    !body[k + x.len()..].starts_with(|c: char| c.is_alphanumeric() || c == '.' || c == '_')
+                }).count();
+                (byte >= 256 && dipakai == 2 && !src.contains(',') && !dst.contains(',')).then(|| (byte, src.to_string(), dst.to_string()))
+            })();
+            if let Some((byte, src, dst)) = parsed {
+                keluar.push_str(&format!("  call void @llvm.memcpy.p0.p0.i64(ptr {}, ptr {}, i64 {}, i1 false)\n", dst, src, byte));
+                ganti = true;
+                i += 2;
+                continue;
+            }
+            keluar.push_str(baris[i]);
+            keluar.push('\n');
+            i += 1;
+        }
+        if ganti { self.ensure_extern("declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)", "llvm.memcpy.p0.p0.i64"); }
+        keluar
     }
 
     // ── scopes / locals ─────────────────────────────────────────────────

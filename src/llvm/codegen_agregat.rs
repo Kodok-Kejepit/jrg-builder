@@ -405,10 +405,28 @@ impl Codegen {
         let ev = self.coerce(&ev, &ety);
         let aty = JrgType::Array(Box::new(ety.clone()), n);
         let slot = self.alloca_typed("arep.", &aty);
-        for i in 0..n {
-            let dst = self.fresh("arepi.");
-            self.emit(format!("{} = getelementptr {}, ptr {}, i64 0, i64 {}", dst, aty.llvm_ty(), slot, i));
-            self.emit(format!("store {} {}, ptr {}", ety.llvm_ty(), ev.text, dst));
+        if n <= 16 {
+            for i in 0..n {
+                let dst = self.fresh("arepi.");
+                self.emit(format!("{} = getelementptr {}, ptr {}, i64 0, i64 {}", dst, aty.llvm_ty(), slot, i));
+                self.emit(format!("store {} {}, ptr {}", ety.llvm_ty(), ev.text, dst));
+            }
+        } else {
+            // Loop pengisi: dulu N pasang `getelementptr`+`store` (`[0; 50000]` = 50 003 baris, clang dibunuh). LLVM
+            // mengubahnya sendiri jadi `memset` kalau nilainya nol.
+            let (pra, ulang, akhir) = (self.fresh_label("arpre."), self.fresh_label("arloop."), self.fresh_label("arend."));
+            self.terminate(format!("br label %{}", pra));
+            self.start_block(pra.clone());
+            self.terminate(format!("br label %{}", ulang));
+            self.start_block(ulang.clone());
+            let (i, p, berikut, selesai) = (self.fresh("ari."), self.fresh("arp."), self.fresh("arn."), self.fresh("ard."));
+            self.emit(format!("{} = phi i64 [ 0, %{} ], [ {}, %{} ]", i, pra, berikut, ulang));
+            self.emit(format!("{} = getelementptr {}, ptr {}, i64 0, i64 {}", p, aty.llvm_ty(), slot, i));
+            self.emit(format!("store {} {}, ptr {}", ety.llvm_ty(), ev.text, p));
+            self.emit(format!("{} = add i64 {}, 1", berikut, i));
+            self.emit(format!("{} = icmp eq i64 {}, {}", selesai, berikut, n));
+            self.terminate(format!("br i1 {}, label %{}, label %{}", selesai, akhir, ulang));
+            self.start_block(akhir);
         }
         Ok(self.load_place(&slot, &aty))
     }

@@ -1,6 +1,8 @@
 // Tabel bersama `tests/llvm_parity.rs` dan `tests/jit_parity.rs`; disisipkan lewat `include!`.
 
 const PARITAS_LLVM: &[(&str, &str)] = &[
+    // `[x; N]` besar: dulu N pasang getelementptr+store dan salinan larik sebagai satu nilai SSA — clang dibunuh.
+    ("larik ulang besar terkompilasi dan disalin utuh", "package main\npub fn main() {\n var a = [0; 50000]\n for i in 0..50000 { a[i] = a[i] + i % 13 }\n let b = [7; 300]\n var c = b\n c[299] = 1\n wok(a[49999], len(a), b[299], c[299], c[0], len(c))\n}\n"),
     // Temuan Bayu 2026-12-14: `str(x)` lewat kait `to_string` seperti tiap jalur tampil (dulu `Display` polos di acuan).
     ("str memakai kait to_string, juga bersarang", "package main\nstruct T { pub n: int }\nimpl T {\n pub fn to_string(self) -> string { return \"T\" + str(self.n) }\n}\npub fn main() {\n let t = T { n: 1 }\n wok(t, str(t), fmt::sprint(t), \"x\" + t, [t], str([t, t]), len(str(t)))\n}\n"),
     // Temuan Bayu 2026-12-14: modus seri dijawab nilai terkecil, apa pun urutan datanya.
