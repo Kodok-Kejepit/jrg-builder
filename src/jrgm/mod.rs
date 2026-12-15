@@ -76,14 +76,14 @@ pub fn utama(argumen: Vec<String>) {
         JrgmCommand::Run    { verbose, android: true, .. }
             => android::cmd_run_android(verbose),
 
-        JrgmCommand::Build  { verbose, skip_python_deps, llvm: true, .. }
-            => perintah::cmd_llvm(&[], false, verbose, skip_python_deps),
+        JrgmCommand::Build  { verbose, skip_python_deps, llvm, release, .. } if llvm || release
+            => perintah::cmd_llvm(&[], false, verbose, skip_python_deps, release),
         JrgmCommand::Build  { profile, target, verbose, skip_python_deps, .. }
             => cmd_build(&profile, target.as_deref(), verbose, skip_python_deps),
 
         JrgmCommand::Run    { bebas: true, .. } => perintah::cmd_run_bebas(),
-        JrgmCommand::Run    { llvm: true, args, verbose, skip_python_deps, .. }
-            => perintah::cmd_llvm(&args, true, verbose, skip_python_deps),
+        JrgmCommand::Run    { llvm, release, args, verbose, skip_python_deps, .. } if llvm || release
+            => perintah::cmd_llvm(&args, true, verbose, skip_python_deps, release),
         JrgmCommand::Run    { build_profile, args, verbose, prof, use_vm, use_jit, emit_bc, watch, clear, skip_python_deps, .. }
             => cmd_run(&build_profile, &args, verbose, prof, use_vm, use_jit, emit_bc, watch, clear, skip_python_deps),
 

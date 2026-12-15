@@ -603,6 +603,31 @@ fn batas_memori_biner_llvm_ditegakkan() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `--release` (rencana-rilis-nol-overhead N1): -O3 + LTO penuh + strip, portabel; keluarannya sama dengan bawaan,
+/// simbolnya dibuang, dan galat saat jalan tetap berkalimat acuan.
+#[test]
+fn rilis_sama_dengan_bawaan_dan_tanpa_simbol() {
+    if !ada_clang() { eprintln!("lewati: clang tidak ada"); return; }
+    let dir = dir_uji("rilis");
+    let file = dir.join("uji.jrg");
+    std::fs::write(&file, "package main\nfn fib(n: int) -> int { if n < 2 { return n }\n return fib(n - 1) + fib(n - 2) }\n\
+pub fn main() {\n var t = 0\n for i in 0..20 { t = t + fib(i) }\n wok(t, str::upper(\"ok\"), [3, 1, 2].sort())\n let a = [1]\n wok(a[5])\n}\n")
+        .expect("tulis sumber");
+    let bangun = |opsi: &[&str], nama: &str| {
+        let b = dir.join(nama);
+        let out = Command::new(jrgc()).arg(&file).arg("--emit-llvm").args(opsi).arg("-o").arg(&b)
+            .env("JRG_SOPAN", "1").output().expect("jalankan jrgc");
+        (String::from_utf8_lossy(&out.stdout).to_string(), String::from_utf8_lossy(&out.stderr).to_string(), out.status.code(), b)
+    };
+    let (k0, g0, c0, _) = bangun(&[], "bawaan");
+    let (k1, g1, c1, b1) = bangun(&["--release"], "rilis");
+    assert_eq!((k0.as_str(), c0), (k1.as_str(), c1), "keluaran --release beda dengan bawaan:\n{}\n{}", g0, g1);
+    assert!(k1.starts_with("10945 OK [1, 2, 3]") && g1.contains("di luar batas"), "{:?}\n{}", k1, g1);
+    let nm = Command::new("nm").arg(&b1).env("LC_ALL", "C").output().expect("nm");
+    assert!(String::from_utf8_lossy(&nm.stderr).contains("no symbols"), "biner --release masih bersimbol");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// `--uji` di `--emit-llvm` melapor persis seperti interpreter: baris hasil, `(baris N)` dari situs galat (tanpa
 /// baris untuk galat di modul lain), `defer` sebelum laporannya, filter, berkas tanpa tes, kode keluar.
 #[test]

@@ -160,7 +160,7 @@ pub(crate) fn cmd_run_bebas() -> Result<(), String> {
 
 /// `jrgm run --emit-llvm` / `jrgm build --emit-llvm`: titik masuk proyek dengan dependensinya disusun jadi biner native
 /// `target/<nama>` lewat `jrgc --emit-llvm`; `jalankan` menjalankannya dengan argumen program.
-pub(crate) fn cmd_llvm(args: &[String], jalankan: bool, verbose: bool, skip_python_deps: bool) -> Result<(), String> {
+pub(crate) fn cmd_llvm(args: &[String], jalankan: bool, verbose: bool, skip_python_deps: bool, rilis: bool) -> Result<(), String> {
     if let Some((_, r, _)) = super::bahasa::proyek_kini()? {
         return Err(format!("`--emit-llvm` cuma untuk proyek JRG; ini proyek {}", r.nama));
     }
@@ -175,6 +175,7 @@ pub(crate) fn cmd_llvm(args: &[String], jalankan: bool, verbose: bool, skip_pyth
     let mut cmd = process::Command::new(crate::hotreload::biner_jrgc());
     cmd.arg(&manifest.entry).arg("--emit-llvm").arg("-o").arg(&keluar);
     if !jalankan { cmd.arg("--no-run"); }
+    if rilis { cmd.arg("--release"); }
     if verbose { cmd.arg("-v"); }
     for d in &inc { cmd.arg("-I").arg(d); }
     if jalankan && !args.is_empty() { cmd.arg("--").args(args); }

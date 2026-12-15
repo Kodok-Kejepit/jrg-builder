@@ -216,6 +216,11 @@ struct Cli {
           help_heading = "Kompilasi native (--emit-llvm)")]
     target: Option<String>,
 
+    /// Biner rilis: -O3, LTO penuh, strip — portabel dan IEEE ketat (menyiratkan --emit-llvm)
+    #[arg(long = "release", conflicts_with_all = ["full_power", "jit", "emit_wasm"],
+          help_heading = "Kompilasi native (--emit-llvm)")]
+    release: bool,
+
     /// Preset tercepat — biner jadi CPU-spesifik dan bukan IEEE ketat
     #[arg(long = "full-power", conflicts_with = "target",
           hide_short_help = true, help_heading = "Kompilasi native (--emit-llvm)")]
@@ -384,7 +389,7 @@ fn run_sumber(nama: &str, src: String, dir: PathBuf, cli: &Cli) -> Result<(), Ve
         return Err(Vec::new());
     }
 
-    if cli.emit_llvm || cli.apk.is_some() || cli.emit_wasm || cli.bebas {
+    if cli.emit_llvm || cli.release || cli.apk.is_some() || cli.emit_wasm || cli.bebas {
         // `--uji`: `main` buatan yang menjalankan tiap tes (`llvm::uji`); tanpa tes, kalimat yang sama dengan acuan.
         let uji_ast;
         let ast = if cli.uji {
@@ -396,7 +401,7 @@ fn run_sumber(nama: &str, src: String, dir: PathBuf, cli: &Cli) -> Result<(), Ve
         } else { &ast };
         let effective_fast_math = cli.fast_math || cli.full_power;
         let effective_full_buffered_stdout = cli.full_buffered_stdout || cli.full_power;
-        let effective_opt_level = if cli.full_power { 3 } else { cli.opt_level };
+        let effective_opt_level = if cli.full_power || cli.release { 3 } else { cli.opt_level };
         if cli.verbose {
             jrgc::ecetak_t!("[jrgc] backend LLVM aktif — lowering AST ke LLVM IR...");
         }
@@ -497,6 +502,7 @@ fn run_sumber(nama: &str, src: String, dir: PathBuf, cli: &Cli) -> Result<(), Ve
             llvm::PgoMode::Off
         };
         let lto = match cli.lto.as_str() {
+            "auto" if cli.release => llvm::LtoMode::Full,
             "auto" if cli.full_power => llvm::LtoMode::Thin,
             "auto" | "off" => llvm::LtoMode::Off,
             "thin" => llvm::LtoMode::Thin,
@@ -507,14 +513,14 @@ fn run_sumber(nama: &str, src: String, dir: PathBuf, cli: &Cli) -> Result<(), Ve
             opt_level: effective_opt_level,
             target: cli.target.clone(),
             native_cpu: cli.native_cpu || cli.full_power,
-            aggressive: cli.aggressive || cli.full_power,
+            aggressive: cli.aggressive || cli.full_power || cli.release,
             fast_math: effective_fast_math,
             gc_sections: !cli.no_gc_sections,
-            strip: cli.strip || cli.full_power,
+            strip: cli.strip || cli.full_power || cli.release,
             lto,
             linker: if cli.lld {
                 llvm::LinkerMode::RequireLld
-            } else if cli.full_power {
+            } else if cli.full_power || cli.release {
                 llvm::LinkerMode::AutoLld
             } else {
                 llvm::LinkerMode::System

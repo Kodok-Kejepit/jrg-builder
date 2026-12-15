@@ -132,6 +132,9 @@ pub(crate) enum JrgmCommand {
         /// Hasilkan biner native lewat backend LLVM (`jrgc --emit-llvm`) di `target/<nama>`
         #[arg(long = "emit-llvm")]
         llvm: bool,
+        /// Biner native rilis (`jrgc --release`: -O3, LTO penuh, strip) di `target/<nama>`
+        #[arg(long = "release")]
+        release: bool,
     },
 
     /// Jalankan project via Tree-Walking Interpreter
@@ -157,6 +160,9 @@ pub(crate) enum JrgmCommand {
         /// Susun jadi biner native lewat backend LLVM (`jrgc --emit-llvm`) di `target/<nama>`, lalu jalankan
         #[arg(long = "emit-llvm", conflicts_with_all = ["use_vm", "use_jit", "bebas", "watch", "emit_bc", "prof"])]
         llvm: bool,
+        /// Susun biner native rilis (`jrgc --release`) lalu jalankan
+        #[arg(long = "release", conflicts_with_all = ["use_vm", "use_jit", "bebas", "watch", "emit_bc", "prof"])]
+        release: bool,
         /// Emit bytecode disassembly (butuh --vm)
         #[arg(long = "emit-bc")]
         emit_bc: bool,
