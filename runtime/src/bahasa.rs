@@ -98,7 +98,7 @@ pub fn t(teks: &str) -> String {
         if p.is_none() {
             let (ptr, z, n) = TABEL;
             if ptr.is_null() || n <= 0 || z <= 0 { return teks.to_owned(); }
-            let isi = crate::kompres::inflate(core::slice::from_raw_parts(ptr, z as usize), n as usize).unwrap_or_default();
+            let isi = bongkar_tetap(core::slice::from_raw_parts(ptr, z as usize), n as usize).unwrap_or_default();
             let blob: &'static str = alloc::boxed::Box::leak(String::from_utf8(isi).unwrap_or_default().into_boxed_str());
             let (tabel, kata) = terjemah_inti::urai_blob(blob);
             *p = Some((terjemah_inti::siapkan_terurut(tabel.into_iter()), kata));
@@ -106,6 +106,47 @@ pub fn t(teks: &str) -> String {
         let (pola, kata) = p.as_ref().unwrap();
         terjemah_inti::terjemah(pola, kata, teks)
     }
+}
+
+/// Pembongkar DEFLATE satu blok Huffman TETAP — persis keluaran `kompres::deflate` milik `jrgc` untuk tabel ini. Tanpa
+/// pohon Huffman dan tabel: ±1 KB kode, ganti `kompres::inflate` umum (±8,6 KB). Bentuk lain = `None` (teks asli tampil).
+fn bongkar_tetap(data: &[u8], n: usize) -> Option<Vec<u8>> {
+    let (mut pos, mut out) = (0usize, Vec::with_capacity(n));
+    let mut bit = |k: u32| -> Option<u32> {
+        let mut v = 0;
+        for i in 0..k {
+            let b = (*data.get(pos >> 3)? >> (pos & 7)) & 1;
+            v |= (b as u32) << i;
+            pos += 1;
+        }
+        Some(v)
+    };
+    if bit(3)? != 0b011 { return None; }
+    // Kode Huffman ditulis MSB dulu: kumpulkan satu bit demi satu.
+    let mut balik = |k: u32, bit: &mut dyn FnMut(u32) -> Option<u32>| -> Option<u32> {
+        let mut v = 0;
+        for _ in 0..k { v = (v << 1) | bit(1)?; }
+        Some(v)
+    };
+    loop {
+        let c7 = balik(7, &mut bit)?;
+        let sym = if c7 <= 23 { 256 + c7 } else {
+            let c8 = (c7 << 1) | bit(1)?;
+            if (48..=191).contains(&c8) { c8 - 48 } else if (192..=199).contains(&c8) { 280 + c8 - 192 } else { 144 + ((c8 << 1) | bit(1)?) - 400 }
+        };
+        if sym < 256 { out.push(sym as u8); }
+        else if sym == 256 { break; }
+        else {
+            let i = sym - 257;
+            let len = if i == 28 { 258 } else if i < 8 { i + 3 } else { let e = (i - 4) >> 2; ((((i - 4) & 3) + 4) << e) + 3 + bit(e)? };
+            let d = balik(5, &mut bit)?;
+            let dist = if d < 4 { d + 1 } else { let e = (d - 2) >> 1; ((2 + (d & 1)) << e) + 1 + bit(e)? } as usize;
+            if dist > out.len() || out.len() + len as usize > n { return None; }
+            for _ in 0..len { let x = out[out.len() - dist]; out.push(x); }
+        }
+        if out.len() > n { return None; }
+    }
+    (out.len() == n).then_some(out)
 }
 
 /// Label pendek di pintu keluar (`bantuan`/`help`).
