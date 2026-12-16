@@ -151,54 +151,75 @@ impl Pindai {
     }
 }
 
-/// Akar sasaran penugasan di badan closure, dan nama yang dideklarasikan di sana (cuma bentuk sederhana — yang
-/// terlewat membuat closure ditolak, tidak pernah sebaliknya).
-#[derive(Default)]
-struct Tulisan { akar: HashSet<String>, deklarasi: HashSet<String> }
+/// Tulisan closure ke nama di LUAR dirinya. Deklarasi dilacak per lingkup dan urut tulis (`let x` di blok anak tidak
+/// melindungi `x = ..` di luarnya — AGI-20261215-01), dan tiap bentuk ekspresi ditelusuri; yang tidak dikenal dianggap
+/// menulis ke luar, jadi kesalahan penjaga ini menolak pemulihan, tidak pernah meloloskan nilai berumur putaran.
+struct Tulisan { luar: bool, lingkup: Vec<HashSet<String>> }
 
 impl Tulisan {
+    fn baru(params: &[FnParam]) -> Self {
+        let mut t = Tulisan { luar: false, lingkup: vec![HashSet::new()] };
+        for p in params { t.ikat(&p.pattern); }
+        t
+    }
+
+    fn deklarasi(&mut self, n: &str) { if let Some(l) = self.lingkup.last_mut() { l.insert(n.to_string()); } }
+
+    /// Nama yang diikat pola. `kumpul_nama_pola` cuma bisa KURANG (nama kapital, alternatif `|`), tidak pernah lebih:
+    /// nama yang terlewat membuat tulisannya dianggap ke luar — menolak, bukan meloloskan.
+    fn ikat(&mut self, p: &Pattern) {
+        let mut nama = Vec::new();
+        crate::parser::kumpul_nama_pola(p, &mut nama);
+        for n in nama { self.deklarasi(&n); }
+    }
+
+    fn lokal(&self, n: &str) -> bool { self.lingkup.iter().any(|l| l.contains(n)) }
+
+    fn dalam<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+        self.lingkup.push(HashSet::new());
+        let r = f(self);
+        self.lingkup.pop();
+        r
+    }
+
     fn blok(&mut self, b: &Block) {
-        for s in &b.stmts { self.stmt(s); }
-        if let Some(t) = &b.tail { self.expr(t); }
+        self.dalam(|t| {
+            for s in &b.stmts { t.stmt(s); }
+            if let Some(x) = &b.tail { t.expr(x); }
+        })
     }
 
     fn stmt(&mut self, s: &Stmt) {
         match s {
-            Stmt::Let(l) => {
-                if let Some(n) = super::codegen::pattern_simple_name(&l.pattern) { self.deklarasi.insert(n); }
-                self.expr(&l.init);
-            }
-            Stmt::Var(v) => { self.deklarasi.insert(v.name.clone()); if let Some(x) = &v.init { self.expr(x); } }
-            Stmt::Const(c) => { self.deklarasi.insert(c.name.clone()); self.expr(&c.value); }
-            Stmt::ShortDecl(d) => {
-                for n in &d.names { self.deklarasi.insert(n.clone()); }
-                for e in &d.values { self.expr(e); }
-            }
+            // Nilai awal dulu: `let x = x` membaca `x` luar.
+            Stmt::Let(l) => { self.expr(&l.init); self.ikat(&l.pattern); }
+            Stmt::Var(v) => { if let Some(x) = &v.init { self.expr(x); } self.deklarasi(&v.name); }
+            Stmt::Const(c) => { self.expr(&c.value); self.deklarasi(&c.name); }
+            Stmt::ShortDecl(d) => { for e in &d.values { self.expr(e); } for n in &d.names { self.deklarasi(n); } }
             Stmt::Assign(a) => {
+                for e in a.targets.iter().chain(&a.values) { self.expr(e); }
                 for t in &a.targets {
                     let mut x = t;
                     loop {
                         match x {
                             Expr::Field { obj, .. } | Expr::Index { obj, .. } => x = obj,
-                            Expr::Ident(n, _) => { self.akar.insert(n.clone()); break; }
-                            _ => { self.akar.insert("\u{0}".into()); break; }
+                            Expr::Ident(n, _) => { if n != "_" && !self.lokal(n) { self.luar = true; } break; }
+                            _ => { self.luar = true; break; }
                         }
                     }
                 }
-                for e in a.targets.iter().chain(&a.values) { self.expr(e); }
             }
             Stmt::Expr(e) => self.expr(e),
             Stmt::If(i) => self.jika(i),
-            Stmt::For(ForStmt::Classic { init, cond, post, body, .. }) => {
-                if let Some(s) = init { self.stmt(s); }
-                if let Some(c) = cond { self.expr(c); }
-                if let Some(s) = post { self.stmt(s); }
-                self.blok(body);
-            }
+            Stmt::For(ForStmt::Classic { init, cond, post, body, .. }) => self.dalam(|t| {
+                if let Some(s) = init { t.stmt(s); }
+                if let Some(c) = cond { t.expr(c); }
+                if let Some(s) = post { t.stmt(s); }
+                t.blok(body);
+            }),
             Stmt::For(ForStmt::Range { vars, iter, body, .. }) => {
-                for v in vars { self.deklarasi.insert(v.clone()); }
                 self.expr(iter);
-                self.blok(body);
+                self.dalam(|t| { for v in vars { t.deklarasi(v); } t.blok(body); });
             }
             Stmt::While(w) => { self.expr(&w.cond); self.blok(&w.body); }
             Stmt::Loop(l) => self.blok(&l.body),
@@ -206,51 +227,72 @@ impl Tulisan {
             Stmt::Return(r) => { for e in &r.values { self.expr(e); } }
             Stmt::Defer(d) => self.expr(&d.expr),
             Stmt::Block(b) => self.blok(b),
-            Stmt::Spawn(_) | Stmt::Select(_) | Stmt::Fn(_) | Stmt::Error(_) => { self.akar.insert("\u{0}".into()); }
+            Stmt::Spawn(_) | Stmt::Select(_) | Stmt::Fn(_) | Stmt::Error(_) => self.luar = true,
             Stmt::Break(_) | Stmt::Continue(_) => {}
         }
     }
 
     fn jika(&mut self, i: &IfStmt) {
-        if let Some(s) = &i.init { self.stmt(s); }
-        self.expr(&i.cond);
-        self.blok(&i.then);
-        for (init, c, b) in &i.else_ifs {
-            if let Some(s) = init { self.stmt(s); }
-            self.expr(c);
-            self.blok(b);
-        }
-        if let Some(b) = &i.else_ { self.blok(b); }
+        self.dalam(|t| {
+            if let Some(s) = &i.init { t.stmt(s); }
+            t.expr(&i.cond);
+            t.blok(&i.then);
+            for (init, c, b) in &i.else_ifs {
+                if let Some(s) = init { t.stmt(s); }
+                t.expr(c);
+                t.blok(b);
+            }
+            if let Some(b) = &i.else_ { t.blok(b); }
+        })
     }
 
     fn lengan(&mut self, a: &MatchArm) {
-        if let Some(g) = &a.guard { self.expr(g); }
-        match &a.body {
-            MatchBody::Expr(e) => self.expr(e),
-            MatchBody::Block(b) => self.blok(b),
-        }
+        self.dalam(|t| {
+            for p in &a.patterns { t.ikat(p); }
+            if let Some(g) = &a.guard { t.expr(g); }
+            match &a.body {
+                MatchBody::Expr(e) => t.expr(e),
+                MatchBody::Block(b) => t.blok(b),
+            }
+        })
     }
 
-    /// Cuma ekspresi yang memuat pernyataan (blok, `if`, `match`, closure bersarang) yang perlu ditelusuri.
     fn expr(&mut self, e: &Expr) {
         match e {
+            Expr::Ident(..) | Expr::PathExpr { .. } | Expr::Literal(..) | Expr::Error(_) => {}
             Expr::Block(b) => self.blok(b),
             Expr::If(i) => self.jika(i),
             Expr::Match { scrutinee, arms, .. } => { self.expr(scrutinee); for a in arms { self.lengan(a); } }
-            Expr::Closure { body, .. } => self.expr(body),
+            Expr::Closure { params, body, .. } => self.dalam(|t| {
+                for p in params { if let Some(d) = &p.default { t.expr(d); } }
+                for p in params { t.ikat(&p.pattern); }
+                t.expr(body);
+            }),
             Expr::Call { func, args, .. } => { self.expr(func); for a in args { self.expr(a); } }
             Expr::Method { obj, args, .. } => { self.expr(obj); for a in args { self.expr(a); } }
             Expr::Binary { lhs, rhs, .. } | Expr::Pipe { lhs, rhs, .. } => { self.expr(lhs); self.expr(rhs); }
             Expr::Unary { expr, .. } | Expr::Cast { expr, .. } | Expr::Propagate { expr, .. } => self.expr(expr),
             Expr::Ternary { cond, then, else_, .. } => { self.expr(cond); self.expr(then); self.expr(else_); }
             Expr::Array { elems, .. } | Expr::Tuple { elems, .. } => { for x in elems { self.expr(x); } }
+            Expr::ArrayRepeat { elem, count, .. } => { self.expr(elem); self.expr(count); }
             Expr::Struct { fields, spread, .. } => {
                 for f in fields { self.expr(&f.value); }
                 if let Some(s) = spread { self.expr(s); }
             }
             Expr::Field { obj, .. } => self.expr(obj),
             Expr::Index { obj, idx, .. } => { self.expr(obj); self.expr(idx); }
-            _ => {}
+            Expr::Slice { obj, lo, hi, .. } => {
+                self.expr(obj);
+                if let Some(x) = lo { self.expr(x); }
+                if let Some(x) = hi { self.expr(x); }
+            }
+            Expr::Range { lo, hi, .. } => {
+                if let Some(x) = lo { self.expr(x); }
+                if let Some(x) = hi { self.expr(x); }
+            }
+            Expr::Template { parts, .. } => { for p in parts { if let TemplatePart::Expr(x) = p { self.expr(x); } } }
+            // Channel dan `await` menyerahkan nilai ke luar putaran: luar.
+            Expr::Await { .. } | Expr::MakeChan { .. } | Expr::Send { .. } | Expr::Recv { .. } => self.luar = true,
         }
     }
 }
@@ -370,10 +412,9 @@ impl Codegen {
 
     /// Closure: tidak menulis nama di luar dirinya (tangkapan), dan badannya bersih.
     fn closure_aman(&mut self, params: &[FnParam], body: &Expr) -> bool {
-        let mut t = Tulisan::default();
-        for p in params { if let Some(n) = super::codegen::pattern_simple_name(&p.pattern) { t.deklarasi.insert(n); } }
+        let mut t = Tulisan::baru(params);
         t.expr(body);
-        if !t.akar.iter().all(|a| t.deklarasi.contains(a)) { return false; }
+        if t.luar { return false; }
         self.expr_bersih(body)
     }
 }
