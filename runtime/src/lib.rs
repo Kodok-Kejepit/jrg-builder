@@ -506,10 +506,9 @@ pub unsafe extern "C" fn jrg_arena_perpanjang(ptr: *const u8, len: i64, tambahan
         && (arena_perpanjang(ptr, len as usize, tambahan as usize) || ruang_perpanjang(ptr, len as usize, tambahan as usize))
 }
 
-/// Teks berkapasitas: teks panjang yang terpaksa disalin saat disambung diberi ruang cadangan (2×), dicatat di sini, jadi
-/// `s = s + x` di loop yang juga mengalokasi tetap linear (dulu cuma teks di ujung arena yang bisa tumbuh). Ruang
-/// `[pakai, kap)` tidak pernah dirujuk nilai mana pun; catatan batal tiap pemulihan arena (dua generasi), di mode `malloc`
-/// dan selama evakuasi.
+/// Teks berkapasitas: teks panjang yang terpaksa disalin saat disambung diberi ruang 2×, jadi `s = s + x` di loop yang
+/// juga mengalokasi tetap linear. `[pakai, kap)` tak pernah dirujuk nilai mana pun; catatan batal tiap pemulihan arena
+/// (dua generasi), di mode `malloc` dan selama evakuasi.
 #[derive(Clone, Copy)]
 struct Ruang { p: usize, pakai: usize, kap: usize, gen: u64, gen_r: u64 }
 static mut RUANG: [Ruang; 32] = [Ruang { p: 0, pakai: 0, kap: 0, gen: 0, gen_r: 0 }; 32];

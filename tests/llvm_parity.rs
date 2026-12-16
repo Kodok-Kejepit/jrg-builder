@@ -802,14 +802,14 @@ const BIAYA_LLVM: &[(&str, &str, &str, usize, f64)] = &[
      "var p = P { xs: arr::fill(0, N) }\n var i = 0\n var s = 0\n while i < 200000 { s += pjg(p)\n i += 1 }\n wok(s)", 2_000, 4.0),
     ("array bersarang sebagai argumen, satu elemennya dibaca", "fn satu(x: [][]int, i: int) -> int { return x[i][0] }\n",
      "var a: [][]int = []\n var i = 0\n while i < N { a = a + [[i]]\n i += 1 }\n var s = 0\n i = 0\n while i < 100000 { s += satu(a, i % 1000)\n i += 1 }\n wok(s)", 1_000, 4.0),
-    // `s + str(n)` dua operand: digit sementaranya dulu mengisi ujung arena sesudah `s`, jadi `s` disalin tiap
-    // putaran (`benchmarks/acuan/teks.jrg` 783 ms, VM 171 ms).
     // Teks berkapasitas (`jrg_teks_alok`): pengumpul yang tumbuh di loop yang juga mengalokasi, dua pengumpul
     // bergantian, dan `a = a.push(x)` bentuk method — dulu kuadratik (80 ribu putaran: 2,7 s, >10 s).
     ("teks tumbuh bersama alokasi lain di loop", "",
      "var s = \"\"\n var t = \"\"\n var n = 0\n for i in 0..N { s = s + str::upper(\"a\")\n t += \"abc\"[i % 3]\n let u = str::repeat(\"q\", 40) + str(i)\n n += len(u) }\n wok(len(s) + len(t) + n)", 10_000, 24.0),
     ("a = a.push(x) bentuk method", "",
      "var a: []string = []\n for i in 0..N { a = a.push(str(i)) }\n wok(len(a))", 10_000, 24.0),
+    // `s + str(n)` dua operand: digit sementaranya dulu mengisi ujung arena sesudah `s`, jadi `s` disalin tiap
+    // putaran (`benchmarks/acuan/teks.jrg` 783 ms, VM 171 ms).
     ("s = s + str(n) dan s += str(n)", "",
      "var s = \"\"\n var t = \"\"\n for i in 0..N { s = s + str(i % 10)\n t += str(i % 7) }\n wok(len(s) + len(t))", 20_000, 24.0),
 ];
