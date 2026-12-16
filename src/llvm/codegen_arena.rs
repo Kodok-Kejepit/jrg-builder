@@ -764,7 +764,16 @@ impl Codegen {
                     _ => n.clone(),
                 };
                 let baru = self.fresh("evbaru.");
-                self.emit(format!("{} = call ptr @jrg_evak_salin(ptr {}, i64 {})", baru, p, byte));
+                match ty {
+                    // Larik: berkapasitas saat kembali (`jrg_evak_salin_umum`), supaya pertumbuhan di field/elemen
+                    // sesudah evakuasi tidak menyalin ulang seluruhnya.
+                    JrgType::Slice(e) => {
+                        self.ensure_extern("declare ptr @jrg_evak_salin_umum(ptr, i64, i64)", "jrg_evak_salin_umum");
+                        let uk = self.types.sizeof(e);
+                        self.emit(format!("{} = call ptr @jrg_evak_salin_umum(ptr {}, i64 {}, i64 {})", baru, p, n, uk));
+                    }
+                    _ => self.emit(format!("{} = call ptr @jrg_evak_salin(ptr {}, i64 {})", baru, p, byte)),
+                }
                 self.emit(format!("store ptr {}, ptr {}", baru, pp));
                 if let JrgType::Slice(e) = ty {
                     if self.perlu_jelajah(e) { let e = (**e).clone(); self.evak_tiap(&baru, &n, &e); }

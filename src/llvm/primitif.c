@@ -574,6 +574,24 @@ void jrg_slice_tumbuh_umum(JrgSlice *s, const void *isi, int64_t n, int64_t ukur
     s->len = baru;
 }
 
+// Evakuasi larik di field/elemen: saat kembali ke arena utama (fase 2) salinannya diberi kapasitas 2× dan dicatat di
+// tabel di atas, seperti `jrg_evak_salin_kap` untuk lokal. Tanpa itu penambahan pertama sesudahnya menyalin ulang
+// seluruhnya, melewati ambang lagi, dan evakuasi terjadi tiap putaran (`q.isi += [i]` bertag 18 ribu: 3,3 s).
+uint8_t jrg_evak_fase(void);
+const void *jrg_evak_salin_umum(const void *p, int64_t n, int64_t uk) {
+    if (n <= 0 || uk <= 0 || !jrg_evak_perlu_pindah(p)) return p;
+    if (jrg_evak_fase() != 2) return jrg_evak_salin(p, jrg_kali(n, uk));
+    int64_t kap = n > 4 ? jrg_kali(n, 2) : 8;
+    void *b = jrg_alloc(jrg_kali(kap, uk), 8);
+    memcpy(b, p, (size_t)(n * uk));
+    JrgKapUmum *k = jrg_kap_cari(b);
+    k->ptr = b;
+    k->kap = kap;
+    k->terisi = n;
+    k->gen = jrg_arena_gen;
+    return b;
+}
+
 // ── nilai bertag: isi array/dict dikenali dari lukisan di bit atas tag ──
 enum { JRG_L_ANY = 1, JRG_L_INT, JRG_L_FLOAT, JRG_L_BOOL, JRG_L_RUNE, JRG_L_STR, JRG_L_SLICE, JRG_L_DICT, JRG_L_BURAM = 15 };
 

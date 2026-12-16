@@ -279,6 +279,10 @@ pub unsafe extern "C" fn jrg_evak_salin(p: *const u8, n: i64) -> *const u8 {
 #[no_mangle]
 pub unsafe extern "C" fn jrg_evak_perlu_pindah(p: *const u8) -> bool { !p.is_null() && perlu_pindah(p as usize) }
 
+/// Fase evakuasi (0 tidak, 1 keluar ke arena samping, 2 kembali ke arena utama) untuk `jrg_evak_salin_umum` di C.
+#[no_mangle]
+pub unsafe extern "C" fn jrg_evak_fase() -> u8 { (*core::ptr::addr_of!(EVAK)).fase }
+
 /// `jrg_evak_salin` untuk slice pembawa yang punya slot kapasitas `{pemilik, kap}`: salinannya diberi ruang lebih
 /// (2× panjang, paling sedikit 8) dan slotnya diisi — tanpa itu tiap penambahan sesudah evakuasi menyalin ulang isinya.
 #[no_mangle]

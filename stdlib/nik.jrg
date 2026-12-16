@@ -1,0 +1,100 @@
+package std_nik
+
+// `nik` — mengurai Nomor Induk Kependudukan (16 digit): kode wilayah, tanggal lahir, jenis kelamin, nomor urut.
+// Cuma STRUKTUR yang diperiksa (provinsi dikenal, tanggal ada di kalender); NIK sah bukan berarti orangnya ada.
+
+/// Isi sebuah NIK. Tanggal lahir `YYYY-MM-DD`; abad ditebak dari `tahun_kini` (lihat `urai`).
+pub struct Nik {
+    pub provinsi: string,
+    pub kabupaten: string,
+    pub kecamatan: string,
+    pub nama_provinsi: string,
+    pub tanggal_lahir: string,
+    pub perempuan: bool,
+    pub urut: string,
+}
+
+const _KODE = ["11", "12", "13", "14", "15", "16", "17", "18", "19", "21", "31", "32", "33", "34", "35", "36", "51",
+    "52", "53", "61", "62", "63", "64", "65", "71", "72", "73", "74", "75", "76", "81", "82", "91", "92", "93", "94",
+    "95", "96"]
+const _NAMA = ["Aceh", "Sumatera Utara", "Sumatera Barat", "Riau", "Jambi", "Sumatera Selatan", "Bengkulu", "Lampung",
+    "Kepulauan Bangka Belitung", "Kepulauan Riau", "DKI Jakarta", "Jawa Barat", "Jawa Tengah", "DI Yogyakarta",
+    "Jawa Timur", "Banten", "Bali", "Nusa Tenggara Barat", "Nusa Tenggara Timur", "Kalimantan Barat",
+    "Kalimantan Tengah", "Kalimantan Selatan", "Kalimantan Timur", "Kalimantan Utara", "Sulawesi Utara",
+    "Sulawesi Tengah", "Sulawesi Selatan", "Sulawesi Tenggara", "Gorontalo", "Sulawesi Barat", "Maluku",
+    "Maluku Utara", "Papua", "Papua Barat", "Papua Selatan", "Papua Tengah", "Papua Pegunungan", "Papua Barat Daya"]
+
+/// Nama provinsi untuk kode dua digit (`"32"` → `Some("Jawa Barat")`), `None` kalau kodenya tidak dikenal.
+pub fn provinsi(kode: string) -> Option<string> {
+    for i, k in _KODE {
+        if k == kode { return Some(_NAMA[i]) }
+    }
+    return None
+}
+
+fn _angka(s: string) -> int {
+    var n = 0
+    for _, c in s { n = n * 10 + (int(c) - int('0')) }
+    return n
+}
+
+fn _kabisat(t: int) -> bool { return (t % 4 == 0 && t % 100 != 0) || t % 400 == 0 }
+
+fn _hari_bulan(b: int, t: int) -> int {
+    if b == 2 { return _kabisat(t) $ 29 : 28 }
+    if b == 4 || b == 6 || b == 9 || b == 11 { return 30 }
+    return 31
+}
+
+fn _dua(n: int) -> string { return n < 10 $ "0" + str(n) : str(n) }
+
+/// Urai NIK; spasi dan `.` sebagai pemisah dibuang. Tahun dua digit `YY` dibaca `20YY` kalau tidak melewati
+/// `tahun_kini`, selain itu `19YY` — NIK tidak menyimpan abad. Hasil `Ok(Nik)` atau `Err(alasan)`.
+pub fn urai(teks: string, tahun_kini: int) -> Result<Nik, string> {
+    var s = ""
+    for _, c in teks {
+        if c == ' ' || c == '.' { continue }
+        if c < '0' || c > '9' { return Err("NIK cuma berisi angka, ada `" + str(c) + "`") }
+        s = s + str(c)
+    }
+    if len(s) != 16 { return Err("NIK harus 16 digit, ini " + str(len(s))) }
+    let kp = s[0:2]
+    let nama = provinsi(kp)
+    if nama.is_none() { return Err("kode provinsi `" + kp + "` tidak dikenal") }
+    if s[2:4] == "00" { return Err("kode kabupaten/kota `00` tidak sah") }
+    if s[4:6] == "00" { return Err("kode kecamatan `00` tidak sah") }
+    var hari = _angka(s[6:8])
+    let perempuan = hari > 40
+    if perempuan { hari = hari - 40 }
+    let bulan = _angka(s[8:10])
+    let yy = _angka(s[10:12])
+    let abad = 2000 + yy <= tahun_kini $ 2000 : 1900
+    let tahun = abad + yy
+    if bulan < 1 || bulan > 12 { return Err("bulan lahir `" + s[8:10] + "` tidak ada") }
+    if hari < 1 || hari > _hari_bulan(bulan, tahun) {
+        return Err("tanggal lahir `" + s[6:8] + "` tidak ada di bulan " + str(bulan) + " tahun " + str(tahun))
+    }
+    if s[12:16] == "0000" { return Err("nomor urut `0000` tidak sah") }
+    return Ok(Nik {
+        provinsi: kp,
+        kabupaten: s[0:4],
+        kecamatan: s[0:6],
+        nama_provinsi: nama.unwrap(),
+        tanggal_lahir: str(tahun) + "-" + _dua(bulan) + "-" + _dua(hari),
+        perempuan: perempuan,
+        urut: s[12:16],
+    })
+}
+
+/// Apakah strukturnya sah (pintasan untuk `urai(..).is_ok()`).
+pub fn sah(teks: string, tahun_kini: int) -> bool { return urai(teks, tahun_kini).is_ok() }
+
+/// NIK dengan pemisah baku `PPKKCC.DDMMYY.UUUU`, atau `Err` kalau tidak sah.
+pub fn format(teks: string, tahun_kini: int) -> Result<string, string> {
+    let _ = urai(teks, tahun_kini)?
+    var s = ""
+    for _, c in teks {
+        if c >= '0' && c <= '9' { s = s + str(c) }
+    }
+    return Ok(s[0:6] + "." + s[6:12] + "." + s[12:16])
+}
