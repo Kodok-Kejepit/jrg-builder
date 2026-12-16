@@ -507,7 +507,8 @@ unsafe fn arena_perpanjang(ptr: *const u8, len: usize, tambahan: usize) -> bool 
 #[no_mangle]
 pub unsafe extern "C" fn jrg_arena_perpanjang(ptr: *const u8, len: i64, tambahan: i64) -> bool {
     len > 0 && tambahan >= 0
-        && (arena_perpanjang(ptr, len as usize, tambahan as usize) || ruang_perpanjang(ptr, len as usize, tambahan as usize))
+        && (arena_perpanjang(ptr, len as usize, tambahan as usize)
+            || (len as usize >= RUANG_MIN && ruang_perpanjang(ptr, len as usize, tambahan as usize)))
 }
 
 /// Teks berkapasitas: teks panjang yang terpaksa disalin saat disambung diberi ruang 2×, jadi `s = s + x` di loop yang
@@ -525,29 +526,32 @@ fn ruang_slot(p: usize) -> usize { ((p >> 3) ^ (p >> 11)) & 31 }
 
 unsafe fn ruang_boleh() -> bool { BLOK_MALLOC == 0 && (*core::ptr::addr_of!(EVAK)).fase == 0 && !CADANGAN_TERPAKAI }
 
+#[inline]
 unsafe fn ruang_perpanjang(ptr: *const u8, len: usize, tambahan: usize) -> bool {
-    if len == 0 || !ruang_boleh() { return false; }
     let r = &mut (*core::ptr::addr_of_mut!(RUANG))[ruang_slot(ptr as usize)];
     let ujung = ptr as usize + len;
-    if r.p != ptr as usize || r.gen != jrg_arena_gen || r.gen_r != RUANG_GEN || r.pakai != ujung
-        || tambahan > r.kap - ujung { return false; }
+    // Kunci dulu (paling murah, hampir selalu meleset), baru generasi dan mode.
+    if r.p != ptr as usize || r.pakai != ujung || len == 0 || tambahan > r.kap - ujung { return false; }
+    if r.gen != jrg_arena_gen || r.gen_r != RUANG_GEN || !ruang_boleh() { return false; }
     r.pakai = ujung + tambahan;
     true
 }
 
-/// Penyangga teks baru sepanjang `total`; kalau bagian awalnya (`awal`) sudah panjang — tanda pengumpul — diberi ruang
-/// cadangan dan dicatat. Bita sesudah `total` milik catatan itu saja.
+/// Penyangga teks baru sepanjang `total` yang diawali `awal` bita dari `p0`. Ruang 2× cuma untuk PENGUMPUL: awalan yang
+/// sendiri lahir dari sambungan tercatat (kunci `p0`, ujung sama — petunjuk saja, generasi tak dibutuhkan karena tak ada
+/// yang ditulis). Sambungan sekali jalan dicatat tanpa ruang, supaya kalau ia tumbuh lagi polanya dikenali.
 #[no_mangle]
-pub unsafe extern "C" fn jrg_teks_alok(total: i64, awal: i64) -> *mut u8 {
+pub unsafe extern "C" fn jrg_teks_alok(total: i64, p0: *const u8, awal: i64) -> *mut u8 {
     if total <= 0 { return jrg_alloc(total, 1); }
     let total = total as usize;
-    let kap = if awal as usize >= RUANG_MIN && ruang_boleh() { total.saturating_mul(2) } else { total };
-    if kap as u64 > (isize::MAX as u64) / 2 { return jrg_alloc(total as i64, 1); }
+    let awal = awal.max(0) as usize;
+    if awal < RUANG_MIN || !ruang_boleh() { return jrg_alloc(total as i64, 1); }
+    let lama = (*core::ptr::addr_of!(RUANG))[ruang_slot(p0 as usize)];
+    let pengumpul = lama.p == p0 as usize && lama.pakai == p0 as usize + awal;
+    let kap = if pengumpul && (total as u64) < (isize::MAX as u64) / 2 { total * 2 } else { total };
     let p = jrg_alloc(kap as i64, 1);
-    if kap > total && ruang_boleh() {
-        (*core::ptr::addr_of_mut!(RUANG))[ruang_slot(p as usize)] =
-            Ruang { p: p as usize, pakai: p as usize + total, kap: p as usize + kap, gen: jrg_arena_gen, gen_r: RUANG_GEN };
-    }
+    (*core::ptr::addr_of_mut!(RUANG))[ruang_slot(p as usize)] =
+        Ruang { p: p as usize, pakai: p as usize + total, kap: p as usize + kap, gen: jrg_arena_gen, gen_r: RUANG_GEN };
     p
 }
 
@@ -1423,7 +1427,7 @@ pub unsafe extern "C" fn jrg_str_concat_n(bagian: *const BagianTeks, jumlah: i64
             }
         }
     };
-    let mut awal = 0;
+    let (mut awal, mut p_awal) = (0, core::ptr::null());
     if let Some(p0) = bs.first().filter(|b| b.jenis == 0 && b.n > 0) {
         let a = p0.n as usize;
         if arena_perpanjang(p0.p, a, total - a) || ruang_perpanjang(p0.p, a, total - a) {
@@ -1433,8 +1437,9 @@ pub unsafe extern "C" fn jrg_str_concat_n(bagian: *const BagianTeks, jumlah: i64
             return;
         }
         awal = a;
+        p_awal = p0.p;
     }
-    let p = jrg_teks_alok(total as i64, awal as i64);
+    let p = jrg_teks_alok(total as i64, p_awal, awal as i64);
     tulis(p, 0);
     *out_ptr = p;
     *out_len = total as i64;
@@ -1472,7 +1477,7 @@ pub extern "C" fn jrg_str_concat(
             return;
         }
         let total = a.len() + b.len();
-        let p = jrg_teks_alok(total as i64, a.len() as i64);
+        let p = jrg_teks_alok(total as i64, aptr, a.len() as i64);
         core::ptr::copy_nonoverlapping(a.as_ptr(), p, a.len());
         core::ptr::copy_nonoverlapping(b.as_ptr(), p.add(a.len()), b.len());
         *out_ptr = p;

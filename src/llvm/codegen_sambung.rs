@@ -129,12 +129,25 @@ impl Codegen {
             self.start_block(ya.clone());
             self.terminate(format!("br label %{}", usai));
             self.start_block(baru.clone());
+            // Teks pertama panjang (≥ 32 bita): lewat `jrg_teks_alok`, yang mengenali pengumpul `s = s + ..` dan memberinya
+            // ruang; teks pendek tidak pernah tercatat, jadi alokasi biasa.
+            self.ensure_extern("declare ptr @jrg_teks_alok(i64, ptr, i64)", "jrg_teks_alok");
+            let (pjg, kp, bs, gb) = (self.fresh("sbm."), self.fresh_label("sb.kap."), self.fresh_label("sb.pas."), self.fresh_label("sb.alok."));
+            self.emit(format!("{} = icmp uge i64 {}, 32", pjg, panjang[0]));
+            self.terminate(format!("br i1 {}, label %{}, label %{}", pjg, kp, bs));
+            self.start_block(kp.clone());
+            let o1 = self.fresh("sba.");
+            self.emit(format!("{} = call ptr @jrg_teks_alok(i64 {}, ptr {}, i64 {})", o1, total, isi[0].1, panjang[0]));
+            self.terminate(format!("br label %{}", gb));
+            self.start_block(bs.clone());
+            let o2 = self.fresh("sba.");
+            self.emit(format!("{} = call ptr @jrg_alloc(i64 {}, i64 1)", o2, total));
+            self.terminate(format!("br label %{}", gb));
+            self.start_block(gb.clone());
             let o = self.fresh("sba.");
-            // Berkapasitas kalau teks pertamanya sudah panjang (`jrg_teks_alok`): pengumpul `s = s + ..` tumbuh di tempat
-            // berikutnya walau loop-nya juga mengalokasi.
-            self.ensure_extern("declare ptr @jrg_teks_alok(i64, i64)", "jrg_teks_alok");
-            self.emit(format!("{} = call ptr @jrg_teks_alok(i64 {}, i64 {})", o, total, panjang[0]));
+            self.emit(format!("{} = phi ptr [ {}, %{} ], [ {}, %{} ]", o, o1, kp, o2, bs));
             self.emit(format!("call void @llvm.memcpy.p0.p0.i64(ptr {}, ptr {}, i64 {}, i1 false)", o, isi[0].1, panjang[0]));
+            let baru = gb;
             self.terminate(format!("br label %{}", usai));
             self.start_block(usai);
             let d = self.fresh("sbd.");
