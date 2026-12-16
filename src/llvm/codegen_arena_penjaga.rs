@@ -32,41 +32,58 @@ struct Pindai {
     /// `ns::item` di posisi nilai.
     jalur: Vec<Vec<String>>,
     closure: Vec<(Vec<FnParam>, Expr)>,
-    /// Nama yang diikat di badan ini (parameter, `let`/`var`, variabel `for`, pola): nilainya lokal, bukan bawaan.
-    lokal: HashSet<String>,
+    /// Nama yang diikat (parameter, `let`/`var`, variabel `for`, pola) per lingkup leksikal, urut tulis: nama di posisi
+    /// nilai cuma lokal kalau terikat di lingkup yang AKTIF di titik itu (dulu satu himpunan datar — `let f` di blok anak
+    /// membuat fungsi `f` di luarnya lolos tanpa diperiksa).
+    lingkup: Vec<HashSet<String>>,
 }
 
 impl Pindai {
+    fn deklarasi(&mut self, n: &str) {
+        if self.lingkup.is_empty() { self.lingkup.push(HashSet::new()); }
+        if let Some(l) = self.lingkup.last_mut() { l.insert(n.to_string()); }
+    }
+
     fn ikat(&mut self, p: &Pattern) {
         let mut n = Vec::new();
         crate::parser::kumpul_nama_pola(p, &mut n);
-        self.lokal.extend(n);
+        for x in n { self.deklarasi(&x); }
+    }
+
+    fn lokal(&self, n: &str) -> bool { self.lingkup.iter().any(|l| l.contains(n)) }
+
+    fn dalam<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+        self.lingkup.push(HashSet::new());
+        let r = f(self);
+        self.lingkup.pop();
+        r
     }
 
     fn blok(&mut self, b: &Block) {
-        for s in &b.stmts { self.stmt(s); }
-        if let Some(t) = &b.tail { self.expr(t, false); }
+        self.dalam(|t| {
+            for s in &b.stmts { t.stmt(s); }
+            if let Some(x) = &b.tail { t.expr(x, false); }
+        })
     }
 
     fn stmt(&mut self, s: &Stmt) {
         match s {
-            Stmt::Let(l) => { self.ikat(&l.pattern); self.expr(&l.init, false) }
-            Stmt::Var(v) => { self.lokal.insert(v.name.clone()); if let Some(x) = &v.init { self.expr(x, false); } }
+            Stmt::Let(l) => { self.expr(&l.init, false); self.ikat(&l.pattern); }
+            Stmt::Var(v) => { if let Some(x) = &v.init { self.expr(x, false); } self.deklarasi(&v.name); }
             Stmt::Const(c) => self.expr(&c.value, false),
             Stmt::Expr(e) => self.expr(e, false),
             Stmt::Assign(a) => { for e in a.targets.iter().chain(&a.values) { self.expr(e, false); } }
-            Stmt::ShortDecl(d) => { self.lokal.extend(d.names.iter().cloned()); for e in &d.values { self.expr(e, false); } }
+            Stmt::ShortDecl(d) => { for e in &d.values { self.expr(e, false); } for n in &d.names { self.deklarasi(n); } }
             Stmt::If(i) => self.jika(i),
-            Stmt::For(ForStmt::Classic { init, cond, post, body, .. }) => {
-                if let Some(s) = init { self.stmt(s); }
-                if let Some(c) = cond { self.expr(c, false); }
-                if let Some(s) = post { self.stmt(s); }
-                self.blok(body);
-            }
+            Stmt::For(ForStmt::Classic { init, cond, post, body, .. }) => self.dalam(|t| {
+                if let Some(s) = init { t.stmt(s); }
+                if let Some(c) = cond { t.expr(c, false); }
+                if let Some(s) = post { t.stmt(s); }
+                t.blok(body);
+            }),
             Stmt::For(ForStmt::Range { vars, iter, body, .. }) => {
-                self.lokal.extend(vars.iter().cloned());
                 self.expr(iter, false);
-                self.blok(body);
+                self.dalam(|t| { for v in vars { t.deklarasi(v); } t.blok(body); });
             }
             Stmt::While(w) => { self.expr(&w.cond, false); self.blok(&w.body); }
             Stmt::Loop(l) => self.blok(&l.body),
@@ -81,29 +98,33 @@ impl Pindai {
     }
 
     fn jika(&mut self, i: &IfStmt) {
-        if let Some(s) = &i.init { self.stmt(s); }
-        self.expr(&i.cond, false);
-        self.blok(&i.then);
-        for (init, c, b) in &i.else_ifs {
-            if let Some(s) = init { self.stmt(s); }
-            self.expr(c, false);
-            self.blok(b);
-        }
-        if let Some(b) = &i.else_ { self.blok(b); }
+        self.dalam(|t| {
+            if let Some(s) = &i.init { t.stmt(s); }
+            t.expr(&i.cond, false);
+            t.blok(&i.then);
+            for (init, c, b) in &i.else_ifs {
+                if let Some(s) = init { t.stmt(s); }
+                t.expr(c, false);
+                t.blok(b);
+            }
+            if let Some(b) = &i.else_ { t.blok(b); }
+        })
     }
 
     fn lengan(&mut self, a: &MatchArm) {
-        for p in &a.patterns { self.ikat(p); }
-        if let Some(g) = &a.guard { self.expr(g, false); }
-        match &a.body {
-            MatchBody::Expr(e) => self.expr(e, false),
-            MatchBody::Block(b) => self.blok(b),
-        }
+        self.dalam(|t| {
+            for p in &a.patterns { t.ikat(p); }
+            if let Some(g) = &a.guard { t.expr(g, false); }
+            match &a.body {
+                MatchBody::Expr(e) => t.expr(e, false),
+                MatchBody::Block(b) => t.blok(b),
+            }
+        })
     }
 
     fn expr(&mut self, e: &Expr, dipanggil: bool) {
         match e {
-            Expr::Ident(n, _) => { if !dipanggil { self.nilai.push(n.clone()); } }
+            Expr::Ident(n, _) => { if !dipanggil && !self.lokal(n) { self.nilai.push(n.clone()); } }
             Expr::PathExpr { segments, .. } => {
                 let s = super::infer::tanpa_awalan_bawaan(segments);
                 if s.first().is_some_and(|ns| RUANG_TERLARANG.contains(&ns.as_str())) { self.terlarang = true; }
@@ -126,10 +147,12 @@ impl Pindai {
             }
             Expr::Call { func, args, .. } => { self.expr(func, true); for a in args { self.expr(a, false); } }
             Expr::Closure { params, body, .. } => {
-                for p in params { self.ikat(&p.pattern); }
                 self.closure.push((params.clone(), (**body).clone()));
-                for p in params { if let Some(d) = &p.default { self.expr(d, false); } }
-                self.expr(body, false);
+                self.dalam(|t| {
+                    for p in params { if let Some(d) = &p.default { t.expr(d, false); } }
+                    for p in params { t.ikat(&p.pattern); }
+                    t.expr(body, false);
+                });
             }
             Expr::Block(b) => self.blok(b),
             Expr::Struct { fields, spread, .. } => {
@@ -356,7 +379,7 @@ impl Codegen {
             if Some(u) == lapis { continue; }
             if p.terlarang { super::codegen_arena::catat_pulih(|| format!("penjaga: konstruksi terlarang di unit {}", u)); return false; }
             let ok = self.dengan_unit(u, |cg| {
-                p.nilai.iter().filter(|n| !p.lokal.contains(*n)).all(|n| { let b = cg.nilai_nama_aman(n); if !b { super::codegen_arena::catat_pulih(|| format!("penjaga: nilai `{}` (unit {})", n, u)); } b })
+                p.nilai.iter().all(|n| { let b = cg.nilai_nama_aman(n); if !b { super::codegen_arena::catat_pulih(|| format!("penjaga: nilai `{}` (unit {})", n, u)); } b })
                     && p.jalur.iter().all(|j| { let b = cg.nilai_jalur_aman(j); if !b { super::codegen_arena::catat_pulih(|| format!("penjaga: jalur {:?} (unit {})", j, u)); } b })
                     && p.closure.iter().all(|(ps, b)| { let k = cg.closure_aman(ps, b); if !k { super::codegen_arena::catat_pulih(|| format!("penjaga: closure (unit {})", u)); } k })
             });

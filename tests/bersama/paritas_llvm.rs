@@ -1,6 +1,8 @@
 // Tabel bersama `tests/llvm_parity.rs` dan `tests/jit_parity.rs`; disisipkan lewat `include!`.
 
 const PARITAS_LLVM: &[(&str, &str)] = &[
+    // #1522: fungsi global yang dibayangi `let` di blok lain tetap diperiksa penjaga arena.
+    ("fungsi global terbayang di blok lain sebagai callback", "package main\nvar bocor = \"\"\nfn kotor(s: string) { bocor = s }\nfn jalankan(f: fn(string)) {\n    for i in 0..5 {\n        let s = \"AAAAAAAAAAAAAAAA\" + str(i)\n        f(s)\n    }\n}\nfn main() {\n    if false { let kotor = 1\n        wok(kotor) }\n    jalankan(kotor)\n    let timpa = \"XXXXXXXXXXXXXXXXXXXXXXXX\" + str(999)\n    wok(\"v4_bocor:\", bocor, \"timpa:\", timpa)\n}\n"),
     // AGI-20261215-01 (#1515): closure menulis nama luar yang dibayangi di blok anak / di dalam templat.
     ("closure menulis nama luar terbayang di blok anak", "fn jalankan(f: fn(string)) {\n    for i in 0..5 {\n        let s = \"AAAAAAAAAAAAAAAA\" + str(i)\n        f(s)\n    }\n}\n\nfn main() {\n    var bocor = \"\"\n    let simpan = |s: string| {\n        bocor = s\n        if false { let bocor = \"\" }\n    }\n    jalankan(simpan)\n    let timpa = \"XXXXXXXXXXXXXXXXXXXXXXXX\" + str(999)\n    wok(\"v1_bocor:\", bocor, \"timpa:\", timpa)\n}\n"),
     ("closure menulis nama luar di dalam templat", "fn jalankan(f: fn(string) -> string) {\n    for i in 0..5 {\n        let s = \"AAAAAAAAAAAAAAAA\" + str(i)\n        let _ = f(s)\n    }\n}\n\nfn main() {\n    var bocor = \"\"\n    let simpan = |s: string| -> string {\n        «${ { bocor = s; \"\" } }»\n    }\n    jalankan(simpan)\n    let timpa = \"XXXXXXXXXXXXXXXXXXXXXXXX\" + str(999)\n    wok(\"v2_bocor:\", bocor, \"timpa:\", timpa)\n}\n"),
