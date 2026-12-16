@@ -572,6 +572,7 @@ impl Codegen {
             }
         }
         if let Some(rantai) = self.tambah_str_sebagai_rantai(a) { return self.codegen_assign(&rantai); }
+        if let Some(arr) = self.push_metode_sebagai_arr(a) { return self.codegen_assign(&arr); }
         if self.coba_tumbuh_di_tempat(a)? { return Ok(()); }
         if self.coba_pop_di_tempat(a)? { return Ok(()); }
         if self.coba_tugas_pop_pindah(a)? { return Ok(()); }

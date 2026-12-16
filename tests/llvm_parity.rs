@@ -806,6 +806,8 @@ const BIAYA_LLVM: &[(&str, &str, &str, usize, f64)] = &[
     // bergantian, dan `a = a.push(x)` bentuk method — dulu kuadratik (80 ribu putaran: 2,7 s, >10 s).
     ("teks tumbuh bersama alokasi lain di loop", "",
      "var s = \"\"\n var t = \"\"\n var n = 0\n for i in 0..N { s = s + str::upper(\"a\")\n t += \"abc\"[i % 3]\n let u = str::repeat(\"q\", 40) + str(i)\n n += len(u) }\n wok(len(s) + len(t) + n)", 10_000, 24.0),
+    ("x.f = x.f.push(..) dan a[0] = a[0].push(..), elemen struct", "struct T { pub a: int, pub s: string }\nstruct B { pub xs: []int, pub ts: []T }\n",
+     "var b = B { xs: [], ts: [] }\n var a: [][]int = [[], []]\n var ys: []T = []\n for i in 0..N { b.xs = b.xs.push(i)\n b.ts = b.ts.push(T { a: i, s: \"t\" })\n a[0] = a[0].push(i)\n ys = ys.push(T { a: i, s: \"u\" }) }\n wok(len(b.xs) + len(b.ts) + len(a[0]) + len(ys))", 5_000, 24.0),
     ("a = a.push(x) bentuk method", "",
      "var a: []string = []\n for i in 0..N { a = a.push(str(i)) }\n wok(len(a))", 10_000, 24.0),
     // `s + str(n)` dua operand: digit sementaranya dulu mengisi ujung arena sesudah `s`, jadi `s` disalin tiap

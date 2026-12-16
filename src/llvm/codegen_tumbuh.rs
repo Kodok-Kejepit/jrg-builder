@@ -64,6 +64,20 @@ impl Codegen {
         Some(AssignStmt { bentuk_f32: Default::default(), targets: vec![sasaran], op: AssignOp::Eq, values: vec![v.clone()], span: a.span })
     }
 
+    /// `X = X.push(e)`/`X.concat(e)` atas larik (lokal, field atau elemen) = `X = arr::push(X, e)`: method atas larik
+    /// selalu bawaan, dan bentuk `arr::` punya jalur tumbuh di tempat. Dulu bentuk method menyalin seluruh larik tiap
+    /// kali (`b.xs = b.xs.push(i)` 40 ribu putaran: 2,4 s, memori kuadratik; elemen struct > 10 s).
+    pub(crate) fn push_metode_sebagai_arr(&self, a: &AssignStmt) -> Option<AssignStmt> {
+        let ([t], AssignOp::Eq, [Expr::Method { obj, method, args, span }]) = (a.targets.as_slice(), &a.op, a.values.as_slice())
+            else { return None };
+        if args.len() != 1 || !matches!(method.as_str(), "push" | "concat") || !jalur_sama(t, obj)
+            || self.unit_alias("arr").is_some()
+            || !matches!(self.peek_expr_type(obj).or_else(|| self.tipe_jalur(obj)), Some(JrgType::Slice(_))) { return None; }
+        let f = Expr::PathExpr { segments: vec!["arr".into(), method.clone()], span: *span };
+        let panggil = Expr::Call { func: Box::new(f), args: vec![(**obj).clone(), args[0].clone()], span: *span };
+        Some(AssignStmt { values: vec![panggil], ..a.clone() })
+    }
+
     /// Kerjakan penugasan ini sebagai pertumbuhan di tempat kalau bentuknya cocok. `false`
     /// berarti tidak ada yang diturunkan, dan jalur penugasan biasa yang mengerjakannya.
     pub(crate) fn coba_tumbuh_di_tempat(&mut self, a: &AssignStmt) -> Result<bool, String> {
@@ -86,13 +100,6 @@ impl Codegen {
                     _ => return Ok(false),
                 }
             }
-            // `a = a.push(x)`/`a.concat(b)`: method atas larik selalu bawaan, jadi sama dengan bentuk `arr::` (dulu
-            // jalur penugasan biasa menyalin seluruh larik tiap penambahan: 20 ribu `push` 1,3 s).
-            (AssignOp::Eq, Expr::Method { obj, method, args, .. }) if args.len() == 1 && sama(obj) => match method.as_str() {
-                "push" => Tambahan::Elemen(&args[0]),
-                "concat" => Tambahan::Koleksi(&args[0]),
-                _ => return Ok(false),
-            },
             _ => return Ok(false),
         };
         let kanan = match &tambahan { Tambahan::Elemen(e) | Tambahan::Koleksi(e) => *e };
@@ -512,3 +519,4 @@ impl Codegen {
         k
     }
 }
+
