@@ -121,6 +121,9 @@ impl Codegen {
             (koleksi, elem, x)
         } else {
             let (koleksi, elem) = self.arg_koleksi(&args[0], "push", span)?;
+            // `A = arr::push(A, ubah())` dengan `ubah` menulis `A`: yang didorong `A` LAMA, seperti dua mesin lain dan
+            // `A + ubah()` — dulu LLVM menjawab tulisan `ubah` (`[55, 8, [8]]`).
+            let koleksi = self.salin_bila_ditulis_sesudahnya(&args[0], koleksi, args[1..].iter());
             let x = self.codegen_expr(&args[1], Some(&elem))?;
             (koleksi, elem, x)
         };
@@ -149,6 +152,7 @@ impl Codegen {
     /// `gabung_nilai` yang sama dengan `a + b` dan dengan `arr::push`.
     fn arr_concat(&mut self, args: &[Expr], span: Span) -> Result<Val, String> {
         let (a, _) = self.arg_koleksi(&args[0], "concat", span)?;
+        let a = self.salin_bila_ditulis_sesudahnya(&args[0], a, args[1..].iter());
         let (b, _) = self.arg_koleksi(&args[1], "concat", span)?;
         self.gabung_nilai(&BinaryOp::Add, a, b, span)
     }

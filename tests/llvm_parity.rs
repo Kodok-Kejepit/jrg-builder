@@ -1513,6 +1513,16 @@ pub fn main() {
 // sapuan. Yang salah LLVM-nya (acuan sumber kebenaran); ditutup di fase LLVM.
 const DIVERGENSI_LLVM: &[(&str, &str, &str, &str)] = &[
     // (Ditutup: `int` 64 bit membungkus, #346, Fase LEBAR-LLVM; literal bulat di tempat pecahan, Fase KEPUTUSAN-1.)
+    // Lama, ditemukan Agus 2026-12-16 (`push`/`concat` ditutup di komit yang sama): argumen pertama berakar `var`
+    // modul dipinjam tanpa salinan, lalu argumen sesudahnya menulisnya. Diserahkan ke Yoga (penurunan panggilan).
+    ("arr::insert membaca tulisan argumen sesudahnya", "package main\nvar A = [1, 2, 3]\nfn ubah() -> int { A[0] = 55; return 9 }\npub fn main() {\n wok(arr::insert(A, 1, ubah()))\n}\n",
+     "[1, 9, 2, 3]", "[55, 9, 2, 3]"),
+    ("arr::index_of membaca tulisan argumen sesudahnya", "package main\nvar A = [1, 2, 3]\nfn ubah() -> int { A[0] = 55; return 1 }\npub fn main() {\n wok(arr::index_of(A, ubah()))\n}\n",
+     "Option::Some(0)", "Option::None"),
+    ("dict::set membaca tulisan argumen sesudahnya", "package main\nvar D: dict<string, int> = dict::new()\nfn ubah() -> int { D[\"a\"] = 77; return 5 }\npub fn main() {\n D[\"a\"] = 1\n wok(dict::set(D, \"b\", ubah()))\n}\n",
+     "dict {a: 1, b: 5}", "dict {a: 77, b: 5}"),
+    ("dict::get_or membaca tulisan argumen sesudahnya", "package main\nvar D: dict<string, int> = dict::new()\nfn ubah() -> int { D[\"a\"] = 77; return 5 }\npub fn main() {\n D[\"a\"] = 1\n wok(dict::get_or(D, \"a\", ubah()))\n}\n",
+     "1", "77"),
     // Lama, diukur 2026-12-13: acuan tidak tahu jenis elemen larik kosong (nolnya bulat), LLVM menjawab dari tipe
     // larik. Jalan keluarnya di `antrean-fase.md` "Jumlah larik pecahan kosong".
     ("jumlah larik pecahan kosong: acuan 0, LLVM 0.0",
