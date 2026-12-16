@@ -86,6 +86,13 @@ impl Codegen {
                     _ => return Ok(false),
                 }
             }
+            // `a = a.push(x)`/`a.concat(b)`: method atas larik selalu bawaan, jadi sama dengan bentuk `arr::` (dulu
+            // jalur penugasan biasa menyalin seluruh larik tiap penambahan: 20 ribu `push` 1,3 s).
+            (AssignOp::Eq, Expr::Method { obj, method, args, .. }) if args.len() == 1 && sama(obj) => match method.as_str() {
+                "push" => Tambahan::Elemen(&args[0]),
+                "concat" => Tambahan::Koleksi(&args[0]),
+                _ => return Ok(false),
+            },
             _ => return Ok(false),
         };
         let kanan = match &tambahan { Tambahan::Elemen(e) | Tambahan::Koleksi(e) => *e };

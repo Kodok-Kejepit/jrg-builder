@@ -130,7 +130,10 @@ impl Codegen {
             self.terminate(format!("br label %{}", usai));
             self.start_block(baru.clone());
             let o = self.fresh("sba.");
-            self.emit(format!("{} = call ptr @jrg_alloc(i64 {}, i64 1)", o, total));
+            // Berkapasitas kalau teks pertamanya sudah panjang (`jrg_teks_alok`): pengumpul `s = s + ..` tumbuh di tempat
+            // berikutnya walau loop-nya juga mengalokasi.
+            self.ensure_extern("declare ptr @jrg_teks_alok(i64, i64)", "jrg_teks_alok");
+            self.emit(format!("{} = call ptr @jrg_teks_alok(i64 {}, i64 {})", o, total, panjang[0]));
             self.emit(format!("call void @llvm.memcpy.p0.p0.i64(ptr {}, ptr {}, i64 {}, i1 false)", o, isi[0].1, panjang[0]));
             self.terminate(format!("br label %{}", usai));
             self.start_block(usai);

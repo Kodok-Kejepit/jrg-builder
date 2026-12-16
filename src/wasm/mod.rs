@@ -231,7 +231,8 @@ fn ganti_main(ir: &str) -> String {
 pub fn kompilasi(ir: &str, keluar: &Path, verbose: bool) -> Result<PathBuf, String> {
     let alat = cari_alat()?;
     // Program yang memanggil builtin lewat jembatan memakai pustaka gabungan runtime + jembatan (`wasm-rt/`).
-    let jembatan = ir.contains("@jrg_jembatan(") || ir.contains("@jrg_jembatan_lepas(");
+    // Pintu titipan (`@jrg_jembatan_titipan`) ikut: di wasm titipan juga lahir dari kanvas tanpa panggilan jembatan biasa.
+    let jembatan = ir.contains("@jrg_jembatan(") || ir.contains("@jrg_jembatan_lepas(") || ir.contains("@jrg_jembatan_titipan(");
     let runtime = if jembatan { ensure_wasm_rt(verbose) } else { crate::llvm::ensure_runtime(verbose, Some(SASARAN)) }
         .map_err(|e| format!("{e}\n  bantuan: runtime wasm butuh target Rust `{SASARAN}` (`rustup target add {SASARAN}`)"))?;
     let dir = crate::host::dir_sementara("jrgc-wasm")

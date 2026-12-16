@@ -96,6 +96,7 @@ pub unsafe extern "C" fn jrg_arena_pulih_ke(kursor: usize, chunk: usize) {
     if jrg_pulih_cepat == 0 { jrg_pulih_cepat = if racun_arena() { 2 } else { 1 }; }
     let a = &mut *core::ptr::addr_of_mut!(ARENA);
     if a.chunk == t.chunk && a.kursor == t.kursor { return; }
+    RUANG_GEN += 1;
     let titipan = jrg_titipan_n != 0;
     if jrg_indeks_n != 0 { jrg_peta_indeks_pulih(kursor, chunk); }
     if titipan { jrg_titipan_pulih(kursor, chunk); }
@@ -497,10 +498,54 @@ unsafe fn arena_perpanjang(ptr: *const u8, len: usize, tambahan: usize) -> bool 
     true
 }
 
-/// `arena_perpanjang` untuk IR (sambungan teks `codegen_sambung`): 1 kalau `ptr..ptr+len` diperpanjang di tempat.
+/// `arena_perpanjang` untuk IR (sambungan teks `codegen_sambung`): 1 kalau `ptr..ptr+len` diperpanjang di tempat — di
+/// ujung arena, atau di ruang cadangan teks berkapasitas (`ruang_perpanjang`).
 #[no_mangle]
 pub unsafe extern "C" fn jrg_arena_perpanjang(ptr: *const u8, len: i64, tambahan: i64) -> bool {
-    len > 0 && tambahan >= 0 && arena_perpanjang(ptr, len as usize, tambahan as usize)
+    len > 0 && tambahan >= 0
+        && (arena_perpanjang(ptr, len as usize, tambahan as usize) || ruang_perpanjang(ptr, len as usize, tambahan as usize))
+}
+
+/// Teks berkapasitas: teks panjang yang terpaksa disalin saat disambung diberi ruang cadangan (2×), dicatat di sini, jadi
+/// `s = s + x` di loop yang juga mengalokasi tetap linear (dulu cuma teks di ujung arena yang bisa tumbuh). Ruang
+/// `[pakai, kap)` tidak pernah dirujuk nilai mana pun; catatan batal tiap pemulihan arena (dua generasi), di mode `malloc`
+/// dan selama evakuasi.
+#[derive(Clone, Copy)]
+struct Ruang { p: usize, pakai: usize, kap: usize, gen: u64, gen_r: u64 }
+static mut RUANG: [Ruang; 32] = [Ruang { p: 0, pakai: 0, kap: 0, gen: 0, gen_r: 0 }; 32];
+/// Naik di tiap pemulihan yang mengubah arena (`jrg_arena_pulih_ke`, termasuk cabang yang cuma melepas chunk).
+static mut RUANG_GEN: u64 = 1;
+const RUANG_MIN: usize = 32;
+
+#[inline]
+fn ruang_slot(p: usize) -> usize { ((p >> 3) ^ (p >> 11)) & 31 }
+
+unsafe fn ruang_boleh() -> bool { BLOK_MALLOC == 0 && (*core::ptr::addr_of!(EVAK)).fase == 0 && !CADANGAN_TERPAKAI }
+
+unsafe fn ruang_perpanjang(ptr: *const u8, len: usize, tambahan: usize) -> bool {
+    if len == 0 || !ruang_boleh() { return false; }
+    let r = &mut (*core::ptr::addr_of_mut!(RUANG))[ruang_slot(ptr as usize)];
+    let ujung = ptr as usize + len;
+    if r.p != ptr as usize || r.gen != jrg_arena_gen || r.gen_r != RUANG_GEN || r.pakai != ujung
+        || tambahan > r.kap - ujung { return false; }
+    r.pakai = ujung + tambahan;
+    true
+}
+
+/// Penyangga teks baru sepanjang `total`; kalau bagian awalnya (`awal`) sudah panjang — tanda pengumpul — diberi ruang
+/// cadangan dan dicatat. Bita sesudah `total` milik catatan itu saja.
+#[no_mangle]
+pub unsafe extern "C" fn jrg_teks_alok(total: i64, awal: i64) -> *mut u8 {
+    if total <= 0 { return jrg_alloc(total, 1); }
+    let total = total as usize;
+    let kap = if awal as usize >= RUANG_MIN && ruang_boleh() { total.saturating_mul(2) } else { total };
+    if kap as u64 > (isize::MAX as u64) / 2 { return jrg_alloc(total as i64, 1); }
+    let p = jrg_alloc(kap as i64, 1);
+    if kap > total && ruang_boleh() {
+        (*core::ptr::addr_of_mut!(RUANG))[ruang_slot(p as usize)] =
+            Ruang { p: p as usize, pakai: p as usize + total, kap: p as usize + kap, gen: jrg_arena_gen, gen_r: RUANG_GEN };
+    }
+    p
 }
 
 /// "Dua arena" (arena-rancangan E3): selama >0 alokator global memakai `malloc`/`free`, untuk keadaan runtime berumur
@@ -1375,19 +1420,21 @@ pub unsafe extern "C" fn jrg_str_concat_n(bagian: *const BagianTeks, jumlah: i64
             }
         }
     };
+    let mut awal = 0;
     if let Some(p0) = bs.first().filter(|b| b.jenis == 0 && b.n > 0) {
         let a = p0.n as usize;
-        if arena_perpanjang(p0.p, a, total - a) {
+        if arena_perpanjang(p0.p, a, total - a) || ruang_perpanjang(p0.p, a, total - a) {
             tulis((p0.p as *mut u8).add(a), 1);
             *out_ptr = p0.p;
             *out_len = total as i64;
             return;
         }
+        awal = a;
     }
-    let mut v: Vec<u8> = Vec::with_capacity(total);
-    tulis(v.as_mut_ptr(), 0);
-    v.set_len(total);
-    emit_bytes(v, out_ptr, out_len);
+    let p = jrg_teks_alok(total as i64, awal as i64);
+    tulis(p, 0);
+    *out_ptr = p;
+    *out_len = total as i64;
 }
 
 #[no_mangle]
@@ -1408,17 +1455,26 @@ pub extern "C" fn jrg_str_concat(
     // langsung sesudahnya — satu alokasi untuk seluruh rantai `x + y + z`,
     // bukan satu per langkah. Lihat `arena_perpanjang`.
     unsafe {
-        if arena_perpanjang(aptr, a.len(), b.len()) {
+        // `b` lahir tepat sesudah `a` (teks sementara `str::upper(..)`, rune, digit yang baru dialokasikan): hasilnya cukup
+        // pandangan atas dua-duanya. Teks tak pernah ditulis di dalam isinya, cuma diperpanjang di ujung arena, jadi aman.
+        if !a.is_empty() && aptr.add(a.len()) == bptr {
+            *out_ptr = aptr;
+            *out_len = (a.len() + b.len()) as i64;
+            return;
+        }
+        if arena_perpanjang(aptr, a.len(), b.len()) || ruang_perpanjang(aptr, a.len(), b.len()) {
             core::ptr::copy_nonoverlapping(b.as_ptr(), (aptr as *mut u8).add(a.len()), b.len());
             *out_ptr = aptr;
             *out_len = (a.len() + b.len()) as i64;
             return;
         }
+        let total = a.len() + b.len();
+        let p = jrg_teks_alok(total as i64, a.len() as i64);
+        core::ptr::copy_nonoverlapping(a.as_ptr(), p, a.len());
+        core::ptr::copy_nonoverlapping(b.as_ptr(), p.add(a.len()), b.len());
+        *out_ptr = p;
+        *out_len = total as i64;
     }
-    let mut v = Vec::with_capacity(a.len() + b.len());
-    v.extend_from_slice(a);
-    v.extend_from_slice(b);
-    unsafe { emit_bytes(v, out_ptr, out_len) };
 }
 
 #[no_mangle]
