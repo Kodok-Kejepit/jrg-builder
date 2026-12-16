@@ -655,7 +655,7 @@ impl Parser {
         }
 
         let mut nama = Vec::new();
-        kumpul_nama_pola(&l.pattern, &mut nama);
+        super::nama_ekspor_let_else(&l.pattern, &mut nama);
         let mut ber_mut = Vec::new();
         super::nama_mut_pola(&l.pattern, &mut ber_mut);
 
@@ -708,7 +708,7 @@ impl Parser {
             pattern: pola_kiri,
             ty: None,
             init: Box::new(cocok),
-            lifetime: l.lifetime,
+            lifetime: Some(super::ekspresi::PENANDA_LET_ELSE.to_string()),
             span,
         }))
     }

@@ -85,6 +85,26 @@ impl Pemeriksa {
         }
     }
 
+    /// `tabrak_varian` atas tiap pengikat sebuah pola, bersarang juga (`let (A, y)`, `y, A := ..`; AGI-20261215-07).
+    /// Varian unit di dalam pola MENGUJI, bukan mengikat — kecuali `let K = ..` telanjang yang ditulis pemakai (`wajib`).
+    fn tabrak_varian_pola(&mut self, p: &Pattern, kw: &str, wajib: bool) {
+        match p {
+            Pattern::Ident { name, span, .. } => {
+                if wajib || !self.varian_unit.contains(name) { self.tabrak_varian(name, kw, *span) }
+            }
+            Pattern::Binding { name, inner, span } => { self.tabrak_varian(name, kw, *span); self.tabrak_varian_pola(inner, kw, false) }
+            Pattern::Tuple { elems, .. } => for e in elems { self.tabrak_varian_pola(e, kw, false) },
+            Pattern::Struct { fields, .. } => for f in fields { self.tabrak_varian_pola(&f.pat, kw, false) },
+            Pattern::Enum { inner: Some(i), .. } | Pattern::Ref { inner: i, .. } => self.tabrak_varian_pola(i, kw, false),
+            Pattern::Or { pats, .. } => for q in pats { self.tabrak_varian_pola(q, kw, false) },
+            Pattern::Array { before, rest, after, span } => {
+                for x in before.iter().chain(after) { self.tabrak_varian_pola(x, kw, false) }
+                if let Some(Some(n)) = rest { self.tabrak_varian(n, kw, *span) }
+            }
+            _ => {}
+        }
+    }
+
     fn cek_ganda(&mut self, nama: &str, span: Span) {
         if let Some(pemilik) = self.varian_ganda.get(nama) {
             self.galat.push((format!(
@@ -346,7 +366,9 @@ impl Pemeriksa {
         match s {
             Stmt::Let(l) => {
                 self.ekspr(&l.init);
-                if let Pattern::Ident { name, span, .. } = &l.pattern { self.tabrak_varian(name, "let", *span) }
+                let lt = l.lifetime.as_deref();
+                let kw = if lt == Some(super::ekspresi::PENANDA_BONGKAR_PENDEK) { ":=" } else { "let" };
+                self.tabrak_varian_pola(&l.pattern, kw, lt != Some(super::ekspresi::PENANDA_LET_ELSE));
                 let k = if l.is_mut { Ikat::BisaUbah } else { Ikat::Mengikat("let") };
                 self.pola_lokal = true;
                 self.ikat_pola(&l.pattern, k);

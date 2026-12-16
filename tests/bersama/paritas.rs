@@ -54,6 +54,9 @@ pub fn main() {
     // P4.5 (2026-12-12): `f128` sungguhan, dulu ditolak parser (P0) — kedua program ini pindah dari tabel penolakan.
     ("f128 di anotasi dihitung 128 bit", "package main\npub fn main() { let c: f128 = 1.0 / 3.0\n wok(c) }"),
     ("f128 sebagai sasaran as dan parameter", "package main\nfn f(x: f128) { wok(x * 3) }\npub fn main() { wok(2 as f128)\n f(0.1) }"),
+    // AGI-20261215-06: `let .. else` dulu membuang pengikat berhuruf kapital dan pola `|`, lalu membaca nama luar.
+    ("let-else: pengikat kapital, alternatif, varian unit yang menguji",
+     "package main\nenum E { A(int), B(int), K }\nfn f(o) { let Some(X) = o else { return -1 }\n return X }\nfn g(e) { let x = 99\n let E::A(x) | E::B(x) = e else { return -1 }\n return x }\nfn h(o) { let Some(K) = o else { return \"bukan K\" }\n return \"K\" }\npub fn main() { let X = 99\n wok(f(Some(42)), X, f(None), g(E::B(7)), g(E::K), h(Some(E::K)), h(Some(E::A(1))))\n let (b, K) = (2, E::K)\n wok(b) }"),
     // AGI-20261119-04 (#1079): enam anomali sintaks lexer/parser.
     ("sintaks: closure fn bertipe kembalian, & bitwise rapat, blok berlabel, else-if-let, let-else mut",
      "package main\npub fn main() {\n let f = fn(x: int) -> int { return x * 2 }\n let mutex = 6\n let mu = 3\n let a = 5\n wok(f(4), a&mutex, a&mu)\n let x = { 'luar: loop { break 'luar }; 99 }\n let o = Some(2)\n if false { wok(0) } else if let Some(v) = o { wok(x, v) } else { wok(0) }\n let (mut p, q) = (1, 2) else { return }\n p = p + 10\n wok(p, q)\n}"),

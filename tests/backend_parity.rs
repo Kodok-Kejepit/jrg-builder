@@ -295,6 +295,13 @@ const DITOLAK_DUA_BACKEND: &[(&str, &str, &str, &str)] = &[
     ("var dan := lokal bernama varian milik berkas (keputusan 2026-11-15, satu aturan untuk semua deklarasi lokal)",
      "package main\nenum E { A, B(int) }\npub fn main() { var A = 5\n B := 7\n wok(A, B) }\n",
      "`A` sudah jadi nama varian `E::A` di berkas ini, sekarang sebagai `var`", "`B` sudah jadi nama varian `E::B` di berkas ini, sekarang sebagai `:=`"),
+    // AGI-20261215-07: nama varian lewat pola bongkar (`let (A, y)`, `y, A := ..`) dulu lolos dan membayangi variannya.
+    ("let bongkar tuple bernama varian", "package main\nenum E { A(int), B }\npub fn main() { let (A, y) = (10, 20)\n wok(A, y) }\n",
+     "`A` sudah jadi nama varian `E::A` di berkas ini, sekarang sebagai `let`", "`A` sudah jadi nama varian `E::A` di berkas ini, sekarang sebagai `let`"),
+    (":= jamak bernama varian", "package main\nenum E { A(int), B }\npub fn main() { y, A := (20, 10)\n wok(A, y) }\n",
+     "`A` sudah jadi nama varian `E::A` di berkas ini, sekarang sebagai `:=`", "`A` sudah jadi nama varian `E::A` di berkas ini, sekarang sebagai `:=`"),
+    ("let-else mengikat nama varian ber-payload", "package main\nenum E { A(int), B }\npub fn main() { let Some(A) = Some(1) else { return }\n wok(A) }\n",
+     "`A` sudah jadi nama varian `E::A` di berkas ini, sekarang sebagai `let`", "`A` sudah jadi nama varian `E::A` di berkas ini, sekarang sebagai `let`"),
     // `jalur = arr::push(jalur, x)` di jalur field tumbuh di tempat; yang bukan array tetap ditolak `arr::push` —
     // method `push` milik struct pemakai di tempat itu TIDAK boleh tersambar oleh jalan lambatnya.
     ("arr::push di jalur field atas struct ber-method push",

@@ -33,6 +33,9 @@ pub fn lengan_dari_koalesensi(arms: &[MatchArm]) -> bool {
 /// Penanda `let` hasil penurunan `a, b := e` (di field `lifetime`, yang tidak dipakai di sana).
 pub const PENANDA_BONGKAR_PENDEK: &str = ":=";
 
+/// Penanda `let` hasil penurunan `let POLA = e else { .. }` (field `lifetime`): namanya cuma ekspor pola aslinya.
+pub const PENANDA_LET_ELSE: &str = "else";
+
 /// Asal sebuah `let`: 0 ditulis pemakai, 1 pola parameter, 2 pola nilai `for`, 3 `a, b := e` —
 /// dua yang terakhir hasil penurunan parser, jadi pesannya tidak boleh menyebut `let`.
 pub fn asal_let(ls: &LetStmt) -> u8 {
