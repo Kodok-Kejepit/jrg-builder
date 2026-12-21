@@ -265,14 +265,20 @@ static void jrg_ko_lepas_mayat(void) {
         munmap(jrg_ko_mayat->stack, JRG_KO_STACK);
         if (jrg_ko_mayat->selamat) munmap(jrg_ko_mayat->selamat, JRG_KO_SELAMAT);
 #endif
+        // Catatannya ikut dilepas: dulu di arena, ±1 KB (konteks CPU) per goroutine/Task/Future yang tak pernah kembali.
+        free(jrg_ko_mayat);
         jrg_ko_mayat = 0;
     }
 }
+
+void jrg_panik_lepas_ko(uintptr_t id);
 
 static void jrg_ko_tamat(JrgKo *k) {
     // Mayat sebelumnya dilepas dulu: dulu cuma satu yang diingat, jadi korutin yang selesai beruntun sebelum `spawn`
     // berikutnya membocorkan stack 1 MiB masing-masing (AGI-20261119-12).
     jrg_ko_lepas_mayat();
+    // Status panik miliknya dibuang: alamat catatannya bisa dipakai ulang korutin berikutnya.
+    jrg_panik_lepas_ko((uintptr_t)k);
     jrg_kunci_tinggal(k);
     jrg_ko_hidup--;
     if (jrg_ko_hidup == 0 && jrg_ko_utama_menunggu) { jrg_ko_utama_menunggu = 0; jrg_ko_antre(&jrg_ko_utama); }
@@ -307,8 +313,12 @@ void jrg_ko_wakil_berikut(void) { jrg_ko_baru_wakil = jrg_ko_efektif(); }
 // `fn(arg)` jadi goroutine baru; ia mulai jalan saat yang sekarang menunggu atau selesai.
 void jrg_ko_spawn(void (*fn)(void *), void *arg) {
     jrg_ko_lepas_mayat();
-    JrgKo *k = jrg_alloc((int64_t)sizeof(JrgKo), 16);
-    memset(k, 0, sizeof *k);
+    // Di `malloc`, bukan arena: hidupnya lepas dari putaran mana pun, dan dilepas bersama stack-nya (`jrg_ko_lepas_mayat`).
+    JrgKo *k = calloc(1, sizeof(JrgKo));
+    if (k == 0) {
+        static const char pesan[] = "spawn: tidak bisa memesan catatan goroutine baru (memori habis)";
+        jrg_panic((const unsigned char *)pesan, (int64_t)(sizeof pesan - 1));
+    }
     k->fn = fn;
     k->arg = arg;
     k->masa = jrg_ko_baru_masa;

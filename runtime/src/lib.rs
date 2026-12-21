@@ -1080,6 +1080,14 @@ static mut SITUS_TITIP: i32 = 0;
 
 extern "C" { fn jrg_ko_id() -> usize; }
 
+/// Korutin `id` selesai: status paniknya dibuang (dulu satu entri per korutin selamanya, dan alamat catatan korutin
+/// yang dilepas bisa dipakai ulang korutin baru, yang lalu mewarisi status lama).
+#[no_mangle]
+pub unsafe extern "C" fn jrg_panik_lepas_ko(id: usize) {
+    let semua = &mut *core::ptr::addr_of_mut!(PANIK_SEMUA);
+    if let Some(i) = semua.iter().position(|(k, _)| *k == id) { semua.swap_remove(i); }
+}
+
 fn panik_kini() -> &'static mut Panik {
     let id = unsafe { jrg_ko_id() };
     let semua = unsafe { &mut *core::ptr::addr_of_mut!(PANIK_SEMUA) };
