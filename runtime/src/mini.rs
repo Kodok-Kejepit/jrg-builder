@@ -277,7 +277,7 @@ fn safe_join(a: &[NilaiK]) -> Option<Result<Keluar, String>> {
 
 /// Apakah `nama` dilayani jembatan mini (dipakai `jrgc` lewat salinan daftar yang sama).
 fn milik(nama: &str) -> bool {
-    nama == "dok::json_decode" || [crate::numerik_inti::NAMA, crate::teks_inti::NAMA, crate::semver_inti::NAMA, crate::gzip_inti::NAMA, crate::xml_inti::NAMA, crate::url_inti::NAMA, crate::toml_inti::NAMA, crate::form_inti::NAMA, crate::web_inti::NAMA, crate::jalur_inti::NAMA, crate::arsip_inti::NAMA].iter().any(|d| d.contains(&nama))
+    inti::dilayani_mini(nama)
 }
 
 /// Pola tuple atas nilai bertag: 1 kalau kotaknya tuple berelemen `n`, elemennya ditulis ke `keluar` sebagai kotak.

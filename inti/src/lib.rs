@@ -32,3 +32,11 @@ pub mod terjemah_inti;
 pub mod toml_inti;
 pub mod url_inti;
 pub mod xml_inti;
+
+/// Builtin yang dijawab jembatan mini runtime: fungsi murni modul inti, tanpa keadaan statis. Satu daftar untuk
+/// `mini::milik` (runtime) dan penjaga pemulihan arena (`codegen_arena`), yang mengizinkan loop memanggilnya dipulihkan.
+pub fn dilayani_mini(nama: &str) -> bool {
+    nama == "dok::json_decode" || [numerik_inti::NAMA, teks_inti::NAMA, semver_inti::NAMA, gzip_inti::NAMA, xml_inti::NAMA,
+        url_inti::NAMA, toml_inti::NAMA, form_inti::NAMA, web_inti::NAMA, jalur_inti::NAMA, arsip_inti::NAMA]
+        .iter().any(|d| d.contains(&nama))
+}

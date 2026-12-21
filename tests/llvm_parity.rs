@@ -2623,6 +2623,36 @@ fn loop_pembawa_dievakuasi() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// #1527 (AGI-20261217-01): loop yang memanggil builtin jembatan mini (`url::parse`) dipulihkan — dulu tidak pernah,
+/// 30 ribu putaran 269 MB lawan VM 15 MB. Tanpa pemulihan harus kehabisan 64 MiB, supaya tes ini bisa gagal.
+#[test]
+fn loop_jembatan_mini_dipulihkan() {
+    if lewati_tanpa_clang("loop_jembatan_mini_dipulihkan") { return; }
+    if std::env::var("JRGC_BATAS_MEMORI").is_ok_and(|v| v.trim().is_empty()) {
+        eprintln!("lewati: tanpa batas memori (sapuan sanitizer)");
+        return;
+    }
+    let src = "package main\npub fn main() {\n    let pad = str::repeat(\"x\", 1000)\n    var total = 0\n    for i in 0..30000 {\n        let r = url::parse(\"https://h\" + str(i % 97) + \".example.com/p/\" + str(i) + \"?q=\" + pad).unwrap_or(dict {})\n        total += len(str(r[\"host\"]))\n    }\n    wok(total)\n}\n";
+    let dir = dir_uji("mini_arena");
+    let file = dir.join("uji.jrg");
+    std::fs::write(&file, src).unwrap();
+    let jalan = |tanpa: bool| {
+        let mut c = Command::new(jrgc());
+        c.arg(&file).arg("--emit-llvm").arg("-o").arg(dir.join(if tanpa { "mati.bin" } else { "baru.bin" }))
+            .env("JRG_SOPAN", "1").env("JRGC_BATAS_MEMORI", "64").env("JRG_ARENA_RACUN", "1");
+        if tanpa { c.env("JRGC_TANPA_PULIH_ARENA", "1"); }
+        c.output().unwrap()
+    };
+    let baru = jalan(false);
+    assert!(baru.status.success(), "dengan pemulihan arena harus muat 64 MiB:\n{}", String::from_utf8_lossy(&baru.stderr));
+    assert_eq!(String::from_utf8_lossy(&baru.stdout).trim(), "446900");
+    let mati = jalan(true);
+    assert!(!mati.status.success() && String::from_utf8_lossy(&mati.stderr).contains("memori habis"),
+        "tanpa pemulihan arena program ini seharusnya melewati 64 MiB — instrumennya tidak membuktikan apa-apa:\n{}",
+        String::from_utf8_lossy(&mati.stderr));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// E3 "dua arena" (#1378): loop yang memanggil `canvas::` tiap putaran dipulihkan; keadaan kanvas (judul yang diganti tiap
 /// putaran) tinggal di `malloc`, jadi tetap utuh di bawah `JRG_ARENA_RACUN=1`. Tanpa pemulihan harus kehabisan 64 MiB.
 #[test]

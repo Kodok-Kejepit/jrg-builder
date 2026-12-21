@@ -13,6 +13,7 @@ const RUANG_MURNI: &[&str] = &["math", "str"];
 /// Ruang builtin jembatan yang semua fungsinya biasa (tanpa callback): argumennya disalin ke `VmValue` milik pustaka jembatan
 /// (alokatornya `malloc` sendiri), hasilnya lahir lewat `jrg_alloc`. Tidak ada penunjuk arena yang ditahan sesudah panggilan.
 const JEMBATAN_MURNI: &[&str] = &["suara", "wokwok"];
+
 /// Bawaan yang MENAMPILKAN argumennya (bisa memanggil `to_string` milik program).
 const MERENDER: &[&str] = &["str", "wok", "wok_", "panik", "str::format", "str::pad_left", "str::pad_right", "str::center",
     "str::ljust", "str::rjust", "str::to_string"];
@@ -444,6 +445,8 @@ impl Codegen {
                     };
                 }
                 if JEMBATAN_MURNI.contains(&ns.as_str()) && self.unit_alias(ns).is_none() { return true; }
+                // Dijawab jembatan mini (murni, hasil di arena) — dulu loop `url::parse` tak pernah dipulihkan (AGI-20261217-01).
+                if inti::dilayani_mini(&nama) && self.unit_alias(ns).is_none() { return true; }
                 if matches!(ns.as_str(), "arr" | "dict") && self.unit_alias(ns).is_none() {
                     return !self.ada_hook() && OPERASI_WADAH.contains(&item.as_str());
                 }
