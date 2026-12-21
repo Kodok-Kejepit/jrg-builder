@@ -542,7 +542,7 @@ impl Codegen {
         if std::env::var_os("JRGC_TANPA_PULIH_SEBARIS").is_none() {
             self.ensure_extern("@jrg_teks_memo_p = external global ptr\n@jrg_teks_memo_l = external global i64\n\
                 @jrg_teks_memo_n = external global i64", "global.teks_memo");
-            self.ensure_extern("@jrg_pulih_cepat = external global i8\n@jrg_arena_gen = external global i64\n\
+            self.ensure_extern("@jrg_pulih_cepat = external global i8\n@jrg_arena_lantai_ada = external global i8\n@jrg_arena_gen = external global i64\n\
                 @jrg_titipan_n = external global i64\n@jrg_indeks_n = external global i64\n\
                 @jrg_char_cursor = external global ptr", "global.pulih_sebaris");
             if self.declared_externs.insert("jrg.pulih".to_string()) { self.tambah_definisi(DEFINISI_PULIH.to_string()); }
@@ -1069,7 +1069,10 @@ lambat:
 const DEFINISI_PULIH: &str = "define internal void @jrg.pulih(i64 %k, i64 %c) noinline nounwind {
 entry:
   %f = load i8, ptr @jrg_pulih_cepat
-  %boleh = icmp eq i8 %f, 1
+  %lt = load i8, ptr @jrg_arena_lantai_ada
+  %f1 = icmp eq i8 %f, 1
+  %l0 = icmp eq i8 %lt, 0
+  %boleh = and i1 %f1, %l0
   br i1 %boleh, label %cek, label %lambat
 cek:
   %pc = getelementptr [4 x i64], ptr @jrg_arena, i64 0, i64 3

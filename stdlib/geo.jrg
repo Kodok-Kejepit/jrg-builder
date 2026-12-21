@@ -1,0 +1,117 @@
+package std_geo
+
+// `geo` — koordinat bumi (derajat desimal, WGS84 dianggap bola berjari-jari `JARI_BUMI`): jarak, arah, titik tengah,
+// baca teks `"lat, lon"` dan tulis DMS. Bola, bukan elipsoid: galat jarak sampai ±0,5 %, cukup untuk "berapa jauh".
+
+/// Jari-jari rata-rata bumi (km, IUGG).
+pub const JARI_BUMI = 6371.0088
+
+/// Titik di permukaan bumi: lintang -90..90, bujur -180..180 (derajat).
+pub struct Titik {
+    pub lat: float,
+    pub lon: float,
+}
+
+fn _rad(d: float) -> float { return d * math::PI / 180.0 }
+
+fn _der(r: float) -> float { return r * 180.0 / math::PI }
+
+/// Titik dari lintang dan bujur; di luar rentang atau NaN gagal keras.
+pub fn titik(lat: float, lon: float) -> Titik {
+    if !(lat >= -90.0 && lat <= 90.0) { panik("geo::titik: lintang " + str(lat) + " di luar -90..90") }
+    if !(lon >= -180.0 && lon <= 180.0) { panik("geo::titik: bujur " + str(lon) + " di luar -180..180") }
+    return Titik { lat: lat, lon: lon }
+}
+
+/// Jarak lingkaran besar dalam km (rumus haversine, stabil untuk jarak kecil).
+pub fn jarak(a: Titik, b: Titik) -> float {
+    let dlat = _rad(b.lat - a.lat)
+    let dlon = _rad(b.lon - a.lon)
+    let s1 = math::sin(dlat / 2.0)
+    let s2 = math::sin(dlon / 2.0)
+    let h = s1 * s1 + math::cos(_rad(a.lat)) * math::cos(_rad(b.lat)) * s2 * s2
+    return 2.0 * JARI_BUMI * math::asin(math::sqrt(math::min(1.0, h)))
+}
+
+/// Arah awal dari `a` ke `b` dalam derajat searah jarum jam dari utara, 0 sampai di bawah 360.
+pub fn arah(a: Titik, b: Titik) -> float {
+    let p1 = _rad(a.lat)
+    let p2 = _rad(b.lat)
+    let dl = _rad(b.lon - a.lon)
+    let y = math::sin(dl) * math::cos(p2)
+    let x = math::cos(p1) * math::sin(p2) - math::sin(p1) * math::cos(p2) * math::cos(dl)
+    let d = _der(math::atan2(y, x))
+    return d < 0.0 $ d + 360.0 : d
+}
+
+/// Nama mata angin (8 arah) untuk sudut derajat: `"U"`, `"TL"`, `"T"`, `"TG"`, `"S"`, `"BD"`, `"B"`, `"BL"`.
+pub fn mata_angin(derajat: float) -> string {
+    let nama = ["U", "TL", "T", "TG", "S", "BD", "B", "BL"]
+    var d = derajat - math::floor(derajat / 360.0) * 360.0
+    let i = int(math::floor((d + 22.5) / 45.0)) % 8
+    return nama[i]
+}
+
+/// Titik tengah lingkaran besar antara `a` dan `b`.
+pub fn tengah(a: Titik, b: Titik) -> Titik {
+    let p1 = _rad(a.lat)
+    let p2 = _rad(b.lat)
+    let l1 = _rad(a.lon)
+    let dl = _rad(b.lon - a.lon)
+    let bx = math::cos(p2) * math::cos(dl)
+    let by = math::cos(p2) * math::sin(dl)
+    let p3 = math::atan2(math::sin(p1) + math::sin(p2), math::sqrt((math::cos(p1) + bx) * (math::cos(p1) + bx) + by * by))
+    var l3 = _der(l1 + math::atan2(by, math::cos(p1) + bx))
+    if l3 > 180.0 { l3 = l3 - 360.0 }
+    if l3 < -180.0 { l3 = l3 + 360.0 }
+    return Titik { lat: _der(p3), lon: l3 }
+}
+
+/// Baca `"-6.2, 106.8"` (lintang dulu, pemisah koma, spasi bebas): `Ok(Titik)` atau `Err(alasan)`.
+pub fn baca(teks: string) -> Result<Titik, string> {
+    let bagian = str::split(teks, ",")
+    if len(bagian) != 2 { return Err("`" + teks + "`: tulis `lintang, bujur` dipisah satu koma") }
+    let lat = str::trim(bagian[0])
+    let lon = str::trim(bagian[1])
+    let a = _pecahan(lat)
+    let b = _pecahan(lon)
+    if a.is_none() { return Err("lintang `" + lat + "` bukan angka") }
+    if b.is_none() { return Err("bujur `" + lon + "` bukan angka") }
+    let x = a.unwrap()
+    let y = b.unwrap()
+    if x < -90.0 || x > 90.0 { return Err("lintang " + lat + " di luar -90..90 (tertukar dengan bujur?)") }
+    if y < -180.0 || y > 180.0 { return Err("bujur " + lon + " di luar -180..180") }
+    return Ok(Titik { lat: x, lon: y })
+}
+
+fn _pecahan(s: string) -> Option<float> {
+    if s == "" { return None }
+    var titik = false
+    var digit = false
+    for i, c in s {
+        if (c == '-' || c == '+') && i == 0 { continue }
+        if c == '.' && !titik { titik = true; continue }
+        if c < '0' || c > '9' { return None }
+        digit = true
+    }
+    if !digit { return None }
+    return Some(float(str::starts_with(s, "+") $ s[1:len(s)] : s))
+}
+
+fn _dms(d: float, pos: string, neg: string) -> string {
+    let tanda = d < 0.0 $ neg : pos
+    let total = int(math::round(math::abs(d) * 36000.0))
+    let der = total / 36000
+    let men = (total % 36000) / 600
+    let det = total % 600
+    let s = str(det / 10) + "," + str(det % 10)
+    return str(der) + "°" + str(men) + "'" + s + "\" " + tanda
+}
+
+impl Titik {
+    /// Teks DMS, detik satu desimal: `6°10'30,0" LS 106°49'38,0" BT`.
+    pub fn dms(self) -> string { return _dms(self.lat, "LU", "LS") + " " + _dms(self.lon, "BT", "BB") }
+
+    /// Teks `lat, lon` enam desimal (±0,1 m).
+    pub fn to_string(self) -> string { return str::format("{:.6}, {:.6}", self.lat, self.lon) }
+}

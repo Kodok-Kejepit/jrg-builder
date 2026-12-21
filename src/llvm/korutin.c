@@ -129,9 +129,13 @@ static char *jrg_ko_wasm_stack(JrgKo *k);
 static void jrg_ko_wasm_lepas(JrgKo *k);
 #endif
 
+void jrg_arena_lantai_catat(void);
+
 static void jrg_ko_pindah(JrgKo *ke) {
     JrgKo *dari = jrg_ko_kini;
     if (ke == dari) return;
+    // Arena dipakai bersama: pemulihan sebuah loop tidak boleh turun di bawah posisi ini (`jrg_arena_lantai_catat`).
+    jrg_arena_lantai_catat();
     if (ke->pilih == 0) jrg_ko_jaman++;
     dari->tunda = jrg_tunda_kini;
     jrg_tunda_kini = ke->tunda;

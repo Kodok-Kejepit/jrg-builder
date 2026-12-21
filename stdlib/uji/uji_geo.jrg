@@ -1,0 +1,42 @@
+package main
+import "std/geo"
+
+fn dekat(a: float, b: float, tol: float) -> bool { return math::abs(a - b) <= tol }
+
+fn test_jarak_arah() {
+    let jkt = geo::titik(-6.2, 106.816666)
+    let sby = geo::titik(-7.2575, 112.752088)
+    assert(dekat(geo::jarak(jkt, sby), 663.0, 3.0))
+    assert_eq(geo::jarak(jkt, jkt), 0.0)
+    let a = geo::titik(0.0, 0.0)
+    assert(dekat(geo::jarak(a, geo::titik(0.0, 180.0)), math::PI * geo::JARI_BUMI, 0.001))
+    assert(dekat(geo::arah(a, geo::titik(1.0, 0.0)), 0.0, 1e-9))
+    assert(dekat(geo::arah(a, geo::titik(0.0, 1.0)), 90.0, 1e-9))
+    assert(dekat(geo::arah(a, geo::titik(-1.0, 0.0)), 180.0, 1e-9))
+    assert(dekat(geo::arah(a, geo::titik(0.0, -1.0)), 270.0, 1e-9))
+    assert_eq(geo::mata_angin(geo::arah(jkt, sby)), "T")
+    assert_eq(geo::mata_angin(359.0), "U")
+    assert_eq(geo::mata_angin(-45.0), "BL")
+    assert_eq(geo::mata_angin(225.0), "BD")
+}
+
+fn test_tengah() {
+    let m = geo::tengah(geo::titik(0.0, 10.0), geo::titik(0.0, 20.0))
+    assert(dekat(m.lat, 0.0, 1e-9))
+    assert(dekat(m.lon, 15.0, 1e-9))
+    let n = geo::tengah(geo::titik(0.0, 170.0), geo::titik(0.0, -170.0))
+    assert(dekat(math::abs(n.lon), 180.0, 1e-9))
+}
+
+fn test_baca_tulis() {
+    let t = geo::baca(" -6.175392 , 106.827153 ").unwrap()
+    assert_eq(t.to_string(), "-6.175392, 106.827153")
+    assert_eq(geo::titik(-6.175, 106.8272222).dms(), "6°10'30,0\" LS 106°49'38,0\" BT")
+    assert(str::contains(geo::baca("106.8, -6.2").unwrap_err(), "tertukar"))
+    assert(str::contains(geo::baca("1, 2, 3").unwrap_err(), "satu koma"))
+    assert(str::contains(geo::baca("abc, 2").unwrap_err(), "lintang `abc`"))
+    assert(str::contains(geo::baca("1, 1e5").unwrap_err(), "bujur `1e5`"))
+    assert(str::contains(geo::baca("1, 190").unwrap_err(), "-180..180"))
+    assert(str::contains(tangkap(|| geo::titik(91.0, 0.0)).unwrap_err().pesan, "lintang"))
+    assert(str::contains(tangkap(|| geo::titik(math::NAN, 0.0)).unwrap_err().pesan, "lintang"))
+}

@@ -85,21 +85,42 @@ pub static mut jrg_pulih_cepat: u8 = 0;
 
 struct TitikArena { kursor: usize, chunk: usize }
 
+/// Lantai arena: posisinya saat korutin terakhir berpindah (`jrg_ko_pindah`). Arena dipakai bersama semua korutin, jadi
+/// memori di atas titik simpan sebuah loop bisa milik korutin lain yang berjalan selagi loop itu menunggu (panggilan
+/// jembatan di thread pembantu) — pemulihan tidak pernah turun di bawahnya. 1 = jalur pemulihan sebaris di IR tak dipakai.
+#[no_mangle]
+pub static mut jrg_arena_lantai_ada: u8 = 0;
+static mut LANTAI: TitikArena = TitikArena { kursor: 0, chunk: 0 };
+
+#[no_mangle]
+pub unsafe extern "C" fn jrg_arena_lantai_catat() {
+    let a = &*core::ptr::addr_of!(ARENA);
+    LANTAI = TitikArena { kursor: a.kursor, chunk: a.chunk };
+    jrg_arena_lantai_ada = 1;
+}
+
 /// Ujung putaran loop yang MENGALOKASI (IR sudah membandingkan kursor dan chunk-nya dengan titik simpan): semua yang
 /// dialokasi sesudah `(kursor, chunk)` sampah. Dipancarkan di badan yang terbukti tidak meloloskan nilai berpenyangga
 /// (`codegen_arena.rs`).
 #[no_mangle]
 pub unsafe extern "C" fn jrg_arena_pulih_ke(kursor: usize, chunk: usize) {
-    let t = TitikArena { kursor, chunk };
+    let mut t = TitikArena { kursor, chunk };
     // Arena cadangan (memori sudah habis) tidak pernah dipulihkan: programnya sedang melapor lalu berhenti.
     if CADANGAN_TERPAKAI { return; }
     if jrg_pulih_cepat == 0 { jrg_pulih_cepat = if racun_arena() { 2 } else { 1 }; }
     let a = &mut *core::ptr::addr_of_mut!(ARENA);
+    // Korutin lain sempat berjalan sejak titik itu: yang di bawah lantai bisa miliknya — pulihkan cuma sampai lantai.
+    if jrg_arena_lantai_ada != 0 {
+        let l = &*core::ptr::addr_of!(LANTAI);
+        if l.chunk != 0 && (l.chunk != t.chunk || l.kursor > t.kursor) && di_atas_titik(l.kursor, a, t.kursor, t.chunk) {
+            t = TitikArena { kursor: l.kursor, chunk: l.chunk };
+        }
+    }
     if a.chunk == t.chunk && a.kursor == t.kursor { return; }
     RUANG_GEN += 1;
     let titipan = jrg_titipan_n != 0;
-    if jrg_indeks_n != 0 { jrg_peta_indeks_pulih(kursor, chunk); }
-    if titipan { jrg_titipan_pulih(kursor, chunk); }
+    if jrg_indeks_n != 0 { jrg_peta_indeks_pulih(t.kursor, t.chunk); }
+    if titipan { jrg_titipan_pulih(t.kursor, t.chunk); }
     let racun = racun_arena();
     if a.chunk == t.chunk {
         if racun && t.kursor < a.kursor { core::ptr::write_bytes(t.kursor as *mut u8, 0xDB, a.kursor - t.kursor); }
