@@ -73,6 +73,8 @@ typedef struct JrgKo {
     // Pemilik logis: korutin yang dibuat `tangkap`/`jrg_masa_lindung` bertindak atas nama pemanggilnya (kunci, aktor
     // jembatan), seperti di dua mesin ber-thread yang menjalankannya di thread yang sama (AGI-20261119-13/20261120-17).
     struct JrgKo *wakil;
+    // Lantai arena miliknya dan posisi arena saat ia terakhir pergi (`jrg_arena_lantai_pindah`).
+    uintptr_t lantai[4];
     int tunggu;              // badan `tangkap` yang sedang menunggu channel/kunci/hasil (ada di `jrg_ko_penunggu`)
     int buntu;               // kebuntuan ditemukan selagi ia menunggu: tunggunya jadi galat
     struct JrgKo *tunggu_next;
@@ -129,13 +131,13 @@ static char *jrg_ko_wasm_stack(JrgKo *k);
 static void jrg_ko_wasm_lepas(JrgKo *k);
 #endif
 
-void jrg_arena_lantai_catat(void);
+void jrg_arena_lantai_pindah(uintptr_t (*keluar)[4], const uintptr_t (*masuk)[4]);
 
 static void jrg_ko_pindah(JrgKo *ke) {
     JrgKo *dari = jrg_ko_kini;
     if (ke == dari) return;
-    // Arena dipakai bersama: pemulihan sebuah loop tidak boleh turun di bawah posisi ini (`jrg_arena_lantai_catat`).
-    jrg_arena_lantai_catat();
+    // Arena dipakai bersama: lantai pemulihan per korutin (`jrg_arena_lantai_pindah`).
+    jrg_arena_lantai_pindah(&dari->lantai, (const uintptr_t (*)[4])&ke->lantai);
     if (ke->pilih == 0) jrg_ko_jaman++;
     dari->tunda = jrg_tunda_kini;
     jrg_tunda_kini = ke->tunda;
@@ -603,6 +605,12 @@ static int jrg_ch_ke_tawaran(JrgChan *c, const void *v);
 
 static void jrg_ch_panik(const char *s) { jrg_panic((const unsigned char *)s, (int64_t)strlen(s)); }
 
+static char *jrg_ch_pesan_ruang(int64_t n) {
+    char *b = malloc((size_t)n);
+    if (b == 0) jrg_ch_panik("memori habis: penyangga channel");
+    return b;
+}
+
 void *jrg_chan_new(int64_t kap, int64_t esize) {
     // Ditolak seperti acuan; dulu diam-diam jadi 0 (AGI-20261119-12).
     if (kap < 0) {
@@ -615,7 +623,9 @@ void *jrg_chan_new(int64_t kap, int64_t esize) {
     c->kap = kap;
     c->esize = esize;
     c->ruang = kap < 8 ? kap : 8;
-    c->buf = jrg_alloc((c->ruang > 0 ? c->ruang : 1) * (esize > 0 ? esize : 1), 8);
+    // Penyangga di `malloc`, bukan arena: ia tumbuh saat `send` (mungkin di loop yang dipulihkan) sementara channelnya
+    // lahir di luar loop — penyangga baru di arena ikut terbebas oleh pemulihan (handle pesan jadi sampah, SIGSEGV).
+    c->buf = jrg_ch_pesan_ruang((c->ruang > 0 ? c->ruang : 1) * (esize > 0 ? esize : 1));
     return c;
 }
 
@@ -659,9 +669,10 @@ static void jrg_ch_tumbuh(JrgChan *c) {
     int64_t baru = c->ruang > c->kap / 2 ? c->kap : c->ruang * 2;
     int64_t es = c->esize > 0 ? c->esize : 1;
     if (baru > INT64_MAX / es) jrg_ch_panik("memori habis: kapasitas channel melebihi alamat yang ada");
-    char *b = jrg_alloc(baru * es, 8);
+    char *b = jrg_ch_pesan_ruang(baru * es);
     for (int64_t i = 0; i < c->n; i++)
         jrg_ch_salin(b + i * c->esize, c->buf + ((c->kepala + i) % c->ruang) * c->esize, (size_t)c->esize);
+    free(c->buf);
     c->buf = b;
     c->ruang = baru;
     c->kepala = 0;

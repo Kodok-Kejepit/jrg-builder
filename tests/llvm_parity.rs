@@ -2623,6 +2623,36 @@ fn loop_pembawa_dievakuasi() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// #1532 (AGI-20261217-02): produsen–konsumen channel 50 ribu pesan ±1 KB muat 64 MiB (dulu 96 MB); tanpa pemulihan
+/// harus kehabisan, supaya tes ini bisa gagal.
+#[test]
+fn produsen_konsumen_channel_dipulihkan() {
+    if lewati_tanpa_clang("produsen_konsumen_channel_dipulihkan") { return; }
+    if std::env::var("JRGC_BATAS_MEMORI").is_ok_and(|v| v.trim().is_empty()) {
+        eprintln!("lewati: tanpa batas memori (sapuan sanitizer)");
+        return;
+    }
+    let src = "package main\npub fn main() {\n    let pad = str::repeat(\"0123456789abcdef\", 60)\n    let ch = make_chan(string, 16)\n    let done = make_chan(int, 1)\n    spawn {\n        var total = 0\n        for i in 0..50000 {\n            let msg = <- ch\n            total += len(msg)\n        }\n        done <- total\n    }\n    for i in 0..50000 { ch <- (pad + str(i)) }\n    wok(\"chan_total:\", <- done)\n}\n";
+    let dir = dir_uji("chan_arena");
+    let file = dir.join("uji.jrg");
+    std::fs::write(&file, src).unwrap();
+    let jalan = |tanpa: bool| {
+        let mut c = Command::new(jrgc());
+        c.arg(&file).arg("--emit-llvm").arg("-o").arg(dir.join(if tanpa { "mati.bin" } else { "baru.bin" }))
+            .env("JRG_SOPAN", "1").env("JRGC_BATAS_MEMORI", "64").env("JRG_ARENA_RACUN", "1");
+        if tanpa { c.env("JRGC_TANPA_PULIH_ARENA", "1"); }
+        c.output().unwrap()
+    };
+    let baru = jalan(false);
+    assert!(baru.status.success(), "dengan pemulihan arena harus muat 64 MiB:\n{}", String::from_utf8_lossy(&baru.stderr));
+    assert_eq!(String::from_utf8_lossy(&baru.stdout).trim(), "chan_total: 48238890");
+    let mati = jalan(true);
+    assert!(!mati.status.success() && String::from_utf8_lossy(&mati.stderr).contains("memori habis"),
+        "tanpa pemulihan arena program ini seharusnya melewati 64 MiB — instrumennya tidak membuktikan apa-apa:\n{}",
+        String::from_utf8_lossy(&mati.stderr));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// #1527 (AGI-20261217-01): loop yang memanggil builtin jembatan mini (`url::parse`) dipulihkan — dulu tidak pernah,
 /// 30 ribu putaran 269 MB lawan VM 15 MB. Tanpa pemulihan harus kehabisan 64 MiB, supaya tes ini bisa gagal.
 #[test]

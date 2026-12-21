@@ -92,10 +92,20 @@ struct TitikArena { kursor: usize, chunk: usize }
 pub static mut jrg_arena_lantai_ada: u8 = 0;
 static mut LANTAI: TitikArena = TitikArena { kursor: 0, chunk: 0 };
 
+/// Perpindahan korutin: yang pergi (`keluar`) menyimpan lantainya dan posisi arena; lantai jadi posisi itu. Yang datang
+/// (`masuk`), kalau puncak arena masih di posisi ia pergi (tak ada memori lain di atasnya), mendapat lantainya sendiri
+/// lagi. Tata letak: [kursor, chunk] lantai, [kursor, chunk] posisi saat pergi.
 #[no_mangle]
-pub unsafe extern "C" fn jrg_arena_lantai_catat() {
+pub unsafe extern "C" fn jrg_arena_lantai_pindah(keluar: *mut [usize; 4], masuk: *const [usize; 4]) {
     let a = &*core::ptr::addr_of!(ARENA);
-    LANTAI = TitikArena { kursor: a.kursor, chunk: a.chunk };
+    let l = &*core::ptr::addr_of!(LANTAI);
+    *keluar = [l.kursor, l.chunk, a.kursor, a.chunk];
+    let m = &*masuk;
+    LANTAI = if m[2] == a.kursor && m[3] == a.chunk && m[3] != 0 {
+        TitikArena { kursor: m[0], chunk: m[1] }
+    } else {
+        TitikArena { kursor: a.kursor, chunk: a.chunk }
+    };
     jrg_arena_lantai_ada = 1;
 }
 
@@ -283,8 +293,77 @@ unsafe fn perlu_pindah(p: usize) -> bool {
     match e.fase {
         1 => di_atas_titik(p, &e.utama, e.titik_kursor, e.titik_chunk),
         2 => di_samping(p, &e.samping),
+        // Pesan channel keluar: semua penyangga yang belum ada di arena pesan disalin ke sana.
+        3 => p != 0 && !di_samping(p, &*core::ptr::addr_of!(ARENA)),
+        // Pesan masuk: yang ada di rantai arena pesan disalin ke arena penerima.
+        4 => di_rantai(p, PESAN_KEPALA),
         _ => false,
     }
+}
+
+/// `p` di dalam rantai chunk yang kepalanya `c` (tiap kepala: chunk sebelumnya, lalu ujungnya)?
+unsafe fn di_rantai(p: usize, mut c: usize) -> bool {
+    while c != 0 {
+        if p >= c + 16 && p < *((c + 8) as *const usize) { return true; }
+        c = *(c as *const usize);
+    }
+    false
+}
+
+unsafe fn lepas_rantai(mut c: usize) {
+    while c != 0 {
+        let lama = c;
+        c = *(lama as *const usize);
+        free(lama as *mut u8);
+    }
+}
+
+// ── pesan channel (arena-rancangan E5b): nilai yang dikirim disalin-dalam ke arena kecil miliknya sendiri, lalu ke
+// arena penerima saat diterima — tidak pernah menunjuk arena pengirim, jadi loop pengirim boleh dipulihkan. ──
+static mut PESAN_ASAL: Arena = Arena { kursor: 0, ujung: 0, terakhir: 0, chunk: 0 };
+static mut PESAN_KEPALA: usize = 0;
+
+/// Mulai menyalin pesan keluar: alokasi berikutnya masuk arena pesan baru (penjelajah `@evak` di IR yang menyalin).
+#[no_mangle]
+pub unsafe extern "C" fn jrg_pesan_mulai() {
+    let e = &mut *core::ptr::addr_of_mut!(EVAK);
+    e.fase = 3;
+    e.gagal = false;
+    PESAN_ASAL = ARENA;
+    ARENA = Arena { kursor: 0, ujung: 0, terakhir: 0, chunk: 0 };
+}
+
+/// Akhir salin keluar: arena asal kembali; jawabannya kepala rantai pesan (0 = tak ada penyangga), atau 1 kalau ada yang
+/// tak bisa disalin (lingkungan closure) — rantainya dilepas dan pengirim mengirim nilai aslinya seperti dulu.
+#[no_mangle]
+pub unsafe extern "C" fn jrg_pesan_selesai() -> usize {
+    let e = &mut *core::ptr::addr_of_mut!(EVAK);
+    let kepala = ARENA.chunk;
+    ARENA = PESAN_ASAL;
+    e.fase = 0;
+    if e.gagal { e.gagal = false; lepas_rantai(kepala); return 1; }
+    kepala
+}
+
+/// Mulai menyalin pesan masuk (`h` dari `jrg_pesan_selesai`, bukan 0/1): ke arena penerima yang sedang jalan.
+#[no_mangle]
+pub unsafe extern "C" fn jrg_pesan_masuk_mulai(h: usize) {
+    PESAN_KEPALA = h;
+    (*core::ptr::addr_of_mut!(EVAK)).fase = 4;
+}
+
+/// Percobaan kirim yang tak terkirim (`ok` bukan 1): salinan pesannya dilepas.
+#[no_mangle]
+pub unsafe extern "C" fn jrg_pesan_batal(ok: i32, h: usize) {
+    if ok != 1 && h > 1 { lepas_rantai(h); }
+}
+
+/// Pesan selesai dipakai (sudah disalin masuk, atau tak jadi terkirim): rantainya dilepas.
+#[no_mangle]
+pub unsafe extern "C" fn jrg_pesan_lepas(h: usize) {
+    (*core::ptr::addr_of_mut!(EVAK)).fase = 0;
+    PESAN_KEPALA = 0;
+    if h > 1 { lepas_rantai(h); }
 }
 
 /// Salin `n` bita dari `p` ke arena yang sedang dipakai kalau `p` harus dipindah; selain itu `p` apa adanya.
@@ -645,6 +724,8 @@ impl BumpAllocator {
         let perlu = size + align;
         let lebih = if perlu < RUANG_LEBIH_MAKS { perlu } else { RUANG_LEBIH_MAKS };
         let besar = if perlu > UKURAN_CHUNK { perlu + lebih } else { UKURAN_CHUNK };
+        // Arena pesan channel: kecil (satu pesan), supaya channel penuh berkapasitas besar tak memesan 1 MiB per pesan.
+        let besar = if (*core::ptr::addr_of!(EVAK)).fase == 3 { perlu.saturating_mul(2).max(256) } else { besar };
         // 16 bita kepala: awal chunk sebelumnya (`Arena::chunk`).
         let besar = besar + 16;
         let blok = malloc(besar);

@@ -37,7 +37,7 @@ impl Codegen {
         };
         self.ensure_extern("declare ptr @jrg_chan_new(i64, i64)", "jrg_chan_new");
         let r = self.fresh("chan.");
-        self.emit(format!("{} = call ptr @jrg_chan_new(i64 {}, i64 {})", r, cap_v.text, self.types.sizeof(&ety)));
+        self.emit(format!("{} = call ptr @jrg_chan_new(i64 {}, i64 {})", r, cap_v.text, self.ukuran_elemen_chan(&ety)));
         Ok(Val { text: r, ty: JrgType::Chan(Box::new(ety)) })
     }
 
@@ -76,8 +76,9 @@ impl Codegen {
     pub fn codegen_send(&mut self, chan: &Expr, val: &Expr, span: Span) -> Result<Val, String> {
         let (cv, ety) = self.chan_dari(chan, "`<-` (kirim)", span)?;
         let vp = self.kirim_ke(&cv, &ety, val)?;
+        let (buf, _) = self.kemas_pesan(&vp, &ety);
         self.ensure_extern("declare void @jrg_chan_send(ptr, ptr, i64)", "jrg_chan_send");
-        self.emit(format!("call void @jrg_chan_send(ptr {}, ptr {}, i64 {})", cv.text, vp, self.types.sizeof(&ety)));
+        self.emit(format!("call void @jrg_chan_send(ptr {}, ptr {}, i64 {})", cv.text, buf, self.ukuran_elemen_chan(&ety)));
         Ok(Val::unit())
     }
 
@@ -93,9 +94,10 @@ impl Codegen {
             self.emit(format!("call void @jrg_chan_recv(ptr {}, ptr {}, i64 0)", cv.text, slot));
             return Ok(self.load_place(&slot, &JrgType::Any));
         }
-        let slot = self.alloca_typed("recv.", &ety);
+        let slot = self.slot_terima("recv.", &ety);
         self.ensure_extern("declare void @jrg_chan_recv(ptr, ptr, i64)", "jrg_chan_recv");
-        self.emit(format!("call void @jrg_chan_recv(ptr {}, ptr {}, i64 {})", cv.text, slot, self.types.sizeof(&ety)));
+        self.emit(format!("call void @jrg_chan_recv(ptr {}, ptr {}, i64 {})", cv.text, slot, self.ukuran_elemen_chan(&ety)));
+        self.buka_pesan(&slot, &ety);
         Ok(self.load_place(&slot, &ety))
     }
 
@@ -390,7 +392,7 @@ impl Codegen {
         if args.len() != aritas { return None; }
         Some((|| {
             let (cv, ety) = self.chan_dari(&args[0], &format!("`chan::{}`", nama), span)?;
-            let esize = self.types.sizeof(&ety);
+            let esize = self.ukuran_elemen_chan(&ety);
             let bool_dari = |cg: &mut Self, r: String, lebar: &str| {
                 let b = cg.fresh("chb.");
                 cg.emit(format!("{} = icmp ne {} {}, 0", b, lebar, r));
@@ -410,19 +412,21 @@ impl Codegen {
                 "has_value" => { let r = self.chan_info(&cv, 3); Ok(bool_dari(self, r, "i64")) }
                 "try_send" => {
                     let vp = self.kirim_ke(&cv, &ety, &args[1])?;
+                    let (buf, h) = self.kemas_pesan(&vp, &ety);
                     self.ensure_extern("declare i32 @jrg_chan_try_send(ptr, ptr, i64)", "jrg_chan_try_send");
                     let r = self.fresh("cts.");
-                    self.emit(format!("{} = call i32 @jrg_chan_try_send(ptr {}, ptr {}, i64 {})", r, cv.text, vp, esize));
+                    self.emit(format!("{} = call i32 @jrg_chan_try_send(ptr {}, ptr {}, i64 {})", r, cv.text, buf, esize));
+                    self.batal_pesan(&r, &h);
                     let ok = Expr::Tuple { elems: Vec::new(), span };
                     self.hasil_coba(&r, &JrgType::Unit, ok,
                         "channel penuh, kirim akan block (would block)", "channel sudah ditutup: tidak ada penerima", span)
                 }
                 _ => {
-                    let slot = self.alloca_typed("ctr.", &ety);
-                    self.emit(format!("store {} zeroinitializer, ptr {}", ety.llvm_ty(), slot));
+                    let slot = self.slot_terima("ctr.", &ety);
                     self.ensure_extern("declare i32 @jrg_chan_try_recv(ptr, ptr, i64)", "jrg_chan_try_recv");
                     let r = self.fresh("ctr.");
                     self.emit(format!("{} = call i32 @jrg_chan_try_recv(ptr {}, ptr {}, i64 {})", r, cv.text, slot, esize));
+                    self.buka_pesan(&slot, &ety);
                     let isi = self.lokal_sementara(slot, ety.clone(), span);
                     self.hasil_coba(&r, &ety, isi,
                         "channel kosong, terima akan block (would block)", "channel sudah ditutup: tidak ada pengirim", span)
@@ -584,20 +588,22 @@ impl Codegen {
             if j_slot.is_some() { self.start_block(coba[ke].clone()); }
             match case {
                 SelectCase::Recv { names, body, is_decl, span, .. } => {
-                    let slot = self.alloca_typed("selrv.", ety);
+                    let slot = self.slot_terima("selrv.", ety);
                     let ok = self.fresh("selok.");
+                    let ukuran = self.ukuran_elemen_chan(ety);
                     if let (Some(p), Some(d)) = (&pilih, &dari) {
                         self.ensure_extern("declare i32 @jrg_pilih_terima(ptr, ptr, ptr, ptr, i64)", "jrg_pilih_terima");
                         self.emit(format!("{} = call i32 @jrg_pilih_terima(ptr {}, ptr {}, ptr {}, ptr {}, i64 {})",
-                            ok, p, d, cv.text, slot, self.types.sizeof(ety)));
+                            ok, p, d, cv.text, slot, ukuran));
                     } else {
-                        self.emit(format!("{} = call i32 @jrg_chan_try_recv(ptr {}, ptr {}, i64 {})", ok, cv.text, slot, self.types.sizeof(ety)));
+                        self.emit(format!("{} = call i32 @jrg_chan_try_recv(ptr {}, ptr {}, i64 {})", ok, cv.text, slot, ukuran));
                     }
                     self.tolak_tertutup(&ok, crate::antrean::PESAN_TERIMA_TERTUTUP);
                     let okb = self.fresh("selokb.");
                     self.emit(format!("{} = icmp eq i32 {}, 1", okb, ok));
                     self.terminate(format!("br i1 {}, label %{}, label %{}", okb, body_lbl, gagal_lbl));
                     self.start_block(body_lbl);
+                    self.buka_pesan(&slot, ety);
                     self.pilih_lepas(&pilih, &kanal_terima);
                     self.push_scope();
                     if let Some(n) = names.first() {
@@ -626,13 +632,17 @@ impl Codegen {
                 SelectCase::Send { body, .. } => {
                     let vp = vp.clone().unwrap_or_default();
                     let ok = self.fresh("selsok.");
+                    // Tiap percobaan mengemas salinan pesannya sendiri; yang tidak terkirim dilepas lagi.
+                    let (buf, h) = self.kemas_pesan(&vp, ety);
+                    let ukuran = self.ukuran_elemen_chan(ety);
                     if let (Some(p), Some(d)) = (&pilih, &dari) {
                         self.ensure_extern("declare i32 @jrg_pilih_kirim(ptr, ptr, ptr, ptr, i64)", "jrg_pilih_kirim");
                         self.emit(format!("{} = call i32 @jrg_pilih_kirim(ptr {}, ptr {}, ptr {}, ptr {}, i64 {})",
-                            ok, p, d, cv.text, vp, self.types.sizeof(ety)));
+                            ok, p, d, cv.text, buf, ukuran));
                     } else {
-                        self.emit(format!("{} = call i32 @jrg_chan_try_send(ptr {}, ptr {}, i64 {})", ok, cv.text, vp, self.types.sizeof(ety)));
+                        self.emit(format!("{} = call i32 @jrg_chan_try_send(ptr {}, ptr {}, i64 {})", ok, cv.text, buf, ukuran));
                     }
+                    self.batal_pesan(&ok, &h);
                     self.tolak_tertutup(&ok, crate::antrean::PESAN_KIRIM_TERTUTUP);
                     let okb = self.fresh("selsokb.");
                     self.emit(format!("{} = icmp eq i32 {}, 1", okb, ok));
@@ -672,5 +682,96 @@ impl Codegen {
         }
         self.start_block(end_lbl);
         Ok(())
+    }
+}
+
+impl Codegen {
+    /// Elemen channel ini dikirim sebagai PESAN (arena-rancangan E5b): salinan dalam di arena kecil miliknya + handle
+    /// 8 bita di ujung elemen, jadi tak pernah menunjuk arena pengirim. Semua jalur C menyalin `esize` bita, handle ikut.
+    pub(crate) fn chan_berpesan(&self, e: &JrgType) -> bool { self.perlu_jelajah(e) && self.evakuabel(e) }
+
+    fn ofs_handle_pesan(&self, e: &JrgType) -> u64 { (self.types.sizeof(e) + 7) / 8 * 8 }
+
+    pub(crate) fn ukuran_elemen_chan(&self, e: &JrgType) -> u64 {
+        if self.chan_berpesan(e) { self.ofs_handle_pesan(e) + 8 } else { self.types.sizeof(e) }
+    }
+
+    fn pastikan_extern_pesan(&mut self) {
+        for (d, n) in [("declare void @jrg_pesan_mulai()", "jrg_pesan_mulai"), ("declare i64 @jrg_pesan_selesai()", "jrg_pesan_selesai"),
+                       ("declare void @jrg_pesan_masuk_mulai(i64)", "jrg_pesan_masuk_mulai"), ("declare void @jrg_pesan_lepas(i64)", "jrg_pesan_lepas"),
+                       ("declare void @jrg_pesan_batal(i32, i64)", "jrg_pesan_batal"), ("declare ptr @jrg_evak_salin(ptr, i64)", "jrg_evak_salin"),
+                       ("declare void @jrg_evak_cek(ptr)", "jrg_evak_cek"),
+                       ("declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)", "llvm.memcpy.p0.p0.i64")] { self.ensure_extern(d, n); }
+    }
+
+    /// Nilai di `vp` jadi elemen pesan: `(penyangga, handle)`. Tak berpesan = `vp` apa adanya dan handle `0`.
+    pub(crate) fn kemas_pesan(&mut self, vp: &str, e: &JrgType) -> (String, String) {
+        if !self.chan_berpesan(e) { return (vp.to_string(), "0".to_string()); }
+        self.pastikan_extern_pesan();
+        let n = self.types.sizeof(e);
+        let buf = self.alloca_raw("pesan.", &format!("[{} x i8]", self.ukuran_elemen_chan(e)), Some(8));
+        self.emit(format!("call void @llvm.memcpy.p0.p0.i64(ptr {}, ptr {}, i64 {}, i1 false)", buf, vp, n));
+        self.emit("call void @jrg_pesan_mulai()".to_string());
+        self.evak_tempat(&buf, e);
+        self.kuras_evak_kotak();
+        let h = self.fresh("pesanh.");
+        self.emit(format!("{} = call i64 @jrg_pesan_selesai()", h));
+        // 1 = ada yang tak bisa disalin (lingkungan closure): nilai aslinya yang dikirim, tanpa pesan — seperti dulu.
+        let gagal = self.fresh("pesang.");
+        self.emit(format!("{} = icmp eq i64 {}, 1", gagal, h));
+        let (lg, lo, lj) = (self.fresh_label("pesan.asli."), self.fresh_label("pesan.ok."), self.fresh_label("pesan.jadi."));
+        self.terminate(format!("br i1 {}, label %{}, label %{}", gagal, lg, lo));
+        self.start_block(lg.clone());
+        self.emit(format!("call void @llvm.memcpy.p0.p0.i64(ptr {}, ptr {}, i64 {}, i1 false)", buf, vp, n));
+        self.terminate(format!("br label %{}", lj));
+        self.start_block(lo.clone());
+        self.terminate(format!("br label %{}", lj));
+        self.start_block(lj);
+        let hh = self.fresh("pesanhh.");
+        self.emit(format!("{} = phi i64 [ 0, %{} ], [ {}, %{} ]", hh, lg, h, lo));
+        let ph = self.fresh("pesanp.");
+        self.emit(format!("{} = getelementptr i8, ptr {}, i64 {}", ph, buf, self.ofs_handle_pesan(e)));
+        self.emit(format!("store i64 {}, ptr {}", hh, ph));
+        (buf, hh)
+    }
+
+    /// Percobaan kirim yang tidak terkirim (`ok` bukan 1): salinan pesannya dilepas.
+    pub(crate) fn batal_pesan(&mut self, ok: &str, h: &str) {
+        if h == "0" { return; }
+        self.emit(format!("call void @jrg_pesan_batal(i32 {}, i64 {})", ok, h));
+    }
+
+    /// Tempat terima: seukuran elemen pesan, dinolkan.
+    pub(crate) fn slot_terima(&mut self, awalan: &str, e: &JrgType) -> String {
+        if !self.chan_berpesan(e) {
+            let slot = self.alloca_typed(awalan, e);
+            self.emit(format!("store {} zeroinitializer, ptr {}", e.llvm_ty(), slot));
+            return slot;
+        }
+        let ty = format!("[{} x i8]", self.ukuran_elemen_chan(e));
+        let slot = self.alloca_raw(awalan, &ty, Some(8));
+        self.emit(format!("store {} zeroinitializer, ptr {}", ty, slot));
+        slot
+    }
+
+    /// Sesudah terima: pesan yang berhandle disalin ke arena penerima, lalu arena pesannya dilepas.
+    pub(crate) fn buka_pesan(&mut self, slot: &str, e: &JrgType) {
+        if !self.chan_berpesan(e) { return; }
+        self.pastikan_extern_pesan();
+        let ph = self.fresh("pesanp.");
+        self.emit(format!("{} = getelementptr i8, ptr {}, i64 {}", ph, slot, self.ofs_handle_pesan(e)));
+        let h = self.fresh("pesanh.");
+        self.emit(format!("{} = load i64, ptr {}", h, ph));
+        let ada = self.fresh("pesana.");
+        self.emit(format!("{} = icmp ugt i64 {}, 1", ada, h));
+        let (ls, la) = (self.fresh_label("pesan.masuk."), self.fresh_label("pesan.akhir."));
+        self.terminate(format!("br i1 {}, label %{}, label %{}", ada, ls, la));
+        self.start_block(ls);
+        self.emit(format!("call void @jrg_pesan_masuk_mulai(i64 {})", h));
+        self.evak_tempat(slot, e);
+        self.kuras_evak_kotak();
+        self.emit(format!("call void @jrg_pesan_lepas(i64 {})", h));
+        self.terminate(format!("br label %{}", la));
+        self.start_block(la);
     }
 }

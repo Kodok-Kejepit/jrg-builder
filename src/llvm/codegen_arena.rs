@@ -440,6 +440,30 @@ impl Codegen {
             // Closure: badan dan tangkapannya diperiksa penjaga tingkat program; lingkungannya yang terbawa ke luar
             // putaran membatalkan evakuasi (`jrg_evak_cek`).
             Expr::Closure { .. } => self.penjaga_program(),
+            // Kirim/terima (arena-rancangan E5b): yang lewat bukan penunjuk ke arena siapa pun — angka disalin bita,
+            // penyangga dikirim sebagai pesan bersalinan sendiri. Nilai yang bisa jatuh ke kirim-asli (closure,
+            // bertag) tetap ditolak. `make_chan`/`spawn`/`select` di badan tetap ditolak.
+            Expr::Send { chan, val, .. } => self.chan_aman_dipulihkan(chan) && self.expr_bersih(chan) && self.expr_bersih(val),
+            Expr::Recv { chan, .. } => self.chan_aman_dipulihkan(chan) && self.expr_bersih(chan),
+            _ => false,
+        }
+    }
+
+    fn chan_aman_dipulihkan(&self, chan: &Expr) -> bool {
+        let Some(JrgType::Chan(e)) = self.peek_expr_type(chan) else { return false };
+        !self.perlu_jelajah(&e) || (self.chan_berpesan(&e) && !self.ada_fn_atau_bertag(&e))
+    }
+
+    /// Memuat nilai fungsi atau nilai bertag di kedalaman mana pun (penyalinan pesannya bisa jatuh ke kirim-asli).
+    fn ada_fn_atau_bertag(&self, t: &JrgType) -> bool {
+        match t {
+            JrgType::Fn(..) | JrgType::Any | JrgType::Kotak(_) | JrgType::DictCampur(_) => true,
+            JrgType::Array(e, _) | JrgType::Slice(e) => self.ada_fn_atau_bertag(e),
+            JrgType::Tuple(ts) => ts.iter().any(|x| self.ada_fn_atau_bertag(x)),
+            JrgType::Dict(v) => self.ada_fn_atau_bertag(v),
+            JrgType::Struct(n) => self.types.structs.get(n).is_some_and(|l| l.fields.iter().any(|f| self.ada_fn_atau_bertag(&f.1))),
+            JrgType::Enum(n) => self.types.enums.get(n).is_some_and(|l| l.variants.iter()
+                .any(|x| x.payload.field_types().iter().any(|t| self.ada_fn_atau_bertag(t)))),
             _ => false,
         }
     }
@@ -805,7 +829,7 @@ impl Codegen {
     }
 
     /// Penjelajah evakuasi atas nilai di `tempat`: tiap penyangga yang harus pindah disalin dan penunjuknya diganti.
-    fn evak_tempat(&mut self, tempat: &str, ty: &JrgType) {
+    pub(crate) fn evak_tempat(&mut self, tempat: &str, ty: &JrgType) {
         match ty {
             JrgType::Str | JrgType::Slice(_) => {
                 let (pp, lp) = (self.fresh("evpp."), self.fresh("evlp."));
@@ -955,7 +979,7 @@ impl Codegen {
     }
 
     /// Nilai bertipe ini memuat penyangga (teks atau slice) di kedalaman mana pun?
-    fn perlu_jelajah(&self, t: &JrgType) -> bool {
+    pub(crate) fn perlu_jelajah(&self, t: &JrgType) -> bool {
         match t {
             JrgType::Str | JrgType::Slice(_) | JrgType::Fn(..) | JrgType::Any | JrgType::Kotak(_) => true,
             JrgType::Array(e, n) => *n > 0 && self.perlu_jelajah(e),
@@ -1043,7 +1067,7 @@ impl Codegen {
 
     /// Kuras daftar kerja `Kotak` di akhir sebuah fase evakuasi. Selalu: isi tipe buram yang memuat `Kotak` baru
     /// diketahui sesudah loop ini dipancarkan, dan evakuasi jarang (ambang 1 MiB).
-    fn kuras_evak_kotak(&mut self) {
+    pub(crate) fn kuras_evak_kotak(&mut self) {
         self.ensure_extern("declare void @jrg_evak_kuras()", "jrg_evak_kuras");
         self.emit("call void @jrg_evak_kuras()".to_string());
     }
