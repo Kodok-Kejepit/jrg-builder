@@ -12,7 +12,7 @@ const BAWAAN_MURNI: &[&str] = &["len", "str", "int", "float", "uint", "rune", "t
 const RUANG_MURNI: &[&str] = &["math", "str"];
 /// Ruang builtin jembatan yang semua fungsinya biasa (tanpa callback): argumennya disalin ke `VmValue` milik pustaka jembatan
 /// (alokatornya `malloc` sendiri), hasilnya lahir lewat `jrg_alloc`. Tidak ada penunjuk arena yang ditahan sesudah panggilan.
-const JEMBATAN_MURNI: &[&str] = &["suara", "wokwok", "re"];
+const JEMBATAN_MURNI: &[&str] = &["suara", "wokwok", "re", "crypto", "json"];
 /// Method HOF atas wadah bertipe pasti: hasilnya nilai baru, callback-nya diperiksa sebagai argumen (closure lewat
 /// penjaga program). Dulu loop `xs.map(|x| ..)` tak pernah dipulihkan (30 rb → 120 rb putaran: 16 → 60 MB).
 const HOF_WADAH: &[&str] = &["map", "filter", "reduce", "fold", "any", "all", "find", "each", "count_if", "flat_map",
@@ -101,6 +101,8 @@ impl Codegen {
     fn tipe_penerima(&self, obj: &Expr) -> Option<JrgType> {
         if let Some(t) = self.peek_expr_type(obj) { return Some(t); }
         match obj {
+            // Literal larik selalu wadah, walau jenis elemennya (struct) tak terbaca penebak tipe.
+            Expr::Array { .. } | Expr::ArrayRepeat { .. } => Some(JrgType::Slice(Box::new(JrgType::Any))),
             Expr::Ident(n, _) if self.lookup_local(n).is_none() && self.var_global.get(&self.k(n)).is_none() =>
                 self.tipe_lokal_badan.get(n).cloned().flatten(),
             Expr::Method { obj: o, method: m, .. } if matches!(m.as_str(), "map" | "filter" | "flat_map" | "sort_by"

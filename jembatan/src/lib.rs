@@ -66,10 +66,13 @@ const PESAN_MILIK_PROGRAM: &str = "nilai milik program (struct, enum, tuple, ata
 
 fn kotak(tag: i32, a: u64, b: u64) -> KotakAny { KotakAny { tag, sela: 0, a, b } }
 
-fn bocorkan(s: &str) -> (u64, u64) {
+/// Teks hasil jembatan di arena biner (`k.alloc`), seperti teks lain milik program: ikut dibebaskan pemulihan arena.
+/// Dulu `Box::leak` di heap pustaka, yang tak pernah dibebaskan (AGI-20261217-01). Cuma dipanggil di thread program.
+fn bocorkan(s: &str, k: &Kait) -> (u64, u64) {
     if s.is_empty() { return (1, 0); }
-    let b: &'static mut [u8] = Box::leak(s.as_bytes().to_vec().into_boxed_slice());
-    (b.as_ptr() as u64, b.len() as u64)
+    let p = (k.alloc)(s.len() as i64, 1);
+    unsafe { std::ptr::copy_nonoverlapping(s.as_ptr(), p, s.len()); }
+    (p as u64, s.len() as u64)
 }
 
 unsafe fn teks<'a>(p: u64, n: u64) -> &'a str {
@@ -396,7 +399,7 @@ unsafe fn ke_any(akar: &VmValue, k: &Kait) -> KotakAny {
             VmValue::F32(f) => kotak(13, (*f as f64).to_bits(), 0),
             VmValue::F128(x) => kotak(14, *x as u64, (*x >> 64) as u64),
             VmValue::Rune(c) => kotak(4, *c as u64, 0),
-            VmValue::Str(s) => { let (p, n) = bocorkan(s); kotak(5, p, n) }
+            VmValue::Str(s) => { let (p, n) = bocorkan(s, k); kotak(5, p, n) }
             VmValue::Array(a) => {
                 let isi = a.lock().unwrap_or_else(|p| p.into_inner()).to_vec();
                 let buf = (k.alloc)((isi.len().max(1) * 24) as i64, 8) as *mut KotakAny;
@@ -420,7 +423,7 @@ unsafe fn ke_any(akar: &VmValue, k: &Kait) -> KotakAny {
                 None => return x,
                 Some(Tulis::Arr(_, buf, i)) => { buf.add(*i - 1).write(x); }
                 Some(Tulis::Dict(isi, d, i)) => {
-                    let (kp, kl) = bocorkan(&isi[*i - 1].0);
+                    let (kp, kl) = bocorkan(&isi[*i - 1].0, k);
                     let pas = (k.dict_tempat)(&mut **d, LANGKAH, 8, kp as *const u8, kl as i64);
                     (pas.add(16) as *mut KotakAny).write(x);
                 }
@@ -471,7 +474,7 @@ pub unsafe extern "C" fn jrg_jembatan_panggil(
     #[cfg(target_os = "wasi")]
     let _jaga = JagaWasi::masuk();
     let nama = teks(nama as u64, nl as u64);
-    let gagal = |pesan: String| { let (p, l) = bocorkan(&jrgc::terjemah::t(&jrgc::ruang_tipe::bersih(&pesan))); kotak(5, p, l) };
+    let gagal = |pesan: String| { let (p, l) = bocorkan(&jrgc::terjemah::t(&jrgc::ruang_tipe::bersih(&pesan)), k); kotak(5, p, l) };
     // `::tampil` dan `::typeof`: tampilan dan nama tipe sebuah nilai titipan.
     // `::field`: `x.f` atas nilai titipan (struct milik `jrgc`, mis. `MousePos`).
     if nama == "::field" {
@@ -528,7 +531,7 @@ pub unsafe extern "C" fn jrg_jembatan_panggil(
                 _ => v.type_name().to_string(),
             }
         };
-        let (p, l) = bocorkan(&t);
+        let (p, l) = bocorkan(&t, k);
         out.write(kotak(5, p, l));
         return 0;
     }
@@ -616,7 +619,7 @@ fn batas_os() -> Option<(usize, usize)> {
 fn batas_os() -> Option<(usize, usize)> { None }
 
 unsafe fn tulis_hasil(nama: &str, hasil: Hasil, out: *mut KotakAny, k: &Kait) -> i32 {
-    let gagal = |pesan: String| { let (p, l) = bocorkan(&jrgc::terjemah::t(&jrgc::ruang_tipe::bersih(&pesan))); kotak(5, p, l) };
+    let gagal = |pesan: String| { let (p, l) = bocorkan(&jrgc::terjemah::t(&jrgc::ruang_tipe::bersih(&pesan)), k); kotak(5, p, l) };
     match hasil {
         Err(_) => { out.write(gagal(format!("`{}` panik di dalam jrgc — ini bug di jrgc, bukan di programmu", nama))); -1 }
         Ok(None) => { out.write(gagal(format!("`{}` tidak ada di pustaka standar", nama))); -1 }
