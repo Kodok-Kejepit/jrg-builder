@@ -357,6 +357,9 @@ pub struct Codegen {
     /// Slot kapasitas tiap variabel yang pernah ditumbuhkan di tempat: slot variabel -> slot
     /// `{ pemilik, kap }`. Lihat `codegen_tumbuh.rs`.
     pub(crate) kap_tumbuh: HashMap<String, String>,
+    /// Penjaga pemulihan arena: tipe lokal badan loop dari anotasinya (`var a: []int`) — lokal itu belum ada saat
+    /// badannya diperiksa. `None` = nama itu dideklarasikan dengan tipe berbeda (tidak diketahui).
+    pub(crate) tipe_lokal_badan: HashMap<String, Option<JrgType>>,
 
     /// `Option<T>` yang NAMANYA sudah dipakai penyimpul statis tapi tata letaknya belum
     /// didaftarkan; diwujudkan `wujudkan_opsi` sebelum tipe itu dipakai penurunan.
@@ -568,6 +571,7 @@ impl Codegen {
             pakai_sama_buram: false,
             pakai_aritas_buram: false,
             kap_tumbuh: HashMap::new(),
+            tipe_lokal_badan: HashMap::new(),
             opsi_tertunda: Default::default(),
             struct_instans: HashMap::new(),
             enum_instans: HashMap::new(),

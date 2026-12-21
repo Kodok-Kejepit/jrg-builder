@@ -12,7 +12,11 @@ const BAWAAN_MURNI: &[&str] = &["len", "str", "int", "float", "uint", "rune", "t
 const RUANG_MURNI: &[&str] = &["math", "str"];
 /// Ruang builtin jembatan yang semua fungsinya biasa (tanpa callback): argumennya disalin ke `VmValue` milik pustaka jembatan
 /// (alokatornya `malloc` sendiri), hasilnya lahir lewat `jrg_alloc`. Tidak ada penunjuk arena yang ditahan sesudah panggilan.
-const JEMBATAN_MURNI: &[&str] = &["suara", "wokwok"];
+const JEMBATAN_MURNI: &[&str] = &["suara", "wokwok", "re"];
+/// Method HOF atas wadah bertipe pasti: hasilnya nilai baru, callback-nya diperiksa sebagai argumen (closure lewat
+/// penjaga program). Dulu loop `xs.map(|x| ..)` tak pernah dipulihkan (30 rb → 120 rb putaran: 16 → 60 MB).
+const HOF_WADAH: &[&str] = &["map", "filter", "reduce", "fold", "any", "all", "find", "each", "count_if", "flat_map",
+    "sort_by", "sort_by_key", "zip_with", "find_index", "take_while", "skip_while", "partition", "group_by", "min_by", "max_by"];
 
 /// Bawaan yang MENAMPILKAN argumennya (bisa memanggil `to_string` milik program).
 const MERENDER: &[&str] = &["str", "wok", "wok_", "panik", "str::format", "str::pad_left", "str::pad_right", "str::center",
@@ -85,7 +89,57 @@ impl Codegen {
         // IR membaca `jrg_arena` sebagai `[4 x i64]`: cuma di sasaran berpenunjuk 8 bita.
         if self.options.ptr32 || self.types.lebar_ptr != 8 || std::env::var_os("JRGC_TANPA_PULIH_ARENA").is_some() { return false; }
         // Badan yang tidak mungkin mengalokasi (hitungan angka, `char_at`) tidak dibayar dua panggilan per putaran.
-        self.blok_mengalokasi(b) && self.blok_bersih(b, true)
+        self.tipe_lokal_badan.clear();
+        self.catat_tipe_lokal(b);
+        let hasil = self.blok_mengalokasi(b) && self.blok_bersih(b, true);
+        self.tipe_lokal_badan.clear();
+        hasil
+    }
+
+    /// Tipe penerima method untuk penjaga: penebak tipe, lalu anotasi lokal badan (bukan `var` modul), lalu rantai method
+    /// penghasil larik atas larik bertipe pasti (`xs.map(..).filter(..)`) — cukup untuk mengenali wadahnya.
+    fn tipe_penerima(&self, obj: &Expr) -> Option<JrgType> {
+        if let Some(t) = self.peek_expr_type(obj) { return Some(t); }
+        match obj {
+            Expr::Ident(n, _) if self.lookup_local(n).is_none() && self.var_global.get(&self.k(n)).is_none() =>
+                self.tipe_lokal_badan.get(n).cloned().flatten(),
+            Expr::Method { obj: o, method: m, .. } if matches!(m.as_str(), "map" | "filter" | "flat_map" | "sort_by"
+                | "sort_by_key" | "take_while" | "skip_while" | "push" | "concat" | "reverse" | "sort" | "sort_desc" | "take"
+                | "skip" | "drop" | "dedup" | "unique" | "flatten" | "rotate" | "insert" | "remove") =>
+                match self.tipe_penerima(o) {
+                    Some(JrgType::Slice(_) | JrgType::Array(..)) => Some(JrgType::Slice(Box::new(JrgType::Any))),
+                    _ => None,
+                },
+            _ => None,
+        }
+    }
+
+    /// Tipe lokal badan dari anotasinya, di blok mana pun badan ini; dua anotasi berbeda untuk satu nama = tak diketahui.
+    fn catat_tipe_lokal(&mut self, b: &Block) {
+        let mut catat = |cg: &mut Self, nama: &str, te: &Option<TypeExpr>| {
+            let ty = te.as_ref().and_then(|t| cg.tipe_dari_anotasi(t, &Default::default()));
+            let lama = cg.tipe_lokal_badan.get(nama).cloned();
+            let baru = match lama { None => ty, Some(l) if l == ty => ty, Some(_) => None };
+            cg.tipe_lokal_badan.insert(nama.to_string(), baru);
+        };
+        for s in &b.stmts {
+            match s {
+                Stmt::Var(v) => catat(self, &v.name, &v.ty),
+                Stmt::Let(l) => {
+                    if let Some(n) = super::codegen::pattern_simple_name(&l.pattern) { catat(self, &n, &l.ty); }
+                }
+                Stmt::Block(x) => self.catat_tipe_lokal(x),
+                Stmt::If(i) => {
+                    self.catat_tipe_lokal(&i.then);
+                    for (_, _, x) in &i.else_ifs { self.catat_tipe_lokal(x); }
+                    if let Some(x) = &i.else_ { self.catat_tipe_lokal(x); }
+                }
+                Stmt::While(w) => self.catat_tipe_lokal(&w.body),
+                Stmt::Loop(l) => self.catat_tipe_lokal(&l.body),
+                Stmt::For(ForStmt::Range { body, .. }) | Stmt::For(ForStmt::Classic { body, .. }) => self.catat_tipe_lokal(body),
+                _ => {}
+            }
+        }
     }
 
     /// Apakah badan ini MUNGKIN mengalokasi di arena? Yang pasti tidak: angka, perbandingan, baca indeks, `len`,
@@ -325,7 +379,7 @@ impl Codegen {
                 TemplatePart::Expr(x) => self.expr_bersih(x) && self.tampil_polos(x),
             }),
             Expr::Method { obj, method, args, .. } => {
-                let tipe = self.peek_expr_type(obj);
+                let tipe = self.tipe_penerima(obj);
                 // Pegangan kanvas: keadaannya di `malloc` (runtime "dua arena"), argumennya cuma dibaca.
                 if let Some(JrgType::Struct(nama)) = &tipe {
                     if nama == super::codegen_kanvas::LABEL_KANVAS {
@@ -372,7 +426,8 @@ impl Codegen {
                 }
                 let wadah = tipe.as_ref().is_some_and(|t| matches!(t, JrgType::Slice(_) | JrgType::Array(..) | JrgType::Dict(_)
                     | JrgType::Tuple(_) | JrgType::Enum(_)));
-                if wadah && !self.ada_hook() && (OPERASI_WADAH.contains(&method.as_str()) || METODE_MURNI.contains(&method.as_str())) {
+                if wadah && !self.ada_hook() && (OPERASI_WADAH.contains(&method.as_str()) || METODE_MURNI.contains(&method.as_str())
+                    || HOF_WADAH.contains(&method.as_str())) {
                     return self.expr_bersih(obj) && args.iter().all(|x| self.expr_bersih(x));
                 }
                 let polos = tipe.is_some_and(|t| Self::skalar(&t) || t == JrgType::Str);
