@@ -1194,7 +1194,7 @@ mod mode_kanvas {
             while n < 1500 && canvas::update(c) {\n if canvas::key_held(c, \"A\") { a = true }\n time::sleep_ms(10)\n n = n + 1\n}\n\
             wok(\"tombol A:\", a)\n").unwrap();
         let port = 47000 + (std::process::id() % 900) as u16;
-        let mut anak = Command::new(jrgc()).arg("w.jrg").arg("--sopan").current_dir(&d)
+        let anak = Command::new(jrgc()).arg("w.jrg").arg("--sopan").current_dir(&d)
             .env("JRG_KANVAS_PORT", port.to_string()).env_remove("DISPLAY").env_remove("WAYLAND_DISPLAY")
             .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped())
             .spawn().expect("jalankan");

@@ -59,6 +59,14 @@ fn kata(b: &[u8], o: usize) -> usize {
 }
 
 /// Posisi `o` (kelipatan `langkah`) tempat `pola` muncul di semua contoh pasangan (byte, pola).
+/// Isi tumpukan di bawah pemanggil diganti pola `i`, supaya byte celah sampel berikutnya berbeda antar-putaran.
+#[inline(never)]
+fn coret_tumpukan(i: u8) {
+    let mut b = [0u8; 4096];
+    for (k, x) in b.iter_mut().enumerate() { *x = (k as u8).wrapping_mul(37) ^ i.wrapping_mul(91); }
+    std::hint::black_box(&b);
+}
+
 fn posisi(contoh: &[(Vec<u8>, Vec<u8>)], langkah: usize) -> Option<usize> {
     let n = contoh.first()?.0.len();
     let mut cocok = (0..n).step_by(langkah).filter(|&o| contoh.iter().all(|(b, p)| b.get(o..o + p.len()) == Some(&p[..])));
@@ -114,7 +122,13 @@ fn temukan() -> Option<TataLetak> {
 
     let isi_int = posisi(&bulat.iter().zip(&bulat_isi).map(|(b, n)| (b.clone(), n.to_le_bytes().to_vec())).collect::<Vec<_>>(), 8)?;
     let isi_float = posisi(&pecahan.iter().zip(&pecahan_isi).map(|(b, x)| (b.clone(), x.to_bits().to_le_bytes().to_vec())).collect::<Vec<_>>(), 8)?;
-    let isi_bool = posisi(&[(boolean[0].clone(), vec![0u8]), (boolean[1].clone(), vec![1u8])], 1)?;
+    // Dua sampel `Bool` saja bisa ambigu: byte celah ikut tersalin berisi sisa tumpukan, dan kalau kebetulan 0 lalu 1
+    // posisinya kembar (`None` acak saat tes lain jalan paralel). Enam belas pasang dengan tumpukan dicoret pola berbeda.
+    let contoh_bool: Vec<(Vec<u8>, Vec<u8>)> = (0..16u8).flat_map(|i| {
+        coret_tumpukan(i);
+        [(byte(VmValue::Bool(false)), vec![0u8]), (byte(VmValue::Bool(true)), vec![1u8])]
+    }).collect();
+    let isi_bool = posisi(&contoh_bool, 1)?;
     if [isi_int..isi_int + 16, isi_float..isi_float + 8, isi_bool..isi_bool + 1].iter().any(|r| r.contains(&tag)) { return None; }
 
     // `Arc`: kata di isi `Array` yang menunjuk awal `ArcInner`; hitungan dan isinya dari `Arc::as_ptr`.

@@ -116,8 +116,8 @@ fn jalankan_keluaran_penuh(src: &str, pakai_vm: bool) -> String {
     )
 }
 
-/// Program yang arti dan keluarannya WAJIB sama di kedua backend — dan di LLVM, kalau
-/// LLVM menjalankannya (`tests/llvm_parity.rs`).
+// Program yang arti dan keluarannya WAJIB sama di kedua backend — dan di LLVM, kalau
+// LLVM menjalankannya (`tests/llvm_parity.rs`).
 include!("bersama/paritas.rs");
 
 /// Konstruksi yang MEMANG masih berbeda arti antar-backend, dan sudah
@@ -3249,17 +3249,6 @@ mod serve {
             }
         }
         panic!("pelayan uji tidak pernah siap di lima port berturut-turut");
-    }
-
-    /// Dua port yang PASTI berbeda.
-    fn dua_port_bebas() -> (u16, u16) {
-        let a = TcpListener::bind("127.0.0.1:0").unwrap();
-        let b = TcpListener::bind("127.0.0.1:0").unwrap();
-        let pa = a.local_addr().unwrap().port();
-        let pb = b.local_addr().unwrap().port();
-        drop(a);
-        drop(b);
-        (pa, pb)
     }
 
     /// Celah antara melepas port dan server mengikatnya tidak bisa ditutup dari
