@@ -36,11 +36,20 @@ static const u128 TEPI[] = {
 /* Kelas nilai: bit acak, eksponen dekat 1, subnormal, tepi bertanda acak. */
 static u128 nilai(void) {
     u128 r = ((u128)acak() << 64) | acak();
-    switch (acak() % 6) {
+    switch (acak() % 8) {
     case 0: return r;
     case 1: case 2: { u128 e = 0x3fff - 40 + acak() % 80; return (r & (((u128)1 << 112) - 1)) | (e << 112) | (r & ((u128)1 << 127)); }
     case 3: return r & ((((u128)1 << 112) - 1) | ((u128)1 << 127));
     case 4: return TEPI[acak() % N_TEPI] ^ (r & ((u128)1 << 127));
+    case 5: {   /* mantisa jarang/padat: cabang koreksi pembagian dan akar */
+        u128 m = 0;
+        for (int i = 0; i < 4; i++) { u64 k = acak(); m = (m << 32) | (k % 4 == 0 ? 0 : k % 4 == 1 ? 0xffffffffu : k % 4 == 2 ? (k >> 8) % 3 : (k >> 32)); }
+        return (m & (((u128)1 << 112) - 1)) | ((u128)(0x3fff - 60 + acak() % 120) << 112) | (r & ((u128)1 << 127));
+    }
+    case 6: {   /* kuadrat 56 bit, ± 1 ulp: akar tepat dan nyaris tepat */
+        u64 k = (acak() >> 8) | 1; __float128 q = (__float128)k * k;
+        return bit(q) + (acak() % 3) - 1;
+    }
     default: { u128 e = acak() % 0x7fff; return (r & (((u128)1 << 112) - 1)) | (e << 112) | (r & ((u128)1 << 127)); }
     }
 }
@@ -58,6 +67,14 @@ int main(int argc, char **argv) {
     for (long i = 0; i < n; i++) {
         u128 a = nilai(), b = nilai(), c = nilai();
         if (acak() % 4 == 0) b = (a ^ ((u128)1 << 127)) ^ (acak() % 8);   /* pembatalan */
+        else if (acak() % 6 == 0) {     /* kata atas mantisa sama, eksponen bebas: digit hasil bagi maksimum */
+            u128 rendah = ((u128)1 << (49 + acak() % 40)) - 1;
+            b = (a & ~rendah & (((u128)1 << 112) - 1)) | (b & (rendah | ((u128)0xffff << 112)));
+        } else if (acak() % 8 == 0) {   /* hasil kali/bagi di tepi luapan dan subnormal */
+            int ea = (int)(a >> 112) & 0x7fff, t = (acak() & 1 ? 0x7ffe : 1) + (int)(acak() % 7) - 3;
+            int eb = acak() & 1 ? t + 0x3fff - ea : ea + 0x3fff - t;
+            if (eb >= 0 && eb < 0x7fff) b = (b & ~((u128)0x7fff << 112)) | ((u128)eb << 112);
+        }
         __float128 qa = qf(a), qb = qf(b), qc = qf(c);
         lapor("add", a, b, jrg_f128_add(a, b), bit(qa + qb));
         lapor("sub", a, b, jrg_f128_sub(a, b), bit(qa - qb));

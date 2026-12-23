@@ -232,6 +232,7 @@ fn daftar_arr(vm: &mut Vm) {
     });
     vm.def("arr::unique", |a| {
         let v = arr_ke(a.get(0), "arr::unique", 1)?;
+        if let Some(r) = crate::vm::value::himpunan_vm(v.iter(), None) { return Ok(r); }
         let mut out: Vec<VmValue> = Vec::new();
         for x in v {
             if !crate::vm::value::ada_vm_eq(out.iter(), &x)? {

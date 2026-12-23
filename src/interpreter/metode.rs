@@ -290,6 +290,7 @@ impl Interpreter {
             (Value::Array(a), "sort") =>
                 Ok(Value::Array(Self::sort_checked(a.to_vec(), false, "arr::sort")?.into())),
             (Value::Array(a), "unique") => {
+                if let Some(r) = Self::himpunan(a.iter(), None) { return Ok(r); }
                 let mut seen: Vec<Value> = Vec::new();
                 for v in a {
                     if !self.ada_eq(seen.iter(), v)? { seen.push(v.clone()); }
@@ -552,6 +553,7 @@ impl Interpreter {
                     None => return runtime_err!("{}", crate::interpreter::pesan_metode_argumen(
                         "arr", "union", 0)),
                 };
+                if let Some(r) = Self::himpunan(a.iter().chain(other.iter()), None) { return Ok(r); }
                 let mut r: Vec<Value> = Vec::new();
                 for v in a.iter().chain(other.iter()) {
                     if !self.ada_eq(r.iter(), v)? { r.push(v.clone()); }
@@ -566,6 +568,7 @@ impl Interpreter {
                     None => return runtime_err!("{}", crate::interpreter::pesan_metode_argumen(
                         "arr", "intersect", 0)),
                 };
+                if let Some(r) = Self::himpunan(a.iter(), Some((&other[..], true))) { return Ok(r); }
                 let mut r: Vec<Value> = Vec::new();
                 for v in a.iter() {
                     if self.ada_eq(other.iter(), v)? && !self.ada_eq(r.iter(), v)? { r.push(v.clone()); }
@@ -580,6 +583,7 @@ impl Interpreter {
                     None => return runtime_err!("{}", crate::interpreter::pesan_metode_argumen(
                         "arr", "difference", 0)),
                 };
+                if let Some(r) = Self::himpunan(a.iter(), Some((&other[..], false))) { return Ok(r); }
                 let mut r: Vec<Value> = Vec::new();
                 for v in a.iter() {
                     if !self.ada_eq(other.iter(), v)? && !self.ada_eq(r.iter(), v)? { r.push(v.clone()); }

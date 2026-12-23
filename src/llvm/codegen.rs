@@ -180,6 +180,9 @@ pub struct Codegen {
     /// Penjaga pemulihan: badan yang sedang diperiksa menulis `var` modul berpenyangga, langsung atau lewat fungsi.
     pub(crate) tulis_modul: bool,
     pub(crate) fungsi_tulis_modul: std::collections::HashSet<String>,
+    /// Penjaga pemulihan: badannya membuat goroutine atau channel — cuma dipulihkan di putaran yang ujungnya sepi.
+    pub(crate) pakai_ko: bool,
+    pub(crate) fungsi_pakai_ko: std::collections::HashSet<String>,
     /// `var` modul yang diboyong `@jrgr.modul`, dan jumlahnya saat terakhir dipancarkan.
     pub(crate) modul_dibawa: std::collections::BTreeSet<String>,
     pub(crate) modul_terpancar: usize,
@@ -191,6 +194,8 @@ pub struct Codegen {
     pub(crate) kursor_teks_lokal: Option<String>,
     /// `a` di `let r = arr::pop(a)` yang ditimpa pernyataan berikutnya (`capture::pindah_sebelum_ditimpa`).
     pub(crate) pop_pindah: Option<String>,
+    /// Parameter yang isinya diwarisi `var t = n` di span ini (`capture::alias_param`).
+    pub(crate) alias_pindah: Vec<(String, crate::lexer::Span)>,
     /// `(a, r)`: `a = r[0]` sesudah pop berbagi itu boleh memindah `r.0`, karena sisa blok cuma membaca `r[1]`.
     pub(crate) pop_tugas_pindah: Option<(String, String)>,
     /// `var x: T` tanpa nilai nol di pernyataan ini terbukti diisi sebelum disebut (`isi_pasti`).
@@ -297,7 +302,7 @@ pub struct Codegen {
     /// nama tingkat atas dan alias mana yang terlihat (Fase MODUL-LLVM).
     pub(crate) unit_kini: usize,
     /// Fungsi dan method yang bisa menulis `var` modul (`tulis_modul`), dihitung sekali.
-    pub(crate) penulis_modul: Option<std::rc::Rc<HashSet<String>>>,
+    pub(crate) penulis_modul: Option<std::rc::Rc<HashMap<String, super::tulis_modul::Tulisan>>>,
     pub(crate) unit_simbol: HashMap<String, usize>,
     pub(crate) unit_berkas: Vec<u32>,
     /// Nomor unit lapis ketiga (`lapis.jrg`), tempat `ns::nama` tanpa penurun asli dicari.
@@ -372,6 +377,8 @@ pub struct Codegen {
     /// `Option<T>` yang NAMANYA sudah dipakai penyimpul statis tapi tata letaknya belum
     /// didaftarkan; diwujudkan `wujudkan_opsi` sebelum tipe itu dipakai penurunan.
     pub(crate) opsi_tertunda: std::cell::RefCell<HashMap<String, JrgType>>,
+    /// Anotasi yang dibaca penyimpul dan menyebut enum yang tata letaknya belum ada; ikut diwujudkan `wujudkan_opsi`.
+    pub(crate) anotasi_tertunda: std::cell::RefCell<HashMap<String, (TypeExpr, TypeSubst)>>,
 
     /// Penduga tipe kembalian (`duga_tipe_return`): menyala hanya di SALINAN yang
     /// menurunkan satu badan fungsi untuk membaca tipe nilai yang dikembalikannya.
@@ -483,6 +490,8 @@ impl Codegen {
             kumpul_pembawa: None,
             tulis_modul: false,
             fungsi_tulis_modul: std::collections::HashSet::new(),
+            pakai_ko: false,
+            fungsi_pakai_ko: std::collections::HashSet::new(),
             modul_dibawa: std::collections::BTreeSet::new(),
             modul_terpancar: 0,
             cur_label: String::new(),
@@ -514,6 +523,7 @@ impl Codegen {
             memo_teks_lokal: None,
             kursor_teks_lokal: None,
             pop_pindah: None,
+            alias_pindah: Vec::new(),
             pop_tugas_pindah: None,
             var_isi_terbukti: false,
             bendera_isi: HashMap::new(),
@@ -586,6 +596,7 @@ impl Codegen {
             kap_tumbuh: HashMap::new(),
             tipe_lokal_badan: HashMap::new(),
             opsi_tertunda: Default::default(),
+            anotasi_tertunda: Default::default(),
             struct_instans: HashMap::new(),
             enum_instans: HashMap::new(),
             harapan_ktor: None,
@@ -637,6 +648,11 @@ impl Codegen {
 
     /// Daftarkan tata letak tiap `Option<T>` yang baru disebut penyimpul statis.
     pub(crate) fn wujudkan_opsi(&mut self) {
+        if !self.anotasi_tertunda.borrow().is_empty() {
+            let mut daftar: Vec<_> = self.anotasi_tertunda.borrow_mut().drain().collect();
+            daftar.sort_by(|a, b| a.0.len().cmp(&b.0.len()).then_with(|| a.0.cmp(&b.0)));
+            for (_, (te, subst)) in daftar { let _ = self.resolve_type_with_subst(&te, &subst); }
+        }
         if self.opsi_tertunda.borrow().is_empty() { return; }
         // Yang di DALAM dulu: `Option<Option<int>>` butuh ukuran `Option<int>` yang sudah
         // terdaftar. Urutan `HashMap` acak — dulu, sesekali, isinya terbaca berukuran salah
@@ -926,7 +942,8 @@ impl Codegen {
         // Only needs to be *a* correct alignment, not byte-perfect vs LLVM's own
         // struct layout (LLVM computes the real one from the type itself); this just …
         match ty {
-            JrgType::I128 | JrgType::U128 => 16,
+            // `f128` juga 16, sama dengan `TypeRegistry::alignof`: slot `align 8` membuat `movaps` mati (AGI-20261217-03).
+            JrgType::I128 | JrgType::U128 | JrgType::F128 => 16,
             JrgType::I64 | JrgType::U64 | JrgType::F64 | JrgType::Str | JrgType::Slice(_) => 8,
             JrgType::I32 | JrgType::U32 | JrgType::F32 => 4,
             JrgType::I16 | JrgType::U16 => 2,
@@ -989,6 +1006,7 @@ impl Codegen {
 
     pub fn instantiate_option(&mut self, t: &JrgType) -> String {
         let name = mangle_option(t);
+        let t = &super::codegen_any::luruh(t);
         if !self.types.enums.contains_key(&name) {
             let payload_bytes = self.types.sizeof(t);
             let payload_align = self.types.alignof(t).max(1);
@@ -1012,6 +1030,7 @@ impl Codegen {
 
     pub fn instantiate_result(&mut self, t: &JrgType, e: &JrgType) -> String {
         let name = mangle_result(t, e);
+        let (t, e) = (&super::codegen_any::luruh(t), &super::codegen_any::luruh(e));
         if !self.types.enums.contains_key(&name) {
             let payload_bytes = self.types.sizeof(t).max(self.types.sizeof(e));
             let payload_align = self.types.alignof(t).max(self.types.alignof(e)).max(1);

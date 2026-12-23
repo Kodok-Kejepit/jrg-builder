@@ -12,7 +12,7 @@ enum Tambahan<'a> { Elemen(&'a Expr), Koleksi(&'a Expr) }
 pub(crate) const AKHIRAN_MILIK: &str = "$milik";
 
 /// Jalur tanpa efek samping: nama, `.field`, `[literal]`, `[nama]`.
-fn jalur_murni(e: &Expr) -> bool {
+pub(crate) fn jalur_murni(e: &Expr) -> bool {
     match e {
         Expr::Ident(..) => true,
         Expr::Field { obj, .. } => jalur_murni(obj),
@@ -59,7 +59,7 @@ impl Codegen {
         let [Expr::Ident(m, _), k, v] = args.as_slice() else { return None };
         if m != n || self.unit_alias("dict").is_some() { return None; }
         let modul = self.lookup_local(n).is_none();
-        if [k, v].iter().any(|x| if modul { self.bisa_menulis_modul(x) } else { self.kanan_bisa_menulis(n, x) }) { return None; }
+        if [k, v].iter().any(|x| if modul { self.bisa_menulis_akar(&args[0], x) } else { self.kanan_bisa_menulis(n, x) }) { return None; }
         let sasaran = Expr::Index { obj: Box::new(args[0].clone()), idx: Box::new(k.clone()), span: *span };
         Some(AssignStmt { bentuk_f32: Default::default(), targets: vec![sasaran], op: AssignOp::Eq, values: vec![v.clone()], span: a.span })
     }
@@ -482,11 +482,17 @@ impl Codegen {
             if args.iter().any(|x| crate::interpreter::capture::names_mentioned(x).contains(nama.as_str())) { return Ok(false); }
             let Some(d) = self.tables.find_method(tipe, metode).cloned() else { return Ok(false) };
             let FnBody::Block(b) = &*d.body else { return Ok(false) };
-            if !crate::interpreter::capture::blok_mengubah_lalu_kembali_self(b) { return Ok(false); }
-            dekl.push(d);
+            // `var t = self .. return t`: isinya dipindahkan, dan hasilnya yang jadi isi `x` (dulu disalin tiap panggilan).
+            let alias = crate::interpreter::capture::blok_alias_self_kembali(b);
+            if !alias && !crate::interpreter::capture::blok_mengubah_lalu_kembali_self(b) { return Ok(false); }
+            dekl.push((d, alias));
         }
-        for ((_, args, span), d) in rantai.iter().zip(dekl.iter()) {
-            self.call_method_impl_dgn(tipe, d, &slot, &ty, args, true, *span)?;
+        for ((_, args, span), (d, alias)) in rantai.iter().zip(dekl.iter()) {
+            let v = self.call_method_impl_dgn(tipe, d, &slot, &ty, args, true, *span)?;
+            if *alias {
+                let v = self.coerce(&v, &ty);
+                self.emit(format!("store {} {}, ptr {}", ty.llvm_ty(), v.text, slot));
+            }
         }
         Ok(true)
     }

@@ -108,7 +108,8 @@ impl Pindai {
             Stmt::Defer(d) => self.expr(&d.expr, false),
             Stmt::Block(b) => self.blok(b),
             // `fn` bersarang: badannya tidak ikut diperiksa di tempat lain, jadi nilainya tidak bisa dijamin.
-            Stmt::Spawn(_) | Stmt::Select(_) | Stmt::Fn(_) | Stmt::Error(_) => self.terlarang = true,
+            Stmt::Spawn(p) => { self.terlarang = true; self.blok(&p.body); }
+            Stmt::Select(_) | Stmt::Fn(_) | Stmt::Error(_) => self.terlarang = true,
             Stmt::Break(_) | Stmt::Continue(_) => {}
         }
     }
@@ -152,7 +153,10 @@ impl Pindai {
             }
             Expr::Literal(..) | Expr::Error(_) => {}
             Expr::Unary { expr, .. } | Expr::Cast { expr, .. } | Expr::Propagate { expr, .. } => self.expr(expr, false),
-            Expr::Await { .. } | Expr::MakeChan { .. } | Expr::Send { .. } | Expr::Recv { .. } => self.terlarang = true,
+            // Isinya tetap ditelusuri: nama yang disebut di sana menentukan tipe tebakannya (`peek_badan`).
+            Expr::Await { expr, .. } | Expr::Recv { chan: expr, .. } => { self.terlarang = true; self.expr(expr, false); }
+            Expr::Send { chan, val, .. } => { self.terlarang = true; self.expr(chan, false); self.expr(val, false); }
+            Expr::MakeChan { cap, .. } => { self.terlarang = true; if let Some(c) = cap { self.expr(c, false); } }
             Expr::Binary { lhs, rhs, .. } => {
                 self.alok |= [lhs, rhs].iter().any(|x| matches!(&***x, Expr::Literal(LitKind::Str(_) | LitKind::RawStr(_), _)));
                 self.expr(lhs, false);
@@ -367,17 +371,21 @@ impl Codegen {
     pub(crate) fn penjaga_program(&mut self) -> bool {
         if let Some(&b) = self.fungsi_bersih_memo.get(KUNCI) {
             if self.fungsi_tulis_modul.contains(KUNCI) { self.tulis_modul = true; }
+            if self.fungsi_pakai_ko.contains(KUNCI) { self.pakai_ko = true; }
             return b;
         }
         // Dianggap benar selama dihitung (fungsi yang sedang diperiksa memanggil lewat nilai fungsi juga); kalau
         // akhirnya salah, memo fungsi yang mungkin bersandar padanya dibuang.
         self.fungsi_bersih_memo.insert(KUNCI.to_string(), true);
         let modul_pemanggil = std::mem::take(&mut self.tulis_modul);
+        let ko_pemanggil = std::mem::take(&mut self.pakai_ko);
         let ok = self.hitung_penjaga();
         // Ada nilai fungsi yang menulis `var` modul: tiap panggilan lewat nilai fungsi mungkin menulisnya.
         if self.tulis_modul { self.fungsi_tulis_modul.insert(KUNCI.to_string()); }
-        if !ok || self.tulis_modul { self.fungsi_bersih_memo.clear(); }
+        if self.pakai_ko { self.fungsi_pakai_ko.insert(KUNCI.to_string()); }
+        if !ok || self.tulis_modul || self.pakai_ko { self.fungsi_bersih_memo.clear(); }
         self.tulis_modul |= modul_pemanggil;
+        self.pakai_ko |= ko_pemanggil;
         self.fungsi_bersih_memo.insert(KUNCI.to_string(), ok);
         ok
     }

@@ -174,12 +174,15 @@ impl Codegen {
         // ---- entry block: alloca+store each param (self excepted: its
         // incoming register IS its address already, no extra indirection) ----
         let dibaca = self.nama_param_dibaca(decl);
+        self.alias_pindah = decl.params.iter().filter_map(|p| pattern_simple_name(&p.pattern))
+            .filter_map(|n| Self::alias_badan(decl, &n).map(|(_, sp)| (n, sp))).collect();
         for (pname, pty, reg) in &param_binds {
             if pname == "self" {
                 // Penerima adalah SALINAN: yang menulis ke `self`, atau menyebutnya di closure
                 // dan `spawn` (yang bisa memegangnya lebih lama), mendapat salinannya sendiri.
                 // Yang cuma membaca tidak membayar apa pun.
-                let menulis = !crate::interpreter::capture::cuma_dibaca(&decl.body, &["self"])[0];
+                let menulis = !crate::interpreter::capture::cuma_dibaca(&decl.body, &["self"])[0]
+                    || self.alias_pindah.iter().any(|(n, _)| n == "self");
                 // Varian milik: `self` adalah tempat variabel pemanggil yang sedang ditimpa hasilnya,
                 // jadi ia ditulisi langsung — tanpa salinan masuk, tanpa salinan keluar.
                 let milik = mangled.ends_with(super::codegen_tumbuh::AKHIRAN_MILIK);
@@ -235,7 +238,17 @@ impl Codegen {
 
         // `var` tingkat modul diinisialisasi di awal `main`, dalam urutan
         // deklarasinya, sebelum satu baris pun badan `main` jalan.
+        // Sekali saja: `main()` yang dipanggil ulang dari program dulu mereset `var` modul (AGI-20261215-05).
+        let (l_siap, l_lanjut) = (self.fresh_label("main.siap."), self.fresh_label("main.lanjut."));
         if self.is_main_fn {
+            if !self.fn_defs.iter().any(|d| d.starts_with("@jrg.main_sudah")) {
+                self.tambah_definisi("@jrg.main_sudah = internal global i1 false\n".to_string());
+            }
+            let s = self.fresh("main.sudah.");
+            self.emit(format!("{} = load i1, ptr @jrg.main_sudah", s));
+            self.terminate(format!("br i1 {}, label %{}, label %{}", s, l_lanjut, l_siap));
+            self.start_block(l_siap.clone());
+            self.emit("store i1 true, ptr @jrg.main_sudah".to_string());
             self.siapkan_var_global()?;
         }
 
@@ -255,6 +268,10 @@ impl Codegen {
                 "jrg_set_stdout_buffering",
             );
             self.emit("call void @jrg_set_stdout_buffering(i32 1)".to_string());
+        }
+        if self.is_main_fn {
+            self.terminate(format!("br label %{}", l_lanjut));
+            self.start_block(l_lanjut);
         }
 
         match &*decl.body {
@@ -600,15 +617,22 @@ impl Codegen {
         let daftar: Vec<&str> = nama.iter().map(|n| n.as_deref().unwrap_or("")).collect();
         let hasil = crate::interpreter::capture::cuma_dibaca(&decl.body, &daftar);
         nama.into_iter().zip(hasil)
-            .filter_map(|(n, b)| n.filter(|n| b && n != "self")).collect()
+            // `var t = a` yang mewarisi `a`: parameternya milik callee, supaya `x = f(x)` tidak menyalin sama sekali.
+            .filter_map(|(n, b)| n.filter(|n| b && n != "self" && Self::alias_badan(decl, n).is_none())).collect()
+    }
+
+    /// `capture::alias_param` untuk badan `decl`.
+    pub(crate) fn alias_badan(decl: &FnDecl, n: &str) -> Option<(String, crate::lexer::Span)> {
+        match &*decl.body { FnBody::Block(b) => crate::interpreter::capture::alias_param(b, n), _ => None }
     }
 
     /// Argumen `arg` ke parameter ke-`i` milik `decl` boleh menumpang: parameternya cuma dibaca,
-    /// dan akarnya lokal polos — tidak ada pihak lain yang bisa menulisinya selama panggilan.
-    pub(crate) fn boleh_pinjam(&self, decl: &FnDecl, i: usize, arg: &Expr, ty: &JrgType) -> bool {
+    /// dan tidak ada pihak lain yang bisa menulisinya selama panggilan: akarnya lokal polos, atau `var` modul yang
+    /// tidak ditulis callee (dulu tiap `ambil(G, i)` menyalin seluruh `G`).
+    pub(crate) fn boleh_pinjam(&mut self, decl: &FnDecl, i: usize, arg: &Expr, ty: &JrgType) -> bool {
         let Some(nama) = decl.params.get(i).and_then(|p| pattern_simple_name(&p.pattern)) else { return false };
-        if !self.butuh_salin(ty) || !self.akar_lokal_polos(arg) { return false; }
-        self.nama_param_dibaca(decl).contains(&nama)
+        if !self.butuh_salin(ty) || !self.nama_param_dibaca(decl).contains(&nama) { return false; }
+        self.akar_lokal_polos(arg) || (self.akar_var_modul(arg) && !self.callee_menulis_akar(decl, arg))
     }
 
     /// Nama di pangkal `x`, `x.a`, `x[i]`.

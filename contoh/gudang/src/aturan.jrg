@@ -1,0 +1,127 @@
+/// Bahasa aturan kecil atas satu barang: `stok < 20 dan (harga * 2 > 900 atau golongan = "alat")`.
+import "model"
+
+pub enum Nilai { Bilangan(int), Teks(string), Benar(bool) }
+
+pub enum Pohon {
+    Tetap(Nilai),
+    Kolom(string),
+    Bukan(Pohon),
+    Dua(string, Pohon, Pohon),
+}
+
+struct Tanda { pub jenis: string, pub isi: string }
+
+fn huruf(c: string) -> bool { return (c >= "a" && c <= "z") || c == "_" }
+fn angka(c: string) -> bool { return c >= "0" && c <= "9" }
+
+fn potong(teks: string) -> Result<[]Tanda, string> {
+    var keluar: []Tanda = []
+    let n = len(teks)
+    var i = 0
+    while i < n {
+        let c = teks[i:i + 1]
+        if c == " " { i += 1  continue }
+        var j = i + 1
+        if angka(c) {
+            while j < n && angka(teks[j:j + 1]) { j += 1 }
+            keluar = keluar.push(Tanda { jenis: "angka", isi: teks[i:j] })
+        } else if huruf(c) {
+            while j < n && huruf(teks[j:j + 1]) { j += 1 }
+            keluar = keluar.push(Tanda { jenis: "nama", isi: teks[i:j] })
+        } else if c == "\"" {
+            while j < n && teks[j:j + 1] != "\"" { j += 1 }
+            if j >= n { return Err(«kutip di posisi ${i} tidak ditutup») }
+            keluar = keluar.push(Tanda { jenis: "teks", isi: teks[i + 1:j] })
+            j += 1
+        } else if str::contains("()+-*<>=", c) {
+            keluar = keluar.push(Tanda { jenis: "tanda", isi: c })
+        } else {
+            return Err(«`${c}` di posisi ${i} tidak dikenal»)
+        }
+        i = j
+    }
+    return Ok(keluar)
+}
+
+fn kuat(t: Tanda) -> int {
+    return match t.isi { "atau" => 1, "dan" => 2, "<" => 3, ">" => 3, "=" => 3, "+" => 4, "-" => 4, "*" => 5, _ => 0 }
+}
+
+fn satu(ts: []Tanda, i: int) -> Result<(Pohon, int), string> {
+    if i >= len(ts) { return Err("aturan berakhir di tengah") }
+    let t = ts[i]
+    if t.jenis == "angka" { return Ok((Pohon::Tetap(Nilai::Bilangan(int(t.isi))), i + 1)) }
+    if t.jenis == "teks" { return Ok((Pohon::Tetap(Nilai::Teks(t.isi)), i + 1)) }
+    if t.isi == "bukan" {
+        let (p, j) = satu(ts, i + 1)?
+        return Ok((Pohon::Bukan(p), j))
+    }
+    if t.isi == "(" {
+        let (p, j) = susun(ts, i + 1, 1)?
+        if j >= len(ts) || ts[j].isi != ")" { return Err("kurung tidak ditutup") }
+        return Ok((p, j + 1))
+    }
+    if t.jenis == "nama" && kuat(t) == 0 { return Ok((Pohon::Kolom(t.isi), i + 1)) }
+    return Err(«`${t.isi}` tidak diharapkan di sini»)
+}
+
+fn susun(ts: []Tanda, mulai: int, batas: int) -> Result<(Pohon, int), string> {
+    kiri, i := satu(ts, mulai)?
+    while i < len(ts) && ts[i].jenis != "teks" && kuat(ts[i]) >= batas {
+        let op = ts[i]
+        let (kanan, j) = susun(ts, i + 1, kuat(op) + 1)?
+        kiri = Pohon::Dua(op.isi, kiri, kanan)
+        i = j
+    }
+    return Ok((kiri, i))
+}
+
+pub fn urai(teks: string) -> Result<Pohon, string> {
+    let ts = potong(teks)?
+    let (p, i) = susun(ts, 0, 1)?
+    if i < len(ts) { return Err(«sisa `${ts[i].isi}` tidak terbaca») }
+    return Ok(p)
+}
+
+fn kolom(b: model::Barang, nama: string) -> Result<Nilai, string> {
+    return match nama {
+        "stok" => Ok(Nilai::Bilangan(b.stok)),
+        "harga" => Ok(Nilai::Bilangan(b.harga)),
+        "terjual" => Ok(Nilai::Bilangan(b.terjual)),
+        "kode" => Ok(Nilai::Teks(b.kode)),
+        "golongan" => Ok(Nilai::Teks(b.golongan)),
+        _ => Err(«kolom `${nama}` tidak ada»),
+    }
+}
+
+pub fn hitung(p: Pohon, b: model::Barang) -> Result<Nilai, string> {
+    match p {
+        Pohon::Tetap(v) => { return Ok(v) }
+        Pohon::Kolom(k) => { return kolom(b, k) }
+        Pohon::Bukan(q) => { return Ok(Nilai::Benar(!cocok(q, b)?)) }
+        Pohon::Dua(op, l, r) => {
+            if op == "dan" { return Ok(Nilai::Benar(cocok(l, b)? && cocok(r, b)?)) }
+            if op == "atau" { return Ok(Nilai::Benar(cocok(l, b)? || cocok(r, b)?)) }
+            return dua(op, hitung(l, b)?, hitung(r, b)?)
+        }
+    }
+}
+
+fn dua(op: string, l: Nilai, r: Nilai) -> Result<Nilai, string> {
+    return match (l, r) {
+        (Nilai::Bilangan(x), Nilai::Bilangan(y)) => match op {
+            "+" => Ok(Nilai::Bilangan(x + y)), "-" => Ok(Nilai::Bilangan(x - y)), "*" => Ok(Nilai::Bilangan(x * y)),
+            "<" => Ok(Nilai::Benar(x < y)), ">" => Ok(Nilai::Benar(x > y)), _ => Ok(Nilai::Benar(x == y)),
+        },
+        (Nilai::Teks(x), Nilai::Teks(y)) => if op == "=" { Ok(Nilai::Benar(x == y)) } else { Err(«`${op}` atas teks») },
+        _ => Err(«`${op}` atas dua jenis berbeda»),
+    }
+}
+
+pub fn cocok(p: Pohon, b: model::Barang) -> Result<bool, string> {
+    return match hitung(p, b)? {
+        Nilai::Benar(v) => Ok(v),
+        _ => Err("aturan tidak menghasilkan benar atau salah"),
+    }
+}

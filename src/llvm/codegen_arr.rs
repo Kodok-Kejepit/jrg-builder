@@ -124,8 +124,12 @@ impl Codegen {
             // `A = arr::push(A, ubah())` dengan `ubah` menulis `A`: yang didorong `A` LAMA, seperti dua mesin lain dan
             // `A + ubah()` — dulu LLVM menjawab tulisan `ubah` (`[55, 8, [8]]`).
             let koleksi = self.salin_bila_ditulis_sesudahnya(&args[0], koleksi, args[1..].iter());
-            let x = self.codegen_expr(&args[1], Some(&elem))?;
-            (koleksi, elem, x)
+            // Elemen berpanjang tetap: panjangnya milik literal penerima, bukan tuntutan bagi yang didorong.
+            let petunjuk = if matches!(args[1], Expr::Array { .. }) { elem.clone() } else { super::codegen_any::luruh(&elem) };
+            let x = self.codegen_expr(&args[1], Some(&petunjuk))?;
+            if x.ty != elem && x.ty == petunjuk && matches!(elem, JrgType::Array(..)) {
+                (self.coerce(&koleksi, &JrgType::Slice(Box::new(petunjuk.clone()))), petunjuk, x)
+            } else { (koleksi, elem, x) }
         };
         let (koleksi, elem, x) = if super::codegen_any::ganti_jenis_isi(&elem, &x.ty) {
             let k = self.coerce(&koleksi, &JrgType::Slice(Box::new(JrgType::Any)));

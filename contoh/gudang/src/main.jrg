@@ -1,0 +1,71 @@
+package main
+/// Simulasi gudang: `jrgm run -- [hari] [benih]`. Keluarannya sama di tiap mesin dan tiap jalan.
+import "model"
+import "dadu"
+import "aturan"
+import "gudang"
+import "laporan"
+
+const GOLONGAN: []string = ["alat", "pangan", "sandang", "obat"]
+const BARANG = 120
+
+fn daftar_awal() -> []model::Barang {
+    var d: []model::Barang = []
+    for i in 0..BARANG {
+        let g = GOLONGAN[i % len(GOLONGAN)]
+        d = d.push(model::Barang { kode: "B" + str::pad_left(str(i), 3, "0"), nama: «${g} no ${i}», golongan: g,
+                                   stok: 40 + i % 17, harga: 100 + i * 37 % 900 })
+    }
+    return d
+}
+
+fn kejadian(d: dadu::Dadu, nomor: int) -> (dadu::Dadu, model::Kejadian) {
+    let (d1, apa) = d.lempar(100)
+    let (d2, k) = d1.lempar(BARANG + 2)
+    let kode = "B" + str::pad_left(str(k), 3, "0")
+    let (d3, n) = d2.lempar(12)
+    if apa < 25 { return (d3, model::Kejadian::Masuk(kode, n * 3)) }
+    if apa < 90 {
+        var isi: []model::Baris = []
+        for i in 0..(n % 5) {
+            isi = isi.push(model::Baris { kode: "B" + str::pad_left(str((k + i * 7) % (BARANG + 1)), 3, "0"), jumlah: 1 + (n + i) % 6 })
+        }
+        return (d3, model::Kejadian::Pesan(model::Pesanan { nomor: nomor, pelanggan: «P${k}», isi: isi }))
+    }
+    if apa < 95 { return (d3, model::Kejadian::Harga(kode, 100 + n * 70)) }
+    if apa < 99 { return (d3, model::Kejadian::Hilang { kode: kode, jumlah: n, sebab: if n % 2 == 0 { "rusak" } else { "hilang" } }) }
+    return (d3, model::Kejadian::Tutup)
+}
+
+pub fn main() {
+    let arg = env::args()
+    let hari = if len(arg) > 1 { int(arg[1]) } else { 60 }
+    let benih = if len(arg) > 2 { int(arg[2]) } else { 2026 }
+    var d = dadu::baru(benih)
+    var g = gudang::baru(daftar_awal())
+    let isi_ulang = aturan::urai("stok < 12 dan (harga * 2 > 700 atau golongan = \"pangan\") dan bukan (terjual = 0)").unwrap()
+    match aturan::urai("stok < (3 + ") {
+        Ok(_) => { panik("aturan rusak diterima") }
+        Err(e) => { wok("aturan rusak:", e) }
+    }
+    var nomor = 0
+    for h in 0..hari {
+        for _ in 0..200 {
+            nomor += 1
+            let (d2, k) = kejadian(d, nomor)
+            d = d2
+            g = g.terima(k)
+        }
+        var ulang: []string = []
+        for _, b in g.barang { if aturan::cocok(isi_ulang, b).unwrap() { ulang = ulang.push(b.kode) } }
+        for _, k in ulang { g = g.terima(model::Kejadian::Masuk(k, 30)) }
+        if !g.seimbang() { panik(«hari ${h}: gudang tidak seimbang») }
+        if h % 20 == 19 {
+            let stok = laporan::stok_csv(laporan::ke_csv(g))
+            wok("hari", h + 1, "kas", g.kas, "stok", stok, "nilai", laporan::nilai_json(g), "sidik", laporan::sidik_paralel(g, 4), "ulang", len(ulang))
+            if stok != g.masuk - g.keluar { panik("CSV tidak bolak-balik") }
+        }
+    }
+    wok(laporan::tabel(g, 8))
+    wok("ditolak:", g.tolak)
+}

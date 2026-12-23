@@ -1279,6 +1279,16 @@ pub fn posisi_vm_eq_di(v: &std::sync::Mutex<Larik>, t: &VmValue) -> Result<Optio
     }
 }
 
+/// Jalan cepat `unique`/`union`/`intersect`/`difference` (`interpreter::himpunan_cepat`), kunci yang sama dengan interpreter.
+pub fn himpunan_vm<'a>(a: impl Iterator<Item = &'a VmValue> + Clone, saring: Option<(&'a [VmValue], bool)>) -> Option<VmValue> {
+    use crate::interpreter::KunciNilai;
+    crate::interpreter::himpunan_cepat(a, saring, |v| match v {
+        VmValue::Int(n) => Some(KunciNilai::Bulat(*n)),
+        VmValue::Str(s) => Some(KunciNilai::Teks(s)),
+        _ => None,
+    }).map(|r| VmValue::array(r.into_iter().cloned().collect()))
+}
+
 pub fn ada_vm_eq<'a>(
     it: impl Iterator<Item = &'a VmValue>, t: &VmValue,
 ) -> Result<bool, String> {

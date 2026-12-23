@@ -45,7 +45,7 @@ impl Codegen {
         // Badan yang menulis ke yang diiterasi melihat salinan awalnya, seperti acuan (AGI-20261120-13).
         // Juga `var` modul yang badan bisa tulis TIDAK langsung, lewat fungsi yang dipanggilnya (AGI-20261202-04).
         let tak_langsung = matches!(iv.ty, JrgType::Slice(_)) && self.akar_var_modul(iter)
-            && self.bisa_menulis_modul(&Expr::Block(body.clone()));
+            && self.bisa_menulis_akar(iter, &Expr::Block(body.clone()));
         // Lokal yang ditangkap closure bisa ditulis lewat panggilan closure itu di badan (AGI-20261202-07).
         let lewat_closure = Self::nama_akar(iter).is_some_and(|n| self.tangkapan.contains(n) && self.lookup_local(n).is_some())
             && crate::interpreter::capture::ada_panggilan(&Expr::Block(body.clone()));

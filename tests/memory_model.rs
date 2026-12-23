@@ -552,6 +552,9 @@ fn fungsi_std_tetap_linear() {
         ("lru", "var c = lru::baru(50)\n for _, i in range(N) { c = lru::taruh(c, str(i % 200), i) }", "for _, i in range(N) { let x = lru::ambil(c, str(i % 100)) }"),
         ("iterator", "let a = range(N)", "let r = iterator::group_by(a, |x| x % 5)"),
         ("tabel", "var t = tabel::baru([\"a\", \"b\"])\n for _, i in range(N) { t = t.baris_baru([str(i), \"x\"]) }", "let r = t.teks()"),
+        // `var t = self` lalu menulis `t` menyalin seluruh isi tiap panggilan; menulis `self` tidak.
+        ("trie", "var h = trie::baru()", "for _, i in range(N) { h = h.pasang(str(i), i) }"),
+        ("bitset", "var b = bitset::baru(N * 32)", "for _, i in range(N) { b = b.pasang(i * 32) }"),
     ];
     for (m, siap, op) in kasus {
         let sumber = |n: usize| -> &'static str { Box::leak(format!(
@@ -652,4 +655,22 @@ fn muat_simpan_vektor_tetap_linear() {
             nama, kecil, besar, rasio);
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `sort_by` dan operasi himpunan atas bilangan/teks: n log n dan linear, dulu kuadratik (#1555, #1556).
+#[test]
+fn urut_dan_himpunan_tidak_kuadratik() {
+    for (nama, bentuk) in [
+        ("arr::sort_by", "s += len(arr::sort_by(a, |x, y| x - y))"),
+        ("arr::sort_by_key", "s += len(arr::sort_by_key(a, |x| x))"),
+        ("arr::unique", "s += len(arr::unique(a))"),
+        ("arr::union/intersect/difference", "s += len(arr::union(a, a)) + len(arr::intersect(a, a)) + len(arr::difference(a, a))"),
+    ] {
+        let sumber = |n: usize| format!("package main\npub fn main() {{ var a = []\n for i in 0..{n} {{ a = arr::push(a, (i * 7919) % 1000003) }}\n \
+             var s = 0\n {bentuk}\n assert(s > 0) }}\n", n = n, bentuk = bentuk);
+        let kecil = tercepat(Box::leak(sumber(4000).into_boxed_str()), 3);
+        let besar = tercepat(Box::leak(sumber(32000).into_boxed_str()), 3);
+        let rasio = besar / kecil.max(1e-6);
+        assert!(rasio < 24.0, "{}: n=4000 {:.3}s, n=32000 {:.3}s (rasio {:.1}x, ambang 24x)", nama, kecil, besar, rasio);
+    }
 }

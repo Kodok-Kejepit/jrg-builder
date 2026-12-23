@@ -658,6 +658,11 @@ impl Codegen {
     /// Nilai bertag yang menuju tempat bertipe `tujuan`: tagnya diperiksa saat jalan, dan
     /// yang tidak cocok gagal KERAS dengan tipe aslinya — tidak pernah dibaca sebagai tipe lain.
     pub(crate) fn buka_terperiksa(&mut self, v: &Val, tujuan: &JrgType) -> Option<Val> {
+        // Dict campur disimpan di kotak sebagai `dict<any>`; tipe per kuncinya cuma petunjuk, jadi dipasang kembali.
+        if matches!(tujuan, JrgType::DictCampur(_)) {
+            let isi = self.buka_terperiksa(v, &super::codegen_any::samakan_tipe(tujuan))?;
+            return Some(Val { text: isi.text, ty: tujuan.clone() });
+        }
         let tag = super::codegen_any::tag_untuk(tujuan)?;
         let nol = Span { lo: crate::lexer::BytePos(0), hi: crate::lexer::BytePos(0), file_id: 0 };
         // Bulat lebar: `TAG_INT` atau buram `i128`, diperiksa `buka_any` sendiri.

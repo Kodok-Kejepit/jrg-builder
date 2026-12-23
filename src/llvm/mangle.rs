@@ -47,10 +47,13 @@ pub fn mangle_generic_type(base: &str, type_args: &[JrgType]) -> String {
     }
 }
 
+/// Isi `Option`/`Result` selalu bentuk luruh (`[N]T` jadi slice): panjang literal bukan bagian tipe di JRG, jadi
+/// `Some([1])` dan `Some([2, 3])` satu tipe (#1550). `instantiate_*` menyimpan bentuk yang sama.
 pub fn mangle_option(t: &JrgType) -> String {
-    format!("Option${}", t.mangle_frag())
+    format!("Option${}", super::codegen_any::luruh(t).mangle_frag())
 }
 
 pub fn mangle_result(t: &JrgType, e: &JrgType) -> String {
-    format!("Result${}${}", t.mangle_frag(), e.mangle_frag())
+    let luruh = super::codegen_any::luruh;
+    format!("Result${}${}", luruh(t).mangle_frag(), luruh(e).mangle_frag())
 }

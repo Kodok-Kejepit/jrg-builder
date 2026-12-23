@@ -72,14 +72,48 @@ fn _punya<T>(a: []T, nilai: T) -> bool {
     return false
 }
 
+// Semua elemen `a` dan `b` bilangan bulat, atau semuanya teks: `==`-nya sama dengan kesamaan `str`-nya, jadi
+// himpunannya lewat dict (linear). Jenis lain (`1 == 1.0`, NaN, isi bersarang) dibandingkan satu-satu.
+fn _semua_jenis<T>(a: []T, jenis: string) -> bool {
+    for _, x in a { if typeof(x) != jenis { return false } }
+    return true
+}
+
+fn _berkunci<T>(a: []T, b: []T) -> bool {
+    if len(a) + len(b) < 17 { return false }
+    return (_semua_jenis(a, "int") && _semua_jenis(b, "int")) || (_semua_jenis(a, "string") && _semua_jenis(b, "string"))
+}
+
+fn _tabel_isi<T>(a: []T) -> dict<string, bool> {
+    var ada: dict<string, bool> = dict::new()
+    for _, x in a { ada[str(x)] = true }
+    return ada
+}
+
 pub fn arr_unique<T>(a: []T) -> []T {
     var keluar: []T = []
+    if _berkunci(a, a) {
+        var ada: dict<string, bool> = dict::new()
+        for _, x in a {
+            let k = str(x)
+            if !dict::has(ada, k) {
+                ada[k] = true
+                keluar += [x]
+            }
+        }
+        return keluar
+    }
     for _, x in a { if !_punya(keluar, x) { keluar += [x] } }
     return keluar
 }
 
 pub fn arr_union<T>(a: []T, b: []T) -> []T {
     var keluar: []T = []
+    if _berkunci(a, b) {
+        for _, x in a { keluar += [x] }
+        for _, x in b { keluar += [x] }
+        return arr_unique(keluar)
+    }
     for _, x in a { if !_punya(keluar, x) { keluar += [x] } }
     for _, x in b { if !_punya(keluar, x) { keluar += [x] } }
     return keluar
@@ -87,12 +121,22 @@ pub fn arr_union<T>(a: []T, b: []T) -> []T {
 
 pub fn arr_intersect<T>(a: []T, b: []T) -> []T {
     var keluar: []T = []
+    if _berkunci(a, b) {
+        let lawan = _tabel_isi(b)
+        for _, x in a { if dict::has(lawan, str(x)) { keluar += [x] } }
+        return arr_unique(keluar)
+    }
     for _, x in a { if _punya(b, x) && !_punya(keluar, x) { keluar += [x] } }
     return keluar
 }
 
 pub fn arr_difference<T>(a: []T, b: []T) -> []T {
     var keluar: []T = []
+    if _berkunci(a, b) {
+        let lawan = _tabel_isi(b)
+        for _, x in a { if !dict::has(lawan, str(x)) { keluar += [x] } }
+        return arr_unique(keluar)
+    }
     for _, x in a { if !_punya(b, x) && !_punya(keluar, x) { keluar += [x] } }
     return keluar
 }
@@ -336,38 +380,115 @@ pub fn arr_group_by<T, K>(a: []T, f: fn(T) -> K) -> dict<[]T> {
     return keluar
 }
 
+// Satu lintasan urut gabung atas indeks: `ke` diisi dari `dari` untuk potongan selebar `lebar`.
+fn _lintas_kunci<K>(ke: []int, dari: []int, lebar: int, kunci: []K) -> []int {
+    let n = len(dari)
+    var i = 0
+    while i < n {
+        let tengah = math::min(i + lebar, n)
+        let akhir = math::min(i + 2 * lebar, n)
+        var x = i
+        var y = tengah
+        var p = i
+        while x < tengah && y < akhir {
+            _kunci_tak_sebanding("arr::sort_by_key", kunci[dari[y]], kunci[dari[x]])
+            if kunci[dari[y]] < kunci[dari[x]] {
+                ke[p] = dari[y]
+                y += 1
+            } else {
+                ke[p] = dari[x]
+                x += 1
+            }
+            p += 1
+        }
+        while x < tengah {
+            ke[p] = dari[x]
+            x += 1
+            p += 1
+        }
+        while y < akhir {
+            ke[p] = dari[y]
+            y += 1
+            p += 1
+        }
+        i = akhir
+    }
+    return ke
+}
+
 pub fn arr_sort_by_key<T, K>(a: []T, f: fn(T) -> K) -> []T {
     var kunci: []K = []
     for _, x in a { kunci += [f(x)] }
-    var urut: []int = []
-    for i in 0..len(a) {
-        var j = len(urut)
-        urut += [i]
-        if j > 0 { _kunci_tak_sebanding("arr::sort_by_key", kunci[urut[j - 1]], kunci[i]) }
-        while j > 0 && kunci[urut[j - 1]] > kunci[i] {
-            urut[j] = urut[j - 1]
-            j -= 1
-        }
-        urut[j] = i
+    var satu: []int = []
+    for i in 0..len(a) { satu += [i] }
+    var dua = satu
+    var lebar = 1
+    var di_dua = false
+    while lebar < len(a) {
+        if di_dua { satu = _lintas_kunci(satu, dua, lebar, kunci) } else { dua = _lintas_kunci(dua, satu, lebar, kunci) }
+        di_dua = !di_dua
+        lebar = lebar * 2
     }
+    if di_dua { satu = dua }
     var keluar: []T = []
-    for _, i in urut { keluar += [a[i]] }
+    for _, i in satu { keluar += [a[i]] }
     return keluar
 }
 
-// Pembanding boleh menjawab bulat apa pun (`i128` dari `b - a` atas `[]i128`), seperti acuan.
-pub fn arr_sort_by<T, R>(a: []T, f: fn(T, T) -> R) -> []T {
-    var keluar: []T = []
-    for _, x in a {
-        var lo = 0
-        var hi = len(keluar)
-        while lo < hi {
-            let tengah = (lo + hi) / 2
-            if f(x, keluar[tengah]) < 0 { hi = tengah } else { lo = tengah + 1 }
+// Urut gabung stabil; urutan panggilan pembandingnya sama dengan `urut_pembanding` (`src/interpreter/urut.rs`).
+fn _lintas_banding<T, R>(ke: []T, dari: []T, lebar: int, f: fn(T, T) -> R) -> []T {
+    let n = len(dari)
+    var i = 0
+    while i < n {
+        let tengah = math::min(i + lebar, n)
+        let akhir = math::min(i + 2 * lebar, n)
+        var x = i
+        var y = tengah
+        var p = i
+        if y < akhir && f(dari[y], dari[y - 1]) < 0 {
+            if lebar == 1 {
+                ke[p] = dari[y]
+                y += 1
+                p += 1
+            }
+            while x < tengah && y < akhir {
+                if f(dari[y], dari[x]) < 0 {
+                    ke[p] = dari[y]
+                    y += 1
+                } else {
+                    ke[p] = dari[x]
+                    x += 1
+                }
+                p += 1
+            }
         }
-        keluar = arr_insert(keluar, lo, x)
+        while x < tengah {
+            ke[p] = dari[x]
+            x += 1
+            p += 1
+        }
+        while y < akhir {
+            ke[p] = dari[y]
+            y += 1
+            p += 1
+        }
+        i = akhir
     }
-    return keluar
+    return ke
+}
+
+pub fn arr_sort_by<T, R>(a: []T, f: fn(T, T) -> R) -> []T {
+    var satu = a
+    var dua = a
+    var lebar = 1
+    var di_dua = false
+    while lebar < len(a) {
+        if di_dua { satu = _lintas_banding(satu, dua, lebar, f) } else { dua = _lintas_banding(dua, satu, lebar, f) }
+        di_dua = !di_dua
+        lebar = lebar * 2
+    }
+    if di_dua { return dua }
+    return satu
 }
 
 pub fn dict_items<V>(d: dict<V>) -> [](string, V) {

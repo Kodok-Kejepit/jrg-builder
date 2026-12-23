@@ -4,13 +4,7 @@ mod bersama;
 use std::process::Command;
 use std::time::Instant;
 
-fn jrgc() -> std::path::PathBuf {
-    let mut p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    p.push("target");
-    p.push(if cfg!(debug_assertions) { "debug" } else { "release" });
-    p.push("jrgc");
-    p
-}
+fn jrgc() -> std::path::PathBuf { std::path::PathBuf::from(env!("CARGO_BIN_EXE_jrgc")) }
 
 /// Waktu tercepat dari beberapa percobaan, lewat backend `--vm`.
 fn vm_tercepat(src: &str, kali: usize) -> f64 {
@@ -557,4 +551,22 @@ fn muat_simpan_vektor_tetap_linear_di_vm() {
             nama, kecil, besar, rasio);
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `sort_by` dan operasi himpunan atas bilangan/teks: n log n dan linear, dulu kuadratik (#1555, #1556).
+#[test]
+fn urut_dan_himpunan_tidak_kuadratik_di_vm() {
+    for (nama, bentuk) in [
+        ("arr::sort_by", "s += len(arr::sort_by(a, |x, y| x - y))"),
+        ("arr::sort_by_key", "s += len(arr::sort_by_key(a, |x| x))"),
+        ("arr::unique", "s += len(arr::unique(a))"),
+        ("arr::union/intersect/difference", "s += len(arr::union(a, a)) + len(arr::intersect(a, a)) + len(arr::difference(a, a))"),
+    ] {
+        let sumber = |n: usize| format!("package main\npub fn main() {{ var a = []\n for i in 0..{n} {{ a = arr::push(a, (i * 7919) % 1000003) }}\n \
+             var s = 0\n {bentuk}\n assert(s > 0) }}\n", n = n, bentuk = bentuk);
+        let kecil = vm_tercepat(&sumber(4000), 3);
+        let besar = vm_tercepat(&sumber(32000), 3);
+        let rasio = besar / kecil.max(1e-6);
+        assert!(rasio < 24.0, "{}: n=4000 {:.3}s, n=32000 {:.3}s (rasio {:.1}x, ambang 24x)", nama, kecil, besar, rasio);
+    }
 }

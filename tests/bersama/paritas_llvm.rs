@@ -27,7 +27,7 @@ const PARITAS_LLVM: &[(&str, &str)] = &[
     // Lantai per korutin: empat korutin dengan loop yang dipulihkan dan titik giliran, pembawa masing-masing utuh.
     ("empat korutin bergiliran dengan pembawa masing-masing", "package main\nfn kerja(id: int, keluar: chan string) {\n    var acc = \"k\" + str(id) + \":\"\n    var t = 0.0\n    for i in 0..1500 {\n        let z = wokwok::zeros(2)\n        t = t + wokwok::sum(z) + 1.0\n        acc = acc + str((i * 3 + id) % 10)\n    }\n    keluar <- (acc + \"#\" + str(t))\n}\npub fn main() {\n    let keluar = make_chan(string, 4)\n    for g in 0..3 { spawn { kerja(g, keluar) } }\n    var saya = \"m:\"\n    var t = 0.0\n    for i in 0..1500 {\n        let z = wokwok::zeros(2)\n        t = t + wokwok::sum(z) + 1.0\n        saya = saya + str(i % 10)\n    }\n    var semua: []string = [saya + \"#\" + str(t)]\n    for g in 0..3 { semua = semua.push(<- keluar) }\n    semua = arr::sort(semua)\n    var cek = 0\n    for _, s in semua { for _, c in s { cek = (cek * 31 + int(c)) % 1000003 } }\n    wok(len(semua), cek, str::substr(semua[0], 0, 12), str::substr(semua[3], len(semua[3]) - 10, 10))\n}\n"),
     // #1531: catatan korutin dilepas dan dipakai ulang — status panik tiap goroutine/Task tetap miliknya sendiri.
-    ("ribuan goroutine dan Task dengan galat tertangkap", "package main\nfn kerja(i: int) -> int {\n    if i % 7 == 0 { let a = [1, 2]\n        return a[i] }\n    return i * 2\n}\npub fn main() {\n    let c = make_chan(string, 8)\n    var gagal = 0\n    var jumlah = 0\n    for i in 0..300 {\n        spawn {\n            let r = tangkap(|| kerja(i))\n            match r { Ok(v) => { c <- \"ok\" + str(v % 10) }, Err(g) => { c <- \"err\" + str(g.baris) } }\n        }\n        let m = <- c\n        if str::starts_with(m, \"err\") { gagal += 1 } else { jumlah += len(m) }\n    }\n    var tg = 0\n    for i in 0..200 {\n        let t = Task::spawn(|| kerja(i))\n        let r = tangkap(|| task::join(t))\n        match r { Ok(v) => { tg += v % 3 }, Err(g) => { tg += 1000 } }\n    }\n    let f = Future::new(|x| kerja(x), 14)\n    let rf = tangkap(|| future::await(f))\n    wok(gagal, jumlah, tg)\n    match rf { Ok(v) => wok(\"ok\", v), Err(g) => wok(\"err\", g.baris, str::contains(g.pesan, \"batas\") || str::contains(g.pesan, \"bounds\")) }\n}\n"),
+    ("puluhan goroutine dan Task dengan galat tertangkap", "package main\nfn kerja(i: int) -> int {\n    if i % 7 == 0 { let a = [1, 2]\n        return a[i] }\n    return i * 2\n}\npub fn main() {\n    let c = make_chan(string, 8)\n    var gagal = 0\n    var jumlah = 0\n    for i in 0..60 {\n        spawn {\n            let r = tangkap(|| kerja(i))\n            match r { Ok(v) => { c <- \"ok\" + str(v % 10) }, Err(g) => { c <- \"err\" + str(g.baris) } }\n        }\n        let m = <- c\n        if str::starts_with(m, \"err\") { gagal += 1 } else { jumlah += len(m) }\n    }\n    var tg = 0\n    for i in 0..40 {\n        let t = Task::spawn(|| kerja(i))\n        let r = tangkap(|| task::join(t))\n        match r { Ok(v) => { tg += v % 3 }, Err(g) => { tg += 1000 } }\n    }\n    let f = Future::new(|x| kerja(x), 14)\n    let rf = tangkap(|| future::await(f))\n    wok(gagal, jumlah, tg)\n    match rf { Ok(v) => wok(\"ok\", v), Err(g) => wok(\"err\", g.baris, str::contains(g.pesan, \"batas\") || str::contains(g.pesan, \"bounds\")) }\n}\n"),
     // #1530: teks hasil jembatan (json atas struct, crypto) di arena, dibawa melewati pemulihan/evakuasi.
     ("crypto dan json lewat jembatan di loop yang dipulihkan", "package main\nstruct R { pub a: int, pub b: string, pub xs: []int }\npub fn main() {\n    var simpan: []string = []\n    var hash = \"\"\n    var total = 0\n    for i in 0..6000 {\n        let j = json::stringify(R { a: i, b: \"x\" + str(i), xs: [i % 3, 7] })\n        total = total + len(j)\n        if i % 2000 == 0 { simpan = simpan.push(j) }\n        let h = crypto::sha256(\"data\" + str(i))\n        if i % 3000 == 0 { hash = hash + str::substr(h, 0, 8) + \";\" }\n        let b = crypto::base64_encode(\"isi\" + str(i))\n        total = total + len(b)\n        let p = json::parse(\"{\\\"k\\\": [\" + str(i) + \", 2]}\")\n        total = total + len(json::stringify(p))\n    }\n    let g = tangkap(|| json::parse(\"{rusak\"))\n    wok(total, len(simpan), simpan[1], simpan[2])\n    wok(hash)\n    match g { Ok(v) => wok(\"ok\", v), Err(e) => wok(\"err\", e.baris, e.pesan) }\n}\n"),
     // #1529: HOF berantai, re::, push atas lokal badan — hasilnya dibawa melewati pemulihan/evakuasi arena.
@@ -8247,6 +8247,475 @@ pub fn main() {
     wok(m(1), m("1"))
     let n = |x| typeof(x)
     wok(n(1), n("a"), n(2.5))
+}
+"#),
+    ("sepi: pegangan channel dikirim ke luar putaran", "package main\n// pegangan channel dikirim ke luar putaran: tidak boleh dipulihkan\npub fn main() {\n    let luar = make_chan(chan int, 4000)\n    for i in 0..3000 { let c = make_chan(int, 2)\n        c <- i\n        let s = str::repeat(\"q\", 900) + str(i)\n        if len(s) < 5 { wok(\"?\") }\n        luar <- c }\n    var t = 0\n    for _ in 0..3000 { let c = <-luar\n        t += <-c }\n    wok(t)\n}\n"),
+    ("sepi: goroutine hidup melewati putarannya", "package main\n// goroutine yang hidup melewati putaran, menyimpan teks putarannya\npub fn main() {\n    let siap = make_chan(int, 100)\n    let tahan = make_chan(int, 0)\n    let hasil = make_chan(string, 100)\n    for i in 0..60 {\n        let s = \"isi-\" + str::repeat(str(i % 10), 40000)\n        spawn { siap <- 1\n            let _ = <-tahan\n            hasil <- str::substr(s, 0, 8) + str(len(s)) }\n        let _ = <-siap\n    }\n    for _ in 0..60 { tahan <- 1 }\n    var a: []string = []\n    for _ in 0..60 { a += [<-hasil] }\n    wok(a.sort())\n}\n"),
+    ("sepi: goroutine menulis var modul", "package main\n// goroutine menulis var modul berpenyangga\nvar CATAT: []string = []\nvar D: dict<string, string> = dict::new()\nfn kerja(i: int) {\n    let s = make_chan(int, 1)\n    spawn { CATAT = CATAT + [\"k\" + str(i)]\n        if len(CATAT) > 30 { CATAT = CATAT[20:] }\n        D[\"k\" + str(i % 7)] = str::repeat(\"z\", 5000) + str(i)\n        s <- 1 }\n    let _ = <-s\n}\npub fn main() {\n    var luar = \"\"\n    for i in 0..1500 { kerja(i)\n        luar = CATAT[len(CATAT) - 1] + D[\"k\" + str(i % 7)] }\n    wok(CATAT, len(D), str::substr(luar, 0, 9), len(luar), str::substr(D[\"k3\"], 4998, 6))\n}\n"),
+    ("sepi: goroutine masih bekerja sesudah hasilnya diambil", "package main\n// goroutine gagal dan goroutine yang menyusul tamat\nfn f(i: int) -> string { let c = make_chan(string, 0)\n    spawn { let t = str::repeat(\"a\", 3000) + str(i)\n        c <- t\n        let sisa = str::repeat(\"b\", 100) + t\n        if len(sisa) == 0 { wok(\"tidak mungkin\") } }\n    return <-c }\npub fn main() {\n    var akhir: []string = []\n    for i in 0..1500 { let r = f(i)\n        if i % 300 == 0 { akhir += [str::substr(r, 2998, 3)] } }\n    wok(akhir)\n}\n"),
+    ("arr::insert membaca tulisan argumen sesudahnya", "package main\nvar A = [1, 2, 3]\nfn ubah() -> int { A[0] = 55; return 9 }\npub fn main() {\n wok(arr::insert(A, 1, ubah()))\n}\n"),
+    ("arr::index_of membaca tulisan argumen sesudahnya", "package main\nvar A = [1, 2, 3]\nfn ubah() -> int { A[0] = 55; return 1 }\npub fn main() {\n wok(arr::index_of(A, ubah()))\n}\n"),
+    ("dict::set membaca tulisan argumen sesudahnya", "package main\nvar D: dict<string, int> = dict::new()\nfn ubah() -> int { D[\"a\"] = 77; return 5 }\npub fn main() {\n D[\"a\"] = 1\n wok(dict::set(D, \"b\", ubah()))\n}\n"),
+    ("dict::get_or membaca tulisan argumen sesudahnya", "package main\nvar D: dict<string, int> = dict::new()\nfn ubah() -> int { D[\"a\"] = 77; return 5 }\npub fn main() {\n D[\"a\"] = 1\n wok(dict::get_or(D, \"a\", ubah()))\n}\n"),
+("SIMD load/store dengan indeks dekat i128::MAX ditolak, penanda ditulis bool, main dipanggil ulang", r#"
+package main
+var n = 0
+fn panggil() {
+    if n < 2 { main() }
+}
+fn main() {
+    n += 1
+    wok("n=", n)
+    if n == 1 {
+        let xs = [1.0 as f32, 2.0 as f32, 3.0 as f32, 4.0 as f32]
+        let idx: i128 = 170141183460469231731687303715884105727
+        wok(tangkap(|| f32x4::load(xs, idx - 3)).is_err())
+        wok(tangkap(|| i32x4(10, 20, 30, 40).store([1, 2, 3, 4], idx)).is_err())
+        var m = f32x4(1.0, 2.0, 3.0, 4.0).lanes_lt(f32x4(2.0, 2.0, 2.0, 2.0))
+        m[1] = true
+        m[0] = false
+        wok(m)
+    }
+    panggil()
+}
+"#),
+("u128 lawan f128 dibandingkan tepat", r#"
+package main
+pub fn main() {
+    let big: u128 = ((1 as u128) << 120) + 1
+    let f: f128 = ((1 as u128) << 120) as f128
+    wok(big == f, big > f, f < big, f > big)
+    let c: u128 = 5
+    wok(c < (5.5 as f128), (5.5 as f128) > c, c == (5.0 as f128))
+}
+"#),
+("argumen yang bisa ditulis argumen sesudahnya disalin dulu: builtin, method, fungsi milik program", r#"
+package main
+var A = [1, 2, 3]
+var D: dict<string, int> = dict::new()
+fn ubah() -> int { A[0] = 55; return 9 }
+fn ubah_d() -> int { D["a"] = 77; return 5 }
+pub fn main() {
+    wok(arr::insert(A, 1, ubah()))
+    A = [1, 2, 3]
+    wok(arr::concat(A, [ubah()]))
+    A = [1, 2, 3]
+    wok(A.push(ubah()))
+    A = [1, 2, 3]
+    wok(arr::push(A, ubah()))
+    A = [1, 2, 3]
+    wok(arr::contains(A, ubah()), A)
+    A = [1, 2, 3]
+    wok(arr::index_of(A, ubah() - 8), A)
+    D["a"] = 1
+    wok(dict::set(D, "b", ubah_d()))
+    D["a"] = 1
+    wok(dict::get_or(D, "a", ubah_d()), D)
+    var b = [1, 2]
+    let f = || { b[0] = 99
+        return 3 }
+    wok(arr::push(b, f()), b)
+    b = [1, 2]
+    wok(arr::insert(b, 0, f()), b)
+    b = [1, 2]
+    b = b.push(f())
+    wok(b)
+}
+"#),
+("argumen ditulis sesudahnya: method atas tangkapan dan fungsi milik program", r#"
+package main
+var A = [1, 2, 3]
+fn ubah() -> int { A[0] = 55; return 9 }
+fn sisip(xs, x) { return arr::push(xs, x) }
+fn baca(xs, n) { return xs[0] + n }
+pub fn main() {
+    var b = [1, 2]
+    let f = || { b[0] = 99
+        return 3 }
+    wok(b.insert(0, f()), b)
+    b = [1, 2]
+    wok(b.push(f()), b)
+    wok(sisip(A, ubah()))
+    A = [1, 2, 3]
+    wok(baca(A, ubah()), A)
+}
+"#),
+("slot f128 dan vektor SIMD beralign 16 saat larik dievakuasi", r#"
+struct Wadah {
+    pub vs: []f128,
+}
+
+fn main() {
+    var xs = [f32x4(1.0, 2.0, 3.0, 4.0)]
+    var w = Wadah { vs: [1.0 as f128] }
+    var tag: string = "1234567"
+    let pad = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    for i in 0..40000 {
+        let tmp = pad + pad + pad + pad + str(i)
+        if i % 97 == 0 {
+            tag = "x" + str(i)
+            xs = xs.push(f32x4(1.0, 2.0, 3.0, 4.0))
+            w.vs = w.vs.push((i as f128) + 0.5)
+        }
+        let _ = len(tmp)
+    }
+    var acc = f32x4(0.0, 0.0, 0.0, 0.0)
+    for v in xs { acc = acc + v }
+    var sum128: f128 = 0.0
+    for v in w.vs { sum128 = sum128 + v }
+    wok("align_ok:", len(xs), len(w.vs), acc, sum128, len(tag))
+}
+"#),
+("dict dari ekspresi berefek dihitung sekali: dict::get dan indeks bertingkat atas dict campur", r#"
+package main
+var C = 0
+struct W { pub d: dict<string, int> }
+fn f() -> dict<string, int> {
+    C += 1
+    return {"a": 1}
+}
+fn m() {
+    C += 1
+    return {"a": [1, 2], "b": "teks", "c": {"d": 7}}
+}
+pub fn main() {
+    let n = 1
+    wok(dict::get(n > 0 $ f() : {"b": 2}, "a"), C)
+    wok(dict::get(W { d: f() }.d, "a"), C)
+    wok(dict::get(Some(f()).unwrap(), "a"), C)
+    wok(dict::get((f(), 1).0, "a"), C)
+    wok(dict::get(m(), "b"), C)
+    wok(m()["a"][1] + 1, C)
+    wok(m()["c"]["d"], C)
+    wok(m()["b"][0], C)
+    wok((n > 0 $ m() : m())["a"][0], C)
+}
+"#),
+("larik literal di Option/Result/dict: panjangnya bukan bagian tipe", r#"
+fn ubah(n: int) -> dict<string, []int> {
+    return {"a": [n, 2], "b": [3, 1].sort(), "c": []}
+}
+pub fn main() {
+    let c = true
+    wok(Some([1, 2]).unwrap_or([3, 4, 5]))
+    wok(c $ Some([1]) : Some([2, 3]))
+    wok([[1, 2, 3]].last().unwrap_or([9]))
+    let g: Option<[]int> = Some([80])
+    wok(Some([80]) == g, Some([80]) != g, Some([1, 2]) == Some([1]))
+    let d: dict<string, []int> = {"a": [1, 2], "b": [3].sort()}
+    wok(d, ubah(7))
+    let t: [2]int = [5, 6]
+    var o = Some(t)
+    o = Some([1, 2, 3])
+    match o { Some(xs) => { wok(xs, len(xs), xs[2]) }, None => { wok("kosong") } }
+    let r = c $ Ok(["x"]) : Err([1, 2])
+    wok(r)
+    var xs = [1, 2]
+    let e = {"p": [9], "q": xs}
+    xs[0] = 100
+    wok(e, xs)
+}
+"#),
+("tangkap atas fungsi beranotasi Option/Result yang belum dipakai di tempat lain", r#"
+fn f(n: int) -> Option<[]int> {
+    if n > 1 { panik("besar") }
+    if n > 0 { return Some([n, 2]) }
+    return None
+}
+fn h(n: int) -> Result<[]string, string> { return n > 0 $ Ok(["a", "b"]) : Err("nol") }
+pub fn main() {
+    for _, n in [0, 1, 2] {
+        match tangkap(|| f(n)) { Ok(v) => { wok(v) }, Err(g) => { wok("galat", g.pesan) } }
+    }
+    match tangkap(|| h(1)) { Ok(v) => { wok(v) }, Err(g) => { wok(g.pesan) } }
+}
+"#),
+("wadah yang ditulis indeks atau batasnya sendiri dibaca sebelum ditulis", r#"
+package main
+var G = [1, 2, 3]
+var D = {"a": 1}
+var LAIN = 0
+fn u() -> int {
+    G[0] = G[0] + 8
+    return 0
+}
+fn k() -> string {
+    D["a"] = D["a"] + 5
+    return "a"
+}
+fn lain() -> int {
+    LAIN += 1
+    return 0
+}
+pub fn main() {
+    wok(G[u()], G)
+    wok(G[u():2], G)
+    wok(G[0:2 + u()], G)
+    wok(D[k()], D)
+    wok(G[lain()], arr::get_or(G, lain(), 5), LAIN)
+    var v = [1, 2]
+    wok(v[if true { v[0] = 9 0 } else { 0 }], v)
+    var t = "abc"
+    let ganti = || { t = "xyz"
+        return 1 }
+    wok(t[ganti()], t)
+}
+"#),
+("sort_by/sort_by_key/himpunan: stabil, urutan panggilan pembanding, jalan cepat sama dengan ==", r#"
+package main
+pub fn main() {
+    let a = [5, 3, 9, 1, 3, 7, 2, 8, 1]
+    wok(arr::sort_by(a, |x, y| { wok_("(", x, ",", y, ")")
+        return x - y }))
+    var p: [](int, int) = []
+    var b: []int = []
+    var t: []string = []
+    for i in 0..40 {
+        p += [((i * 7919 + 13) % 7, i)]
+        b += [(i * 31) % 12]
+        t += ["k" + str((i * 17) % 9)]
+    }
+    wok(arr::sort_by(p, |x, y| x.0 - y.0))
+    wok(arr::sort_by_key(p, |x| x.0))
+    wok(arr::unique(b), arr::unique(t))
+    wok(arr::union(b, [3, 99, 3]), arr::intersect(b, [5, 3, 77]), arr::difference(b, [5, 3, 77]))
+    wok(arr::intersect(t, ["k1", "x"]), arr::difference(t, ["k1", "x"]))
+    var c: []float = []
+    for i in 0..20 { c += [(i % 3) as float] }
+    wok(arr::unique(c), arr::unique([0.0, -0.0]))
+    let kosong: []int = []
+    wok(arr::sort_by(kosong, |x, y| x - y), arr::union(kosong, b), arr::difference(b, kosong))
+}
+"#),
+("var modul ditulis tanpa disebut namanya: operator, tampilan, default, closure dan fungsi sebagai nilai, spawn", r#"
+package main
+var G = [1, 2]
+struct P { x: int }
+impl P {
+    fn to_string(self) -> string {
+        G[0] = 99
+        return "p"
+    }
+    fn add(self, o: P) -> int {
+        G[0] = 99
+        return 0
+    }
+    fn neg(self) -> int {
+        G[0] = 99
+        return 0
+    }
+}
+fn u() -> int {
+    G[0] = 99
+    return 0
+}
+fn satu(x: int) -> int { return u() }
+fn bawaan(a = u()) -> int { return a }
+fn hof(f: fn(int) -> int) -> int { return [1].map(f)[0] }
+fn hof2(f: fn(int) -> int) -> int { return arr::map([1], f)[0] }
+fn tidur() -> int {
+    sleep(0.05)
+    return 0
+}
+fn baca(a: []int, i: int) -> int { return a[0] + i }
+fn tampil(a: []int, p: P) -> int {
+    let s = "" + p
+    return a[0]
+}
+fn panggil(a: []int, f: fn(int) -> int) -> int {
+    let s = [1].map(f)
+    return a[0]
+}
+fn tunggu(a: []int) -> int {
+    sleep(0.05)
+    return a[0]
+}
+fn segar() { G = [1, 2] }
+pub fn main() {
+    let p = P { x: 1 }
+    let h = |x: int| {
+        G[0] = 99
+        return 0
+    }
+    let k = satu
+    wok(baca(G, len("" + p) - 1))
+    segar()
+    wok(baca(G, p + p), baca(G, -p))
+    segar()
+    wok(baca(G, bawaan()))
+    segar()
+    wok(baca(G, hof(h)))
+    segar()
+    wok(baca(G, hof2(k)))
+    segar()
+    wok(baca(G, [1].map(k)[0]))
+    segar()
+    wok(G + [p + p], G)
+    segar()
+    wok(G[p + p], arr::get(G, 0))
+    segar()
+    wok(tampil(G, p), G)
+    segar()
+    wok(panggil(G, h), G)
+    segar()
+    wok(panggil(G, k), G)
+    segar()
+    spawn { u() }
+    wok(baca(G, tidur()))
+    segar()
+    spawn { u() }
+    wok(tunggu(G), G)
+}
+"#),
+("var t = param / var t = self mewarisi isinya: pemanggil lain tetap punya salinannya; Option berisi larik campur", r#"
+package main
+struct T { pub isi: []int, pub j: int }
+fn lewat(t0: T, i: int) -> T {
+    var t = t0
+    t.isi[i] = 7
+    return t
+}
+fn urai(a: []int) -> []int {
+    var b = a
+    b[0] = 50
+    b += [1]
+    return b
+}
+fn dua(a: []int) -> ([]int, int) {
+    var b = a
+    b[0] = 60
+    return (b, 1)
+}
+fn ganti(a: []int) -> []int {
+    var b = a
+    b = [9]
+    return b
+}
+fn awal(a: []int) -> []int {
+    if len(a) > 5 { return [] }
+    var b = a
+    b[0] = 70
+    return b
+}
+impl T {
+    fn m(self, i: int) -> T {
+        var t = self
+        t.isi[i] = 8
+        t.j += 1
+        return t
+    }
+    fn cabang(self, i: int) -> T {
+        var t = self
+        if i == 0 { return t }
+        t.isi[0] = i
+        return t
+    }
+    fn lain(self) -> T {
+        var t = self
+        t.isi[0] = 1
+        if t.j > 100 { return T { isi: [], j: 0 } }
+        return t
+    }
+}
+pub fn main() {
+    var x = T { isi: [1, 2, 3], j: 0 }
+    let y = x
+    let z = lewat(x, 0)
+    wok(x, y, z)
+    x = lewat(x, 1)
+    wok(x, y, z)
+    x = x.m(2)
+    let w = x.m(0)
+    wok(x, y, w)
+    x = x.m(0).cabang(0).cabang(5)
+    x = x.lain()
+    wok(x, y, w)
+    var a = [1, 2]
+    let b = a
+    let c = urai(a)
+    a = urai(a)
+    a, _ = dua(a)
+    wok(a, b, c, ganti(a), awal(a), a)
+    let campur = [1, "a", 2, 3]
+    let angka = arr::filter(campur, |v| typeof(v) == "int")
+    let v: Option<[]int> = arr::chunks(angka, 2).last()
+    wok(v, v.unwrap_or([0]))
+}
+"#),
+("closure atas lokal/parameter yang membayangi var modul: tipe hasilnya dari yang membayangi; push larik lain panjang", r#"
+package main
+var G: f32 = 0.5
+var H = 0.5
+var T = "modul"
+fn z(H: int) -> []int { return [1].map(|v| v + H) }
+fn t(T: int) -> int {
+    let c = || T
+    return c() + 1
+}
+struct K { x: int }
+impl K {
+    fn m(self, H: string) -> string {
+        let c = |v: int| H
+        return c(1)
+    }
+}
+pub fn main() {
+    let G: float = 0.123456789012
+    let c = |v: int| G
+    wok(c(1), c(1) == G, typeof(c(1)))
+    wok([1].map(|v| G))
+    wok(z(2), t(4), K { x: 1 }.m("a"), H, T)
+    let b = true
+    wok([[90, 84, 28]].push((b $ [86] : [71, 78])), arr::push([[1, 2]], (b $ [3, 4] : [5])))
+}
+"#),
+("tuple berisi larik literal lawan var modul bertipe slice; dict campur diindeks tiga tingkat", r#"
+package main
+var G: (int, []int) = (1, [2])
+fn campur(k: int) -> dict { return {"n": k, "d": {"x": [k, 7], "y": 2, "s": "ab"}} }
+pub fn main() {
+    wok((1, [2]) == G, G == (1, [2]), G < (1, [3]), (1, [2, 0]) > G, G != (1, [2, 3]))
+    wok(campur(3)["d"]["x"][0], campur(3)["d"]["x"][-1], campur(3)["d"]["s"][1])
+    let d = campur(4)
+    wok(d["d"]["x"][0], d["d"]["y"])
+    let l = {"n": 1, "d": {"x": [5], "y": 2, "z": {"a": 1, "b": "c"}}}
+    wok(l["d"], l["d"]["x"], l["d"]["y"] + 1, l["d"]["x"][0] + 1, l["d"]["z"]["b"])
+    let e = l["d"]
+    wok(e["x"][0] + 1, typeof(e), len(e), l.d.y)
+    var u = l
+    u["d"]["y"] = "teks"
+    wok(u["d"]["y"], u["d"], l["d"]["y"])
+}
+"#),
+("argumen skalar berakar var modul dihitung sekali, sebelum argumen sesudahnya", r#"
+package main
+var G = [1, 2]
+var N = 0
+struct P { x: int }
+impl P {
+    fn add(self, o: P) -> int {
+        N += 1
+        G[0] = 99
+        return 0
+    }
+}
+fn u() -> int {
+    N += 1
+    G[0] = 99
+    return 0
+}
+fn tiga(a: int, b: int, c: Option<int>) -> string { return str(a) + " " + str(b) + " " + str(c) }
+pub fn main() {
+    let p = P { x: 1 }
+    wok(G[u()], arr::get(G, 0))
+    wok(N)
+    G = [1, 2]
+    wok(G[p + p], arr::get(G, 0))
+    wok(N)
+    G = [1, 2]
+    wok(tiga(N, G[u()], arr::get(G, 0)), N)
+    G = [1, 2]
+    wok(tiga(N, G[0], Some(u())), N)
 }
 "#),
 ];

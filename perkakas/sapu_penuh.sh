@@ -153,6 +153,9 @@ tahap sh perkakas/uji_jendela.sh
 bab "APK Android (jrgc --apk)"
 tahap sh perkakas/uji_apk.sh
 
+bab "proyek contoh gudang: tiga mesin sama, memori rata"
+tahap sh contoh/gudang/uji.sh
+
 bab "JRG IDE (ide/) di peramban"
 tahap sh perkakas/ide/uji_ide.sh
 

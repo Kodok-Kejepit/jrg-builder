@@ -313,6 +313,9 @@ impl Codegen {
         let Expr::Ident(c, _) = scrutinee else { return None };
         if c == "self" || self.tangkapan.contains(c) || self.pinjaman.contains(c) || !self.akar_lokal_polos(scrutinee) { return None; }
         let (MatchBody::Block(b), None, [pola]) = (&arm.body, &arm.guard, arm.patterns.as_slice()) else { return None };
+        // Pola `|` mengikat lewat tempat bersama, bukan payload `c` langsung: tidak dipindah (sejak `kumpul_nama_pola`
+        // mengumpulkan nama cabang pertamanya, Bayu 2026-12-16; dulu nol nama, jadi memang tak pernah dipindah).
+        if matches!(pola, Pattern::Or { .. }) { return None; }
         let mut pengikat = Vec::new();
         crate::parser::kumpul_nama_pola(pola, &mut pengikat);
         let sebut = |st: &Stmt| {

@@ -233,8 +233,8 @@ u64 jrg_desimal_f64(double v, int nd, char *p) {
 }
 
 /* ---- Urai: tata bahasa `str::parse::<f64>` Rust (tanda, digit[.digit][e±digit], `inf`/`infinity`/`nan` tanpa
- * peduli huruf besar). Jalur cepat Clinger (<= 15 digit, |e| <= 22, nilai tepat dalam `double`), selebihnya bignum:
- * D·10^E dibagi bit demi bit, dibulatkan genap sekali ke lebar sasaran (tanpa pembulatan ganda lewat `f64`). */
+ * peduli huruf besar). Jalur cepat Clinger (<= 15 digit, |e| <= 22, nilai tepat dalam `double`), lalu `urai_selang`,
+ * selebihnya bignum: D·10^E dibagi bit demi bit, dibulatkan genap sekali ke lebar sasaran (tanpa pembulatan ganda lewat `f64`). */
 #define URAI_DIGIT_F64 800
 #define URAI_DIGIT_F128 11600
 
@@ -340,60 +340,71 @@ static u64 digit_bn(Bn *D, const Bn *Q, Bn *T) {
     return q;
 }
 
-/* 0 = sah (pola bit di *bit), 1 = bukan bilangan. m/w: 23/8 `f32`, 52/11 `f64`, 112/15 `f128`.
- * `dg` paling sedikit `maks_digit`; D, Q, Qs, T berkapasitas cukup (lihat `BN`). */
-static int urai(const char *s, u64 n, int m, int w, u128 *bit, char *dg, int maks_digit, Bn *D, Bn *Q, Bn *Qs, Bn *T) {
-    u64 i = 0;
-    int tanda = 0;
-    if (i < n && (s[i] == '+' || s[i] == '-')) tanda = s[i++] == '-';
-    const char *r = s + i;
-    u64 rn = n - i;
-    int lebar = 1 + m + w;
-    u128 eksp_penuh = (((u128)1 << w) - 1) << m, t = (u128)tanda << (lebar - 1);
-    if (sama_huruf(r, rn, "inf") || sama_huruf(r, rn, "infinity")) { *bit = t | eksp_penuh; return 0; }
-    if (sama_huruf(r, rn, "nan")) { *bit = eksp_penuh | ((u128)1 << (m - 1)); return 0; }
-    int nd = 0, ada_digit = 0, lebih = 0;
-    long e10 = 0;
-    for (; i < n && s[i] >= '0' && s[i] <= '9'; i++) {
-        ada_digit = 1;
-        if (nd == 0 && s[i] == '0') continue;
-        if (nd < maks_digit) dg[nd++] = s[i]; else { lebih |= s[i] != '0'; e10++; }
+/* 5^0 .. 5^27 (tepat) dan 5^(28k), k = -13..11, dipotong ke 128 bit teratas {atas, bawah}: 10^q = 5^(28k)·5^r·2^q. */
+static const u64 P5_KECIL[28] = {
+    1ULL, 5ULL, 25ULL, 125ULL, 625ULL,
+    3125ULL, 15625ULL, 78125ULL, 390625ULL, 1953125ULL,
+    9765625ULL, 48828125ULL, 244140625ULL, 1220703125ULL, 6103515625ULL,
+    30517578125ULL, 152587890625ULL, 762939453125ULL, 3814697265625ULL, 19073486328125ULL,
+    95367431640625ULL, 476837158203125ULL, 2384185791015625ULL, 11920928955078125ULL, 59604644775390625ULL,
+    298023223876953125ULL, 1490116119384765625ULL, 7450580596923828125ULL
+};
+static const u64 P5_BESAR[25][2] = {
+    { 0xe1afa13afbd14d6dULL, 0x82189c09a3a1ec21ULL }, { 0xe3e27a444d8d98b7ULL, 0xfd1b1b2308169b25ULL },
+    { 0xe61acf033d1a45dfULL, 0x6fb92487298e33bdULL }, { 0xe858ad248f5c22c9ULL, 0xd1b3400f8f9cff68ULL },
+    { 0xea9c227723ee8bcbULL, 0x465e15a979c1cadcULL }, { 0xece53cec4a314ebdULL, 0xa4f8bf5635246428ULL },
+    { 0xef340a98172aace4ULL, 0x86fb897116c87c34ULL }, { 0xf18899b1bc3f8ca1ULL, 0xdc44e6c3cb279ac1ULL },
+    { 0xf3e2f893dec3f126ULL, 0x5a89dba3c3efccfaULL }, { 0xf64335bcf065d37dULL, 0x4d4617b5ff4a16d5ULL },
+    { 0xf8a95fcf88747d94ULL, 0x75a44c6397ce912aULL }, { 0xfb158592be068d2eULL, 0xeed6e2f0f0d56712ULL },
+    { 0xfd87b5f28300ca0dULL, 0x8bca9d6e188853fcULL }, { 0x8000000000000000ULL, 0x0000000000000000ULL },
+    { 0x813f3978f8940984ULL, 0x4000000000000000ULL }, { 0x82818f1281ed449fULL, 0xbff8f10e7a8921a4ULL },
+    { 0x83c7088e1aab65dbULL, 0x792667c6da79e0faULL }, { 0x850fadc09923329eULL, 0x03e2cf6bc604ddb0ULL },
+    { 0x865b86925b9bc5c2ULL, 0x0b8a2392ba45a9b2ULL }, { 0x87aa9aff79042286ULL, 0x90fb44d2f05d0842ULL },
+    { 0x88fcf317f22241e2ULL, 0x441fece3bdf81f03ULL }, { 0x8a5296ffe33cc92fULL, 0x82bd6b70d99aaa6fULL },
+    { 0x8bab8eefb6409c1aULL, 0x1ad089b6c2f7548eULL }, { 0x8d07e33455637eb2ULL, 0xdb0b487b6423e1e8ULL },
+    { 0x8e679c2f5e44ff8fULL, 0x570f09eaa7ea7648ULL }
+};
+
+/* Jalur cepat tanpa bignum: 19 digit pertama × 10^q sebagai SELANG [lo, hi] 128 bit yang pasti memuat nilainya.
+ * Kedua ujungnya dibulatkan ke pola bit yang sama = itulah jawabannya (pembulatan monoton); kalau beda (dekat titik
+ * tengah) 0, dan bignum yang memutuskan. */
+static inline __attribute__((always_inline)) int urai_selang(int tanda, u64 v, int nd, long e10, int lebih, int m, int w, u128 *bit) {
+    int pakai = nd < 19 ? nd : 19, ekor = nd > pakai || lebih;
+    long q = e10 + (nd - pakai);
+    if (q < -13 * 28 || q >= 12 * 28) return 0;
+    int k = (int)(q + 13 * 28) / 28 - 13, r = (int)(q - 28 * k);
+    u128 lo = (u128)v * P5_KECIL[r], lebar = ekor ? P5_KECIL[r] : 0, hi;
+    long e = q;
+    if (k) {
+        /* lo dinormalkan, dikali 5^(28k) terpotong: galat < 1 dari tabel, < 1 dari potongan, plus lebar ekornya. */
+        int s = 127 - puncak128(lo);
+        lo <<= s;
+        u64 a1 = (u64)(lo >> 64), a0 = (u64)lo, b1 = P5_BESAR[k + 13][0], b0 = P5_BESAR[k + 13][1];
+        u128 t0 = (u128)a0 * b0, t1 = (u128)a1 * b0, t2 = (u128)a0 * b1;
+        u128 tengah = (t0 >> 64) + (u64)t1 + (u64)t2;
+        lo = (u128)a1 * b1 + (t1 >> 64) + (t2 >> 64) + (tengah >> 64);
+        lebar = 2 + (ekor ? (lebar << s) + 1 : 0);
+        e += 128 - s + (((long)28 * k * 1217359) >> 19) - 127;
     }
-    if (i < n && s[i] == '.') {
-        for (i++; i < n && s[i] >= '0' && s[i] <= '9'; i++) {
-            ada_digit = 1;
-            if (nd == 0 && s[i] == '0') { e10--; continue; }
-            if (nd < maks_digit) { dg[nd++] = s[i]; e10--; } else lebih |= s[i] != '0';
+    /* Normal dan bit buangannya jauh dari titik tengah: `lebar` (< 2^64 sesudah dinormalkan) tidak mengubah arahnya. */
+    if (m < 60 && !ekor) {
+        int p = puncak128(lo), be = (int)e + p + (1 << (w - 1)) - 1;
+        u64 atas = (u64)((lo << (127 - p)) >> 64), separuh = 1ULL << (62 - m), buang = atas & (2 * separuh - 1);
+        if (be > 0 && be < (1 << w) - 2 && buang != separuh && buang != separuh - 1) {
+            u64 q = (atas >> (63 - m)) + (buang > separuh);
+            *bit = (u128)(((u64)tanda << (m + w)) | (((u64)(be - 1) << m) + q));
+            return 1;
         }
     }
-    if (!ada_digit) return 1;
-    if (i < n && (s[i] == 'e' || s[i] == 'E')) {
-        i++;
-        int neg = 0;
-        if (i < n && (s[i] == '+' || s[i] == '-')) neg = s[i++] == '-';
-        if (i >= n) return 1;
-        long x = 0;
-        for (; i < n && s[i] >= '0' && s[i] <= '9'; i++) if (x < 100000000) x = x * 10 + (s[i] - '0');
-        e10 += neg ? -x : x;
-    }
-    if (i != n) return 1;
-    if (!nd) { *bit = t; return 0; }
-    /* batas besaran: di atas maksimum jadi tak hingga, di bawah setengah subnormal terkecil jadi nol */
-    long mag = (long)nd + e10, atas = m == 112 ? 4934 : m == 52 ? 310 : 40, bawah = m == 112 ? -4967 : m == 52 ? -325 : -46;
-    if (mag > atas) { *bit = t | eksp_penuh; return 0; }
-    if (mag < bawah) { *bit = t; return 0; }
-    /* Clinger: mantisa muat tepat dan 10^|e| tepat di double */
-    if (!lebih && nd <= 15 && e10 >= -22 && e10 <= 22 && m == 52) {
-        static const double p10[23] = { 1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13,
-                                        1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22 };
-        u64 v = 0;
-        for (int k = 0; k < nd; k++) v = v * 10 + (u64)(dg[k] - '0');
-        double d = (double)v;
-        d = e10 >= 0 ? d * p10[e10] : d / p10[-e10];
-        BitD b = { .d = d };
-        *bit = t | b.u;
-        return 0;
-    }
+    hi = lo + lebar;
+    if (hi < lo) return 0;
+    *bit = bulat_biner(tanda, lo, (int)e, 0, m, w);
+    return !lebar || bulat_biner(tanda, hi, (int)e, 0, m, w) == *bit;
+}
+
+/* Jalur bignum `urai`: nilai tepat dg × 10^e10 (`lebih` = ekor tak nol terpotong), dibulatkan genap sekali. */
+static __attribute__((noinline)) void urai_besar(int tanda, const char *dg, int nd, long e10, int lebih, int m, int w, u128 *bit,
+                                                 Bn *D, Bn *Q, Bn *Qs, Bn *T) {
     D->n = 0;
     for (int k = 0; k < nd; k += 9) {
         u32 kel = 0, kali = 1;
@@ -428,6 +439,68 @@ static int urai(const char *s, u64 n, int m, int w, u128 *bit, char *dg, int mak
         e2 -= 64;
     }
     *bit = bulat_biner(tanda, sig, e2, D->n != 0, m, w);
+}
+
+/* 0 = sah (pola bit di *bit), 1 = bukan bilangan. m/w: 23/8 `f32`, 52/11 `f64`, 112/15 `f128`.
+ * `dg` paling sedikit `maks_digit`; D, Q, Qs, T berkapasitas cukup (lihat `BN`). */
+static inline __attribute__((always_inline)) int urai(const char *s, u64 n, int m, int w, u128 *bit, char *dg, int maks_digit, Bn *D, Bn *Q, Bn *Qs, Bn *T) {
+    u64 i = 0;
+    int tanda = 0;
+    if (i < n && (s[i] == '+' || s[i] == '-')) tanda = s[i++] == '-';
+    const char *r = s + i;
+    u64 rn = n - i;
+    int lebar = 1 + m + w;
+    u128 eksp_penuh = (((u128)1 << w) - 1) << m, t = (u128)tanda << (lebar - 1);
+    if (rn && *r > '9') {
+        if (sama_huruf(r, rn, "inf") || sama_huruf(r, rn, "infinity")) { *bit = t | eksp_penuh; return 0; }
+        if (sama_huruf(r, rn, "nan")) { *bit = eksp_penuh | ((u128)1 << (m - 1)); return 0; }
+        return 1;
+    }
+    int nd = 0, ada_digit = 0, lebih = 0;
+    long e10 = 0;
+    u64 v = 0;  /* 19 digit penting pertama */
+    for (; i < n && s[i] >= '0' && s[i] <= '9'; i++) {
+        ada_digit = 1;
+        if (nd == 0 && s[i] == '0') continue;
+        if (nd < 19) v = v * 10 + (u64)(s[i] - '0');
+        if (nd < maks_digit) dg[nd++] = s[i]; else { lebih |= s[i] != '0'; e10++; }
+    }
+    if (i < n && s[i] == '.') {
+        for (i++; i < n && s[i] >= '0' && s[i] <= '9'; i++) {
+            ada_digit = 1;
+            if (nd == 0 && s[i] == '0') { e10--; continue; }
+            if (nd < 19) v = v * 10 + (u64)(s[i] - '0');
+            if (nd < maks_digit) { dg[nd++] = s[i]; e10--; } else lebih |= s[i] != '0';
+        }
+    }
+    if (!ada_digit) return 1;
+    if (i < n && (s[i] == 'e' || s[i] == 'E')) {
+        i++;
+        int neg = 0;
+        if (i < n && (s[i] == '+' || s[i] == '-')) neg = s[i++] == '-';
+        if (i >= n) return 1;
+        long x = 0;
+        for (; i < n && s[i] >= '0' && s[i] <= '9'; i++) if (x < 100000000) x = x * 10 + (s[i] - '0');
+        e10 += neg ? -x : x;
+    }
+    if (i != n) return 1;
+    if (!nd) { *bit = t; return 0; }
+    /* batas besaran: di atas maksimum jadi tak hingga, di bawah setengah subnormal terkecil jadi nol */
+    long mag = (long)nd + e10, atas = m == 112 ? 4934 : m == 52 ? 310 : 40, bawah = m == 112 ? -4967 : m == 52 ? -325 : -46;
+    if (mag > atas) { *bit = t | eksp_penuh; return 0; }
+    if (mag < bawah) { *bit = t; return 0; }
+    /* Clinger: mantisa muat tepat dan 10^|e| tepat di double */
+    if (!lebih && nd <= 15 && e10 >= -22 && e10 <= 22 && m == 52) {
+        static const double p10[23] = { 1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13,
+                                        1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22 };
+        double d = (double)v;
+        d = e10 >= 0 ? d * p10[e10] : d / p10[-e10];
+        BitD b = { .d = d };
+        *bit = t | b.u;
+        return 0;
+    }
+    if (urai_selang(tanda, v, nd, e10, lebih, m, w, bit)) return 0;
+    urai_besar(tanda, dg, nd, e10, lebih, m, w, bit, D, Q, Qs, T);
     return 0;
 }
 

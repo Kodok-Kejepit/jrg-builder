@@ -326,6 +326,18 @@ impl Codegen {
                     }
                     target
                 }
+                // Literal `[N]T` bersama slice berisi sama (`{"a": [1, 2], "b": [3].sort()}`): slice, bukan bertag (#1551).
+                (true, _) if super::codegen_any::larik_seisi(nilai.iter().map(|v| &v.ty)).is_some() => {
+                    let target = super::codegen_any::larik_seisi(nilai.iter().map(|v| &v.ty)).unwrap();
+                    for v in nilai.iter_mut() {
+                        match &v.ty {
+                            JrgType::Array(_, 0) => *v = self.zero_value(&target),
+                            t if *t != target => *v = self.coerce(v, &target),
+                            _ => {}
+                        }
+                    }
+                    target
+                }
                 // Semuanya dict, berlainan tipe isinya (`{"a": {"k": "x"}, "b": {"p": 1}}`): dict bernilai
                 // bertag, bukan nilai bertag — `for k, v in d["b"]` lalu tetap perulangan dict.
                 (true, _) if nilai.iter().all(|v| matches!(v.ty, JrgType::Dict(_) | JrgType::DictCampur(_))) => {
@@ -544,7 +556,7 @@ impl Codegen {
             | Expr::Literal(crate::parser::LitKind::RawStr(t), _) => t.clone(),
             _ => return None,
         };
-        let t = self.peek_expr_type(d).or_else(|| self.get_place(d).ok().map(|(_, t)| t))?;
+        let t = self.tipe_tanpa_kode(d)?;
         let JrgType::DictCampur(tabel) = t else { return None };
         tabel.iter().find(|(n, _)| *n == nama).map(|(_, t)| t.clone())
     }

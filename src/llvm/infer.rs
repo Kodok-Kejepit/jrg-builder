@@ -67,9 +67,8 @@ impl Codegen {
                 .or_else(|| subst.get(&format!("$param{}", i)).cloned())
                 .or_else(|| subst.get(&format!("$arrparam{}", i)).cloned()
                     .map(|elem| JrgType::Slice(Box::new(elem))));
-            if let Some(t) = t {
-                lokal.insert(nama, t);
-            }
+            // Tipe yang tidak diketahui tetap membayangi `var` modul bernama sama.
+            match t { Some(t) => { lokal.insert(nama, t); } None => { lokal.remove(&nama); } }
         }
 
         // `?` mengikat tipe galat fungsi ini ke tipe galat operandnya — itu aturan
@@ -155,7 +154,22 @@ impl Codegen {
     pub(crate) fn tipe_dari_anotasi(&self, te: &TypeExpr, subst: &TypeSubst) -> Option<JrgType> {
         if matches!(te, TypeExpr::Inferred) { return None; }
         let ctx = TypeResolveCtx { tables: &self.tables, subst };
-        resolve_type_expr(te, &ctx).ok()
+        let t = resolve_type_expr(te, &ctx).ok()?;
+        // Anotasi cuma MENAMAI `Option<..>`/`Result<..>`; yang tata letaknya belum ada dicatat untuk `wujudkan_opsi`
+        // (#1552: `tangkap(|| f(1))` dengan `f -> Option<[]int>`, "enum tidak dikenal").
+        if self.memuat_enum_baru(&t) {
+            self.anotasi_tertunda.borrow_mut().entry(t.mangle_frag()).or_insert_with(|| (te.clone(), subst.clone()));
+        }
+        Some(t)
+    }
+
+    fn memuat_enum_baru(&self, t: &JrgType) -> bool {
+        match t {
+            JrgType::Enum(n) => !self.types.enums.contains_key(n),
+            JrgType::Slice(e) | JrgType::Array(e, _) | JrgType::Dict(e) => self.memuat_enum_baru(e),
+            JrgType::Tuple(ts) => ts.iter().any(|t| self.memuat_enum_baru(t)),
+            _ => false,
+        }
     }
 
     /// Telusuri satu blok, mencatat lokal dan mengumpulkan kandidat tipe.
@@ -224,6 +238,7 @@ impl Codegen {
                     (Some(nama), None) if self.dari_rekursi(&l.init, lokal, nama_diri) => {
                         lokal.insert(format!("{}{}", AWALAN_REKURSI, nama), JrgType::Never);
                     }
+                    (Some(nama), None) => { lokal.remove(&nama); }
                     _ => {}
                 }
             }
@@ -249,16 +264,17 @@ impl Codegen {
                     Some(JrgType::Nil) if v.ty.is_none() => Some(JrgType::Any),
                     lain => lain,
                 };
-                if let Some(t) = t {
-                    lokal.insert(v.name.clone(), t);
-                }
+                match t { Some(t) => { lokal.insert(v.name.clone(), t); } None => { lokal.remove(&v.name); } }
             }
             Stmt::ShortDecl(sd) => {
+                // Dihitung sebelum namanya dibayangi: `G := G + 1` membaca `G` yang lama.
+                let tipe_sd = sd.values.first().and_then(|v| self.tipe_ekspresi(v, lokal, subst, nama_diri));
+                for n in &sd.names { lokal.remove(n); }
                 // Bentuk jamak (`a, b := f()`) dilewati: memecah tuple hasil
                 // panggilan ke nama-namanya butuh tahu bentuk tuple-nya, dan
                 // menebak salah satu nama saja akan mencatat tipe yang keliru.
                 if sd.names.len() == 1 && sd.values.len() == 1 {
-                    if let Some(t) = self.tipe_ekspresi(&sd.values[0], lokal, subst, nama_diri) {
+                    if let Some(t) = tipe_sd {
                         lokal.insert(sd.names[0].clone(), t);
                     }
                 }

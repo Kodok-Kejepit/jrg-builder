@@ -214,9 +214,11 @@ impl Codegen {
         }
         // `Option<nilai bertag>` (mis. `None` tanpa petunjuk) menuju `Option<T>`: isinya dibuka, tagnya diperiksa.
         if let (JrgType::Enum(a), JrgType::Enum(b)) = (&v.ty, target) {
-            if let (Some(JrgType::Any), Some(tb)) = (self.option_args.get(a).cloned(), self.option_args.get(b).cloned()) {
-                if tb != JrgType::Any && super::codegen_any::tag_untuk(&tb).is_some() {
-                    if let Some(r) = self.buka_isi_opsi(v, &tb, b) { return r; }
+            if let (Some(ta), Some(tb)) = (self.option_args.get(a).cloned(), self.option_args.get(b).cloned()) {
+                // Juga `Option<[]bertag>` ke `Option<[]int>` (`arr::chunks(x, 2).last()` atas larik campur), dan sebaliknya.
+                let bertag = ta == JrgType::Any && tb != JrgType::Any && super::codegen_any::tag_untuk(&tb).is_some();
+                if bertag || (a != b && (isi_dibuka(&ta, &tb) || isi_jadi_bertag(&ta, &tb))) {
+                    if let Some(r) = self.buka_isi_opsi(v, &ta, &tb, b) { return r; }
                 }
             }
         }
@@ -1123,7 +1125,14 @@ impl Codegen {
                     if matches!(expr.as_ref(), Expr::Call { func, .. }
                         if matches!(func.as_ref(), Expr::PathExpr { segments, .. }
                             if segments.iter().rev().nth(1).is_some_and(|ns| super::codegen_jembatan::ns_jembatan(ns)))));
-                jembatan || self.peek_expr_type(o) == Some(JrgType::Any) || self.basis_bertag(o)
+                // Isi dict campur bertag di tempatnya, walau tipe kuncinya diingat (`campur()["d"]["x"][0]`).
+                let isi_campur = match o.as_ref() {
+                    Expr::Field { obj: w, .. } | Expr::Index { obj: w, .. } =>
+                        self.tipe_tanpa_kode(w).is_some_and(|t|
+                            super::codegen_any::samakan_tipe(&t) == JrgType::Dict(Box::new(JrgType::Any))),
+                    _ => false,
+                };
+                jembatan || isi_campur || self.peek_expr_type(o) == Some(JrgType::Any) || self.basis_bertag(o)
             }
             _ => false,
         }
@@ -1168,6 +1177,20 @@ impl Codegen {
         self.pesan_field_dict.insert((span.lo.0, span.hi.0), (a.to_string(), b.to_string()));
     }
 
+    /// Tipe `e` untuk yang cuma BERTANYA tipenya. `get_place` atas bukan jalur memancarkan kodenya, jadi di sana dipakai
+    /// salinan yang dibuang: dulu `dict::get(f(), "a")` menjalankan `f` dua kali, `f()["a"][0]` tiga kali (#1553).
+    pub(crate) fn tipe_tanpa_kode(&mut self, e: &Expr) -> Option<JrgType> {
+        if let Some(t) = self.peek_expr_type(e) { return Some(t); }
+        if super::codegen_tumbuh::jalur_murni(e) { return self.get_place(e).ok().map(|(_, t)| t); }
+        if self.kedalaman_cabang >= 3 { return None; }
+        let jadi = std::mem::take(&mut self.fn_defs);
+        let mut salinan = self.clone();
+        self.fn_defs = jadi;
+        salinan.mode_duga = true;
+        salinan.kedalaman_cabang += 1;
+        salinan.get_place(e).ok().map(|(_, t)| t)
+    }
+
     /// Tipe yang dicatat untuk `d["kunci"]` ketika `d` sebuah dict bernilai
     /// campur dan kuncinya TERTULIS.
     pub(crate) fn peek_tipe_dict_campur(&mut self, e: &Expr) -> Option<JrgType> {
@@ -1177,7 +1200,7 @@ impl Codegen {
             | Expr::Literal(crate::parser::LitKind::RawStr(t), _) => t.clone(),
             _ => return None,
         };
-        let (_, oty) = self.get_place(obj).ok()?;
+        let oty = self.tipe_tanpa_kode(obj)?;
         let JrgType::DictCampur(tabel) = oty else { return None };
         tabel.iter().find(|(n, _)| *n == kunci).map(|(_, t)| t.clone())
     }
@@ -1219,7 +1242,22 @@ impl Codegen {
         Ok(Val { text: r, ty: JrgType::Any })
     }
 
+    /// Wadah yang bisa ditulis indeks/batasnya sendiri (`G[u()]`, `u` menulis `G`): isi SEBELUM indeksnya dihitung yang
+    /// dibaca, seperti acuan, jadi disalin dulu ke lokal sementara (#1554). `None` = tidak perlu.
+    fn salin_wadah_ditulis(&mut self, obj: &Expr, sesudah: &[&Expr]) -> Result<Option<Expr>, String> {
+        let sesudah: Vec<Expr> = sesudah.iter().filter(|e| !matches!(e, Expr::Literal(..) | Expr::Ident(..)))
+            .map(|e| (*e).clone()).collect();
+        if sesudah.is_empty() || !self.ditulis_sesudahnya(obj, &sesudah) { return Ok(None); }
+        let v = self.codegen_expr(obj, None)?;
+        let v = if Self::punya_penunjuk(&v.ty) || self.isi_dalam_perlu_salin(&v.ty) { self.salin_dalam(&v) } else { v };
+        let ty = v.ty.clone();
+        let tempat = self.spill_to_place(&v);
+        Ok(Some(self.lokal_sementara(tempat, ty, obj.span())))
+    }
+
     pub fn codegen_index(&mut self, obj: &Expr, idx: &Expr, span: Span) -> Result<Val, String> {
+        let salinan = self.salin_wadah_ditulis(obj, &[idx])?;
+        let obj = salinan.as_ref().unwrap_or(obj);
         // String tidak lewat `get_place`: nilainya `%JrgStr` (ptr+len), dan `s[i]`
         // menghasilkan sebuah `rune` yang DIHITUNG, bukan alamat yang dibaca.
         let obj_ty = self.peek_expr_type(obj);
@@ -1260,7 +1298,11 @@ impl Codegen {
             let kunci_teks = matches!(idx, Expr::Literal(crate::parser::LitKind::Str(_), _)
                 | Expr::Literal(crate::parser::LitKind::RawStr(_), _))
                 || self.peek_expr_type(idx) == Some(JrgType::Str);
-            let dalam = self.peek_tipe_dict_campur(obj).unwrap_or_else(|| {
+            // Isi yang diingat sebagai nilai bertag tidak memberi tahu apa pun: sama dengan tidak diingat.
+            let diingat = self.peek_tipe_dict_campur(obj).filter(|t| *t != JrgType::Any)
+                .map(|t| super::codegen_any::samakan_tipe(&t));
+            let tak_diingat = diingat.is_none();
+            let dalam = diingat.unwrap_or_else(|| {
                 if kunci_teks { JrgType::Dict(Box::new(JrgType::Any)) }
                 else { JrgType::Slice(Box::new(JrgType::Any)) }
             });
@@ -1295,7 +1337,7 @@ impl Codegen {
             }
             // Indeks bulat atas nilai bertag berisi TEKS (`xs[1][0]` atas `[1, "ab"]`): karakternya, seperti acuan —
             // dulu selalu dibuka sebagai larik dan gagal saat jalan (std/yaml, golongan P).
-            if matches!(dalam, JrgType::Slice(_)) && !kunci_teks && self.peek_tipe_dict_campur(obj).is_none() {
+            if matches!(dalam, JrgType::Slice(_)) && !kunci_teks && tak_diingat {
                 return self.indeks_any_teks_atau_larik(&kotak, idx, span);
             }
             let nilai = self.buka_any(&kotak, &dalam, span)?;
@@ -1586,6 +1628,9 @@ empat:\n  %f1 = load i8, ptr %p1\n  %f1z = zext i8 %f1 to i32\n  %f1m = and i32 
     }
 
     pub fn codegen_slice(&mut self, obj: &Expr, lo: &Option<Box<Expr>>, hi: &Option<Box<Expr>>, span: Span) -> Result<Val, String> {
+        let batas: Vec<&Expr> = [lo, hi].into_iter().flatten().map(|e| &**e).collect();
+        let salinan = self.salin_wadah_ditulis(obj, &batas)?;
+        let obj = salinan.as_ref().unwrap_or(obj);
         // Potongan atas field dari nilai bertag (`p.urung[1:]`, editor): nilai, bukan alamat — jalur baca.
         let (ptr, oty) = if self.basis_bertag(obj) {
             let v = self.codegen_expr(obj, None)?;

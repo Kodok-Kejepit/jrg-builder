@@ -152,7 +152,79 @@ static u128 jumlah(int sa, int ea, u256 a, int sb, int eb, u256 b) {
     return c > 0 ? bulat(sa, e, kurang256(a, b), 0) : bulat(sb, e, kurang256(b, a), 0);
 }
 
+/* ---- Jalur cepat: dua operand NORMAL dan hasil normal; selain itu 0 dan jalur umum di bawahnya yang menjawab. */
+#define EKS(x) ((int)((x) >> 112) & 0x7fff)
+#define NORMAL(e) ((unsigned)(e) - 1 < 0x7ffe)
+#define SIG(x) (((x) & ((SATU << 112) - 1)) | (SATU << 112))
+
+/* t berpuncak TEPAT di bit 125 (13 bit pembulatan, bit terbuang dijam ke bit 0), 1 <= be <= 0x7ffe. Bawaan pembulatan
+ * naik sendiri ke eksponen, termasuk ke tak hingga. */
+static inline u128 kemas(u128 tanda, int be, u128 t) {
+    u64 bawah = (u64)t;
+    u64 naik = (bawah & 0x1fff) + ((bawah >> 13) & 1) > 0x1000;
+    return tanda | (((u128)(be - 1) << 112) + (t >> 13) + naik);
+}
+
+static inline int tambah_cepat(u128 a, u128 b, u128 *h) {
+    if ((a & ~TANDA) < (b & ~TANDA)) { u128 t = a; a = b; b = t; }
+    int ea = EKS(a), eb = EKS(b), d = ea - eb;
+    if (!NORMAL(ea) || !NORMAL(eb)) return 0;
+    u128 p = SIG(a) << 12, q = SIG(b) << 12;
+    if (d >= 128) q = 1;
+    else if (d) q = (q >> d) | ((q << (128 - d)) != 0);
+    if ((a ^ b) >> 127) { p -= q; if (!p) { *h = 0; return 1; } } else p += q;
+    int g = 125 - msb128(p), be = ea + 1 - g;
+    if (!NORMAL(be)) return 0;
+    *h = kemas(a & TANDA, be, p << g);
+    return 1;
+}
+
+static inline int kali_cepat(u128 a, u128 b, u128 *h) {
+    int ea = EKS(a), eb = EKS(b);
+    if (!NORMAL(ea) || !NORMAL(eb)) return 0;
+    u256 p = kali128(SIG(a) << 14, SIG(b) << 14);
+    int naik = (int)(p.hi >> 125), be = ea + eb - BIAS + naik;
+    if (!NORMAL(be)) return 0;
+    *h = kemas((a ^ b) & TANDA, be, (p.hi << !naik) | (p.lo != 0));
+    return 1;
+}
+
+/* (r:0) / d untuk r < d, d berbit puncak 127: digit basis 2^64, sisanya di *sisa. */
+static inline u64 digit_cepat(u128 r, u128 d, u128 *sisa) {
+    u64 d1 = (u64)(d >> 64), r1 = (u64)(r >> 64), q, t;
+    if (r1 < d1) {
+#if defined(__x86_64__)
+        __asm__("divq %4" : "=a"(q), "=d"(t) : "a"((u64)r), "d"(r1), "r"(d1) : "cc");
+#else
+        q = (u64)(r / d1); t = (u64)r - q * d1;
+#endif
+    } else {    /* r1 == d1: taksiran 2^64 - 1, sisanya r - q·d1 = r0 + d1 bisa lewat 64 bit */
+        q = ~(u64)0; t = (u64)r + d1;
+        if (t < d1) { *sisa = ((u128)t << 64) - (u128)q * (u64)d; return q; }
+    }
+    u128 n = (u128)t << 64, k = (u128)q * (u64)d;
+    int pinjam = n < k;
+    n -= k;
+    while (pinjam) { q--; n += d; pinjam = n >= d; }
+    *sisa = n;
+    return q;
+}
+
+static inline int bagi_cepat(u128 a, u128 b, u128 *h) {
+    int ea = EKS(a), eb = EKS(b);
+    if (!NORMAL(ea) || !NORMAL(eb)) return 0;
+    u128 n = SIG(a) << 15, d = SIG(b) << 15;
+    int geser = n >= d, be = ea - eb + BIAS - 1 + geser;
+    if (!NORMAL(be)) return 0;
+    n >>= geser;
+    u64 q1 = digit_cepat(n, d, &n), q0 = digit_cepat(n, d, &n);
+    *h = kemas((a ^ b) & TANDA, be, ((((u128)q1 << 64) | q0) >> 2) | (n != 0 || (q0 & 3)));
+    return 1;
+}
+
 u128 jrg_f128_add(u128 a, u128 b) {
+    u128 h;
+    if (tambah_cepat(a, b, &h)) return h;
     Urai x = buka(a), y = buka(b);
     if (x.jenis == 3) return a | SENYAP;
     if (y.jenis == 3) return b | SENYAP;
@@ -176,6 +248,8 @@ u128 jrg_f128_add(u128 a, u128 b) {
 u128 jrg_f128_sub(u128 a, u128 b) { return jrg_f128_add(a, b ^ TANDA); }
 
 u128 jrg_f128_mul(u128 a, u128 b) {
+    u128 h;
+    if (kali_cepat(a, b, &h)) return h;
     Urai x = buka(a), y = buka(b);
     int s = x.s ^ y.s;
     if (x.jenis == 3) return a | SENYAP;
@@ -207,6 +281,8 @@ static u128 digit_bagi(u128 r, u128 d, u128 *q) {
 }
 
 u128 jrg_f128_div(u128 a, u128 b) {
+    u128 h;
+    if (bagi_cepat(a, b, &h)) return h;
     Urai x = buka(a), y = buka(b);
     int s = x.s ^ y.s;
     u128 tanda = (u128)s << 127, tak_hingga = tanda | ((u128)0x7fff << 112);
@@ -226,6 +302,43 @@ u128 jrg_f128_div(u128 a, u128 b) {
     return bulat(s, x.e - y.e + geser - 128, (u256){ 0, q }, n != 0);
 }
 
+/* floor(akar(n)) untuk n >= 2^62, bit demi bit atas 64 bit; sisanya di *sisa. */
+static u64 akar64(u64 n, u64 *sisa) {
+    u64 akar = 0, r = 0;
+    for (int i = 0; i < 32; i++) {
+        r = (r << 2) | (n >> 62);
+        n <<= 2;
+        u64 coba = (akar << 2) | 1, muat = r >= coba;
+        r -= coba & -muat;
+        akar = (akar << 1) | muat;
+    }
+    *sisa = r;
+    return akar;
+}
+
+/* Akar Karatsuba (Zimmermann): akar separuh atas, lalu satu pembagian dan paling banyak satu-dua koreksi. */
+static u64 akar128(u128 n, u128 *sisa) {
+    u64 r1, s1 = akar64((u64)(n >> 64), &r1);
+    u64 a1 = (u64)n >> 32, a0 = n & 0xffffffffu;
+    u64 t = (r1 << 31) | (a1 >> 1), q = t / s1, u = ((t % s1) << 1) | (a1 & 1);
+    u128 s = ((u128)s1 << 32) + q, tambah = ((u128)u << 32) | a0, kurang = (u128)q * q;
+    while (tambah < kurang) { s--; tambah += 2 * s + 1; }
+    *sisa = tambah - kurang;
+    return (u64)s;
+}
+
+/* Akar 128 bit dari n (n.hi >= 2^126); *sisa = tidak tepat. */
+static u128 akar256(u256 n, int *sisa) {
+    u128 r1;
+    u64 s1 = akar128(n.hi, &r1), a1 = (u64)(n.lo >> 64);
+    u128 t = (r1 << 63) | (a1 >> 1), q = t / s1, u = ((t - q * s1) << 1) | (a1 & 1);
+    u128 s = ((u128)s1 << 64) + q;
+    u256 tambah = { u >> 64, (u << 64) | (u64)n.lo }, kurang = kali128(q, q);
+    while (banding256(tambah, kurang) < 0) { s--; tambah = tambah256(tambah, (u256){ s >> 127, (s << 1) | 1 }); }
+    *sisa = banding256(tambah, kurang) != 0;
+    return s;
+}
+
 u128 jrg_f128_sqrt(u128 a) {
     Urai x = buka(a);
     if (x.jenis == 3) return a | SENYAP;
@@ -234,17 +347,11 @@ u128 jrg_f128_sqrt(u128 a) {
     if (x.jenis == 2) return a;
     normal(&x);
     if (x.e & 1) { x.sig <<= 1; x.e -= 1; }
-    /* Radikan sig·2^118 (< 2^232): 24 bit teratas nol, jadi 116 pasangan bit dibaca dari puncak bingkai. */
-    u256 r = kiri((u256){ 0, x.sig }, 118 + 24);
-    u128 akar = 0, sisa = 0;
-    for (int i = 0; i < 116; i++) {
-        u128 dua = r.hi >> 126;
-        r = (u256){ (r.hi << 2) | (r.lo >> 126), r.lo << 2 };
-        sisa = (sisa << 2) | dua;
-        u128 coba = (akar << 2) | 1;
-        if (sisa >= coba) { sisa -= coba; akar = (akar << 1) | 1; } else akar <<= 1;
-    }
-    return bulat(0, (x.e - 118) / 2, (u256){ 0, akar }, sisa != 0);
+    /* Radikan sig·2^142 (< 2^256, puncak di bit 254/255), akarnya 128 bit. */
+    u256 r = kiri((u256){ 0, x.sig }, 142);
+    int sisa;
+    u128 akar = akar256(r, &sisa);
+    return bulat(0, (x.e - 142) / 2, (u256){ 0, akar }, sisa);
 }
 
 /* a * b + c dengan satu pembulatan. */

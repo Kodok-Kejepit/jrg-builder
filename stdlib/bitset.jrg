@@ -61,25 +61,22 @@ impl Bitset {
     /// Nyalakan bit `i`.
     pub fn pasang(self, i) {
         let j = self._letak("bitset.pasang", i)
-        var b = self
-        b.kata[j / _LEBAR] = b.kata[j / _LEBAR] | (1 << (j % _LEBAR))
-        return b
+        self.kata[j / _LEBAR] = self.kata[j / _LEBAR] | (1 << (j % _LEBAR))
+        return self
     }
 
     /// Matikan bit `i`.
     pub fn hapus(self, i) {
         let j = self._letak("bitset.hapus", i)
-        var b = self
-        b.kata[j / _LEBAR] = b.kata[j / _LEBAR] & (_PENUH ^ (1 << (j % _LEBAR)))
-        return b
+        self.kata[j / _LEBAR] = self.kata[j / _LEBAR] & (_PENUH ^ (1 << (j % _LEBAR)))
+        return self
     }
 
     /// Balik bit `i`.
     pub fn balik(self, i) {
         let j = self._letak("bitset.balik", i)
-        var b = self
-        b.kata[j / _LEBAR] = b.kata[j / _LEBAR] ^ (1 << (j % _LEBAR))
-        return b
+        self.kata[j / _LEBAR] = self.kata[j / _LEBAR] ^ (1 << (j % _LEBAR))
+        return self
     }
 
     /// Jumlah bit yang menyala.

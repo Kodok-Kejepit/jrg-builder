@@ -491,7 +491,7 @@ impl Codegen {
             let lv = self.codegen_expr(lhs, None)?;
             // Operan kiri milik `var` modul disalin dulu bila operan kanan bisa menulisnya.
             let lv = if (Self::punya_penunjuk(&lv.ty) || self.isi_dalam_perlu_salin(&lv.ty))
-                && self.akar_var_modul(lhs) && self.bisa_menulis_modul(rhs) { self.salin_dalam(&lv) } else { lv };
+                && self.akar_var_modul(lhs) && self.bisa_menulis_akar(lhs, rhs) { self.salin_dalam(&lv) } else { lv };
             let h = Self::petunjuk_biner(&lv.ty);
             let h = h.filter(|t| !Self::literal_larik_lain(op, rhs, t) && !self.elemen_bertanda_ke_tak_bertanda(op, rhs, t))
                 .and_then(|t| isi_tanpa_lebar_pecahan(&t, rhs));
@@ -1522,7 +1522,13 @@ runtime:\n  %r = call i64 @jrg_upow_u64(i64 %b, i64 %e) cold\n  ret i64 %r\n}\n"
         if let JrgType::Tuple(xs) = a {
             let JrgType::Tuple(ys) = b else { return None };
             if a == b || xs.len() != ys.len() { return None; }
-            let isi: Option<Vec<_>> = xs.iter().zip(ys).map(|(x, y)| if x == y { Some(x.clone()) } else { Self::lebar_bersama(x, y) }).collect();
+            let isi: Option<Vec<_>> = xs.iter().zip(ys).map(|(x, y)| match (x, y) {
+                _ if x == y => Some(x.clone()),
+                // Beda bentuk saja (`[1]int` dari literal lawan `[]int`): sebagai slice.
+                (JrgType::Array(p, _) | JrgType::Slice(p), JrgType::Array(q, _) | JrgType::Slice(q)) if p == q =>
+                    Some(JrgType::Slice(p.clone())),
+                _ => Self::lebar_bersama(x, y),
+            }).collect();
             return isi.map(JrgType::Tuple);
         }
         // Larik bersarang (`[[x]]` lawan `[[y]]`): isinya dilebarkan, hasilnya slice.

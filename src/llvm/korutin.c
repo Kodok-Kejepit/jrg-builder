@@ -631,7 +631,24 @@ typedef struct {
     int64_t gagal_n;
     JrgTunggu *penerima, *penerima_ekor, *pengirim, *pengirim_ekor;
     struct JrgTawar *tawar;  // `select` yang menunggu menerima dari kanal tanpa penyangga ini
+    struct JrgChanCatat *catat;
 } JrgChan;
+
+// Penyangga channel tinggal di `malloc`, channelnya di arena: pemulihan yang membuang channelnya melepas penyangganya
+// lewat catatan ini (#1543). Catatannya sendiri di `malloc`, jadi tidak pernah membaca channel yang sudah dibuang.
+typedef struct JrgChanCatat { struct JrgChanCatat *next; uintptr_t alamat; char *buf; } JrgChanCatat;
+static JrgChanCatat *jrg_chan_daftar;
+int64_t jrg_chan_n;
+
+void jrg_chan_pulih(uintptr_t kursor, uintptr_t chunk) {
+    while (jrg_chan_daftar && jrg_arena_di_atas(jrg_chan_daftar->alamat, kursor, chunk)) {
+        JrgChanCatat *k = jrg_chan_daftar;
+        jrg_chan_daftar = k->next;
+        jrg_chan_n--;
+        free(k->buf);
+        free(k);
+    }
+}
 
 // Tawaran terima `select` (AGI-20261119-52): selama terbuka, pengirim boleh menyerahkan nilainya ke slot heap entri
 // kanalnya. Dua `select` yang berhadapan di kanal tanpa penyangga dulu tidak pernah bertemu.
@@ -663,6 +680,10 @@ void *jrg_chan_new(int64_t kap, int64_t esize) {
     // Penyangga di `malloc`, bukan arena: ia tumbuh saat `send` (mungkin di loop yang dipulihkan) sementara channelnya
     // lahir di luar loop — penyangga baru di arena ikut terbebas oleh pemulihan (handle pesan jadi sampah, SIGSEGV).
     c->buf = jrg_ch_pesan_ruang((c->ruang > 0 ? c->ruang : 1) * (esize > 0 ? esize : 1));
+    c->catat = (JrgChanCatat *)jrg_ch_pesan_ruang((int64_t)sizeof(JrgChanCatat));
+    *c->catat = (JrgChanCatat){ jrg_chan_daftar, (uintptr_t)c, c->buf };
+    jrg_chan_daftar = c->catat;
+    jrg_chan_n++;
     return c;
 }
 
@@ -711,6 +732,7 @@ static void jrg_ch_tumbuh(JrgChan *c) {
         jrg_ch_salin(b + i * c->esize, c->buf + ((c->kepala + i) % c->ruang) * c->esize, (size_t)c->esize);
     free(c->buf);
     c->buf = b;
+    c->catat->buf = b;
     c->ruang = baru;
     c->kepala = 0;
 }

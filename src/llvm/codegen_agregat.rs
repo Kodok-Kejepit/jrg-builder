@@ -461,7 +461,7 @@ impl Codegen {
         let sesudah: Vec<&Expr> = sesudah.collect();
         let tertangkap = Self::nama_akar(e).is_some_and(|n| self.lookup_local(n).is_some()
             && (self.tangkapan.contains(n) || self.tangkap_masuk.contains(n)));
-        let tulis = (self.akar_var_modul(e) && sesudah.iter().any(|x| self.bisa_menulis_modul(x)))
+        let tulis = (self.akar_var_modul(e) && sesudah.iter().any(|x| self.bisa_menulis_akar(e, x)))
             || (tertangkap && sesudah.iter().any(|x| crate::interpreter::capture::ada_panggilan(x)));
         if tulis { self.salin_dalam(&v) } else { v }
     }
@@ -491,6 +491,11 @@ impl Codegen {
                 match tipe.get(i) {
                     Some(t @ JrgType::Kotak(_)) if mentah.get(i) == Some(&true) => self.simpan_slot_mentah(&fp, t, v),
                     Some(t @ JrgType::Kotak(_)) => self.simpan_slot(&fp, t, v),
+                    // Muatan `[N]T` ke slot luruhnya (`Option$sl_..`): isinya pindah ke heap.
+                    Some(t @ JrgType::Slice(_)) if matches!(v.ty, JrgType::Array(..)) => {
+                        let v = self.coerce(v, t);
+                        self.emit(format!("store {} {}, ptr {}", v.ty.llvm_ty(), v.text, fp));
+                    }
                     _ => self.emit(format!("store {} {}, ptr {}", v.ty.llvm_ty(), v.text, fp)),
                 }
             }

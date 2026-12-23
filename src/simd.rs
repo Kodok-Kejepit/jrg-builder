@@ -543,7 +543,9 @@ pub const METODE_LARIK: &[&str] = &["store", "to_array", "shuffle"];
 pub fn rentang_muat(j: Jenis, apa: &str, i: i128, len: usize) -> Result<usize, String> {
     let n = j.n as i128;
     if i < 0 { return Err(pesan_muat_negatif(apa, i, j.n)); }
-    if i + n > len as i128 { return Err(pesan_muat_rentang(apa, i, i + n, len)); }
+    // `i > len - n`, bukan `i + n > len`: dekat `i128::MAX` penjumlahannya meluap (AGI-20261215-02). Ujungnya ditulis
+    // tak bertanda — `i` sudah pasti tak negatif di sini.
+    if i > len as i128 - n { return Err(pesan_muat_rentang(apa, i, i as u128 + n as u128, len)); }
     Ok(i as usize)
 }
 

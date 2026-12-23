@@ -160,6 +160,8 @@ fn _bahasa(t) {
     return o
 }
 
+fn _paragraf(para) { return "<p>" + _sebaris(str::join(para, " ")) + "</p>" }
+
 /// Ubah Markdown jadi HTML. Tidak pernah meloloskan HTML dari masukan.
 pub fn ke_html(teks) {
     let baris = str::split(str::replace(teks, "\r\n", "\n"), "\n")
@@ -167,7 +169,6 @@ pub fn ke_html(teks) {
     var para = []
     var daftar = ""
     var i = 0
-    let tutup_para = |o2, p2| len(p2) == 0 $ o2 : arr::push(o2, "<p>" + _sebaris(str::join(p2, " ")) + "</p>")
     while i < len(baris) {
         let b = baris[i]
         let t = str::trim(b)
@@ -187,7 +188,7 @@ pub fn ke_html(teks) {
             daftar = ""
         }
         if str::starts_with(t, "```") {
-            o = tutup_para(o, para)
+            if len(para) > 0 { o = arr::push(o, _paragraf(para)) }
             para = []
             let bhs = _bahasa(t[3:])
             var kode = []
@@ -199,10 +200,10 @@ pub fn ke_html(teks) {
             let kelas = bhs == "" $ "" : « class="bahasa-${bhs}"»
             o = arr::push(o, «<pre><code${kelas}>» + str::join(kode, "\n") + "</code></pre>")
         } else if t == "" {
-            o = tutup_para(o, para)
+            if len(para) > 0 { o = arr::push(o, _paragraf(para)) }
             para = []
         } else if str::starts_with(t, "#") {
-            o = tutup_para(o, para)
+            if len(para) > 0 { o = arr::push(o, _paragraf(para)) }
             para = []
             var n = 0
             while n < len(t) && t[n:n + 1] == "#" { n += 1 }
@@ -212,15 +213,15 @@ pub fn ke_html(teks) {
                 para = arr::push(para, t)
             }
         } else if t == "---" || t == "***" {
-            o = tutup_para(o, para)
+            if len(para) > 0 { o = arr::push(o, _paragraf(para)) }
             para = []
             o = arr::push(o, "<hr>")
         } else if str::starts_with(t, "> ") || t == ">" {
-            o = tutup_para(o, para)
+            if len(para) > 0 { o = arr::push(o, _paragraf(para)) }
             para = []
             o = arr::push(o, "<blockquote>" + _sebaris(str::trim(t[1:])) + "</blockquote>")
         } else if jd != "" {
-            o = tutup_para(o, para)
+            if len(para) > 0 { o = arr::push(o, _paragraf(para)) }
             para = []
             if daftar == "" {
                 o = arr::push(o, «<${jd}>»)
@@ -233,7 +234,7 @@ pub fn ke_html(teks) {
         }
         i += 1
     }
-    o = tutup_para(o, para)
+    if len(para) > 0 { o = arr::push(o, _paragraf(para)) }
     if daftar != "" { o = arr::push(o, «</${daftar}>») }
     return str::join(o, "\n")
 }

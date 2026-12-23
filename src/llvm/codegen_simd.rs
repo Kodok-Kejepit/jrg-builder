@@ -120,8 +120,10 @@ impl Codegen {
                 r
             }
             (JrgType::Bool, Isi::Penanda) => {
+                // `bool` disimpan `i8`: dijadikan `i1` dulu — dulu `sext i1` atas `i8` membuat IR tak sah (AGI-20261215-03).
+                let b = self.to_i1(v);
                 let r = self.fresh("vkm.");
-                self.emit(format!("{} = sext i1 {} to i{}", r, v.text, j.lebar));
+                self.emit(format!("{} = sext i1 {} to i{}", r, b, j.lebar));
                 r
             }
             (t, Isi::Penanda) if t.is_int() => {
@@ -281,7 +283,9 @@ impl Codegen {
         let x = self.isi_lajur(j, nama, &Ke::Jalan(k.clone()), &v, &lajur);
         let lama = self.load_place(&tempat, &ty);
         let r = self.fresh("vw.");
-        self.emit(format!("{} = insertelement {} {}, {} {}, i64 {}", r, ty.llvm_ty(), lama.text, lajur.llvm_ty(), x, k));
+        // Lajur penanda selebar `i{lebar}` di vektornya, bukan `i8` milik `bool`.
+        let lty = if j.isi == simd::Isi::Penanda { format!("i{}", j.lebar) } else { lajur.llvm_ty() };
+        self.emit(format!("{} = insertelement {} {}, {} {}, i64 {}", r, ty.llvm_ty(), lama.text, lty, x, k));
         self.emit(format!("store {} {}, ptr {}", ty.llvm_ty(), r, tempat));
         Ok(())
     }
@@ -907,10 +911,13 @@ impl Codegen {
             cg.panik_rakit(&t, &[it.clone(), it.clone(), it]);
         });
         self.emit(format!("{} = zext i64 {} to i128", l128, len));
+        // `i > len - n`, bukan `i + n > len` (meluap dekat `i128::MAX`, AGI-20261215-02); ujungnya tak bertanda.
+        let batas = self.fresh("vrb.");
+        self.emit(format!("{} = sub i128 {}, {}", batas, l128, n));
         self.emit(format!("{} = add i128 {}, {}", akhir, iw.text, n));
-        self.emit(format!("{} = icmp sgt i128 {}, {}", lewat, akhir, l128));
+        self.emit(format!("{} = icmp sgt i128 {}, {}", lewat, iw.text, batas));
         let (apa_s, it) = (apa.to_string(), iw.clone());
-        let (av, lv) = (Val { text: akhir, ty: JrgType::I128 }, Val { text: l128, ty: JrgType::I128 });
+        let (av, lv) = (Val { text: akhir, ty: JrgType::U128 }, Val { text: l128, ty: JrgType::I128 });
         self.gagal_bila(&lewat, |cg| {
             let t = simd::pesan_muat_rentang(&apa_s, TANDA[0], TANDA[1], TANDA[2]);
             cg.panik_rakit(&t, &[it, av, lv]);

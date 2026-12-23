@@ -124,7 +124,7 @@ impl Codegen {
     }
 
     /// `Option<nilai bertag>` → `Option<T>`: `Some(kotak)` jadi `Some(isi)` (tag diperiksa saat jalan).
-    pub(crate) fn buka_isi_opsi(&mut self, v: &Val, isi: &JrgType, sasaran: &str) -> Option<Val> {
+    pub(crate) fn buka_isi_opsi(&mut self, v: &Val, asal: &JrgType, isi: &JrgType, sasaran: &str) -> Option<Val> {
         let asal_l = self.types.enums.get(match &v.ty { JrgType::Enum(n) => n, _ => return None })?.clone();
         let tuju_l = self.types.enums.get(sasaran)?.clone();
         let (vs_asal, vs_tuju) = (asal_l.variant("Some")?.clone(), tuju_l.variant("Some")?.clone());
@@ -137,8 +137,8 @@ impl Codegen {
         let (l_ada, l_tidak, l_end) = (self.fresh_label("bio.ada."), self.fresh_label("bio.tidak."), self.fresh_label("bio.end."));
         self.terminate(format!("br i1 {}, label %{}, label %{}", ada, l_ada, l_tidak));
         self.start_block(l_ada);
-        let k = self.get_payload_field(&tempat, &v.ty, &vs_asal.payload.as_llvm_struct(), 0, &JrgType::Any);
-        let x = self.buka_terperiksa(&k, isi)?;
+        let k = self.get_payload_field(&tempat, &v.ty, &vs_asal.payload.as_llvm_struct(), 0, asal);
+        let x = if *asal == JrgType::Any { self.buka_terperiksa(&k, isi)? } else { self.coerce(&k, isi) };
         let some = self.build_enum_value(sasaran, &tuju_l, &vs_tuju, &[x]).ok()?;
         self.emit(format!("store {} {}, ptr {}", tuju_ty.llvm_ty(), some.text, slot));
         self.terminate(format!("br label %{}", l_end));

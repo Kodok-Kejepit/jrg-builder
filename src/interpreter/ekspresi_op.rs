@@ -557,9 +557,9 @@ impl Interpreter {
     }
 
     pub(crate) fn sort_with_comparator(&mut self, v: Vec<Value>, cmp: Value) -> EvalResult {
-        // Sisip biner: stabil, dan urutan panggilan pembandingnya satu definisi
+        // Urut gabung: stabil, dan urutan panggilan pembandingnya satu definisi
         // bersama `--vm` — efek samping di dalam pembanding terlihat pemakainya.
-        let out = crate::interpreter::urut_sisip_biner(v, |item, pembanding| {
+        let out = crate::interpreter::urut_pembanding(v, |item, pembanding| {
             match self.call_fn(cmp.clone(), vec![item.clone(), pembanding.clone()])? {
                 Value::Int(n)   => Ok(n),
                 Value::Float(f) => Ok(if f < 0.0 { -1 } else if f > 0.0 { 1 } else { 0 }),
@@ -708,6 +708,16 @@ impl Interpreter {
             if !self.val_eq(x, y)? { return Ok(false); }
         }
         Ok(true)
+    }
+
+    /// Jalan cepat `unique`/`union`/`intersect`/`difference` (`himpunan_cepat`); `None` = bandingkan satu-satu.
+    pub fn himpunan<'a>(a: impl Iterator<Item = &'a Value> + Clone, saring: Option<(&'a [Value], bool)>) -> Option<Value> {
+        use crate::interpreter::KunciNilai;
+        crate::interpreter::himpunan_cepat(a, saring, |v| match v {
+            Value::Int(n) => Some(KunciNilai::Bulat(*n)),
+            Value::Str(s) => Some(KunciNilai::Teks(s)),
+            _ => None,
+        }).map(|r| Value::Array(r.into_iter().cloned().collect::<Vec<_>>().into()))
     }
 
     /// `any` versi boleh-gagal, sisi interpreter.

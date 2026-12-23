@@ -25,6 +25,9 @@ impl Codegen {
     pub fn codegen_call(&mut self, func: &Expr, args: &[Expr], expected: Option<&JrgType>, span: Span) -> Result<Val, String> {
         match func {
             Expr::Ident(name, nsp) => {
+                // Argumen yang bisa ditulis argumen sesudahnya disalin dulu (`f(A, ubah())`), seperti jalur bernamespace.
+                let salinan_arg;
+                let args = match self.salin_arg_pertama(args)? { Some(a) => { salinan_arg = a; &salinan_arg[..] } None => args };
                 // Sebuah VARIABEL yang memegang fungsi menang atas fungsi
                 // bernama yang kebetulan sama namanya — bayangannya sama
                 // dengan variabel lain, dan acuannya juga begitu.
@@ -168,7 +171,38 @@ impl Codegen {
         Some(arity::pesan_kurang(nama, min, maks, n, arity::tanda_tangan(nama)))
     }
 
-    /// Nomor unit di balik alias `ns`, dilihat dari unit yang sedang diturunkan.
+    /// `f(A, .., g())` dengan `A` berakar `var` modul atau tangkapan closure, dan argumen sesudahnya bisa menulisnya:
+    /// argumen pertama dievaluasi dan disalin sampai ke dalam lebih dulu (urutannya tetap), lalu dirujuk lewat lokal.
+    pub(crate) fn salin_arg_pertama(&mut self, args: &[Expr]) -> Result<Option<Vec<Expr>>, String> {
+        let mut baru: Option<Vec<Expr>> = None;
+        for i in 0..args.len().saturating_sub(1) {
+            // Argumen di depannya harus bebas panggilan: mengevaluasi `args[i]` lebih dulu tidak boleh menggeser urutan.
+            if args[..i].iter().any(crate::interpreter::capture::ada_panggilan) { break; }
+            if !self.ditulis_sesudahnya(&args[i], &args[i + 1..]) { continue; }
+            let v = self.codegen_expr(&args[i], None)?;
+            // Skalar cukup disimpan, tidak disalin; membuang hasilnya berarti `G[u()]` dihitung dua kali (#1562).
+            let v = if Self::punya_penunjuk(&v.ty) || self.isi_dalam_perlu_salin(&v.ty) { self.salin_dalam(&v) } else { v };
+            let ty = v.ty.clone();
+            let tempat = self.spill_to_place(&v);
+            let e = self.lokal_sementara(tempat, ty, args[i].span());
+            baru.get_or_insert_with(|| args.to_vec())[i] = e;
+        }
+        Ok(baru)
+    }
+
+    /// `a` (nama/field/elemen) berakar `var` modul atau tangkapan closure yang bisa ditulis salah satu `sesudah`.
+    pub(crate) fn ditulis_sesudahnya(&mut self, a: &Expr, sesudah: &[Expr]) -> bool {
+        if !matches!(a, Expr::Ident(..) | Expr::Field { .. } | Expr::Index { .. }) { return false; }
+        let n = Self::nama_akar(a).map(str::to_string);
+        let tertangkap = n.as_deref().is_some_and(|n| self.lookup_local(n).is_some()
+            && (self.tangkapan.contains(n) || self.tangkap_masuk.contains(n)));
+        // Blok di argumen (`f(v, if c { v[0] = 9 0 } else { 0 })`) juga bisa menulis lokal biasa.
+        let lokal = n.as_deref().is_some_and(|n| self.lookup_local(n).is_some()
+            && sesudah.iter().any(|x| crate::interpreter::capture::ekspr_menulis(x, n)));
+        lokal || (self.akar_var_modul(a) && sesudah.iter().any(|x| self.bisa_menulis_akar(a, x)))
+            || (tertangkap && sesudah.iter().any(|x| crate::interpreter::capture::ada_panggilan(x)))
+    }
+
     /// Nilai yang SUDAH dievaluasi, sebagai ekspresi: lokal bernama mustahil (`$` tak bisa ditulis).
     pub(crate) fn lokal_sementara(&mut self, ptr: String, ty: JrgType, span: Span) -> Expr {
         self.penerima_lapis += 1;
@@ -227,6 +261,7 @@ impl Codegen {
         self.kunci_lapis(ns, item)
     }
 
+    /// Nomor unit di balik alias `ns`, dilihat dari unit yang sedang diturunkan.
     pub(crate) fn unit_alias(&self, ns: &str) -> Option<usize> {
         self.tables.alias_unit.get(self.unit_kini).and_then(|m| m.get(ns)).copied()
     }
@@ -283,6 +318,10 @@ impl Codegen {
             }
             if ns == "asli" { return self.codegen_asli(item, args, span); }
             let qualified = format!("{}::{}", ns, item);
+            // Argumen pertama berakar `var` modul/tangkapan yang bisa DITULIS argumen sesudahnya (`arr::insert(A, 1, ubah())`):
+            // disalin dulu ke lokal sementara — dulu dipinjam dan builtin membaca isi yang sudah ditulis (kabar Agus 12-16).
+            let salinan_arg;
+            let args = match self.salin_arg_pertama(args)? { Some(a) => { salinan_arg = a; &salinan_arg[..] } None => args };
             // Argumen KURANG (kelebihan sudah ditolak parser): argumennya dievaluasi dulu lalu gagal SAAT JALAN, seperti
             // acuan — `arr::map(efek())` dulu ditolak saat kompilasi tanpa menjalankan `efek()` (AGI-20261203-14).
             if let Some(p) = Self::pesan_aritas_bawaan(&qualified, args.len()) {
@@ -949,7 +988,9 @@ impl Codegen {
         if pindah.is_some() {
             let p0 = decl.params.first().and_then(|p| super::codegen_access::pattern_simple_name_pub(&p.pattern));
             self.hasil_pindah_milik = match (&*decl.body, p0) {
-                (FnBody::Block(b), Some(n)) => crate::interpreter::capture::blok_hanya_kembali(b, &n),
+                (FnBody::Block(b), Some(n)) => crate::interpreter::capture::blok_hanya_kembali(b, &n)
+                    || crate::interpreter::capture::alias_param(b, &n)
+                        .is_some_and(|(t, _)| crate::interpreter::capture::blok_hanya_kembali(b, &t)),
                 _ => false,
             };
         }
@@ -1075,6 +1116,15 @@ impl Codegen {
         // Nama yang bukan variabel (`None`, varian telanjang, `const`) dibaca sebagai nilai.
         let bukan_variabel = matches!(obj, Expr::Ident(n, _)
             if self.lookup_local(n).is_none() && !self.var_global.contains_key(&self.k(n)));
+        // Penerima yang bisa ditulis argumennya (`b.insert(0, f())`, `f` menulis tangkapan `b`): salinannya yang dipakai.
+        if self.ditulis_sesudahnya(obj, args) {
+            let v = self.codegen_expr(obj, None)?;
+            let v = if Self::punya_penunjuk(&v.ty) || self.isi_dalam_perlu_salin(&v.ty) { self.salin_dalam(&v) } else { v };
+            let ty = v.ty.clone();
+            let tempat = self.spill_to_place(&v);
+            let e = self.lokal_sementara(tempat, ty, obj.span());
+            return self.codegen_method(&e, method, args, _expected, span);
+        }
         let (optr, oty) = if field_bertag || bukan_variabel {
             // `None.m(..)` di penduga: `Option<any>` seperti di penurunan sebenarnya, bukan nilai belum-tahu.
             let none_duga = self.mode_duga && matches!(obj, Expr::Ident(n, _) if n == "None");
@@ -1087,7 +1137,7 @@ impl Codegen {
         // Penerima milik `var` modul dibaca lewat penunjuk: kalau method-nya atau argumennya bisa
         // menulis `var` modul, `self` disalin dulu — dulu tulisan itu ikut terlihat dari `self`.
         let (optr, oty) = if self.akar_var_modul(obj)
-            && (self.metode_menulis_modul(method) || args.iter().any(|a| self.bisa_menulis_modul(a))) {
+            && (self.metode_menulis_akar(method, obj) || args.iter().any(|a| self.bisa_menulis_akar(obj, a))) {
             let v = self.fresh("pen.");
             self.emit(format!("{} = load {}, ptr {}", v, oty.llvm_ty(), optr));
             let salinan = self.salin_dalam(&Val { text: v, ty: oty.clone() });
@@ -1632,6 +1682,22 @@ impl Codegen {
     }
 
     fn emit_call_inti(&mut self, mangled: &str, qname: &str, argstr: &[String], ret_ty: &JrgType) -> Result<Val, String> {
+        // `main()` dipanggil dari program: definisinya titik masuk C `i32 @main` (AGI-20261215-05). Tanpa anotasi
+        // hasilnya dibuang; `main -> int` menjawab kodenya; bentuk lain belum didukung (ditolak, bukan IR rusak).
+        if mangled == "main" {
+            let r = self.fresh("call.");
+            self.emit(format!("{} = call i32 @{}({})", r, qname, argstr.join(", ")));
+            return match ret_ty {
+                JrgType::Unit | JrgType::Never => Ok(Val::unit()),
+                t if t.is_int() => {
+                    let w = self.fresh("call.");
+                    self.emit(format!("{} = sext i32 {} to {}", w, r, t.llvm_ty()));
+                    Ok(Val { text: w, ty: t.clone() })
+                }
+                t => Err(format!("memanggil `main` yang mengembalikan `{}` dari program belum didukung backend LLVM \
+                    — pindahkan badannya ke fungsi lain dan panggil itu", t.display_name())),
+            };
+        }
         if matches!(ret_ty, JrgType::Unit | JrgType::Never) {
             self.emit(format!("call void @{}({})", qname, argstr.join(", ")));
             // Instans yang tidak pernah kembali: sisa blok pemanggil tidak tercapai (dan tidak diturunkan).

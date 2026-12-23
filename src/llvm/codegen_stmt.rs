@@ -196,6 +196,8 @@ impl Codegen {
 
     pub(crate) fn codegen_var(&mut self, v: &VarStmt) -> Result<(), String> {
         let mut bendera: Option<String> = None;
+        let warisan = matches!(v.init.as_deref(), Some(Expr::Ident(n, _)) if !self.pinjaman.contains(n)
+            && self.alias_pindah.iter().any(|(a, sp)| a == n && *sp == v.span));
         let expected = match &v.ty {
             Some(te) => Some(self.resolve_type_pub(te)?),
             // Lokal yang nanti ditumbuhkan diberi tipe `array<T>` sejak awal, supaya
@@ -211,7 +213,7 @@ impl Codegen {
                 let hasil = hasil?;
                 // `var b = a` atas lokal berbendera: berbagi, seperti `let`.
                 let sama_tipe = expected.as_ref().map_or(true, |t| *t == hasil.ty);
-                if sama_tipe && self.akan_berbendera(&v.name, &hasil.ty) && self.sumber_bagi_nilai(e, &hasil.ty).is_some() {
+                if warisan { hasil } else if sama_tipe && self.akan_berbendera(&v.name, &hasil.ty) && self.sumber_bagi_nilai(e, &hasil.ty).is_some() {
                     hasil
                 } else {
                     self.ambil_milik(e, hasil)?
@@ -255,7 +257,7 @@ impl Codegen {
         if let Some(l) = lama { self.pulih_span(l); }
         // Sumber berbagi dicari SEBELUM nama baru dideklarasikan: `var a = a` menandai `a` luar, bukan bayangannya
         // (AGI-20261202-06).
-        let sumber_awal = v.init.as_ref().and_then(|e| self.sumber_bagi_nilai(e, &final_ty));
+        let sumber_awal = v.init.as_ref().filter(|_| !warisan).and_then(|e| self.sumber_bagi_nilai(e, &final_ty));
         let slot = self.alloca_local(&v.name, final_ty.clone());
         if final_ty != JrgType::Unit && !self.nol_lewat_memset(&slot, &final_ty, &val) {
             self.emit(format!("store {} {}, ptr {}", final_ty.llvm_ty(), val.text, slot));

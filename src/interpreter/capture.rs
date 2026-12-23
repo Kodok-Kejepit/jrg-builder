@@ -97,6 +97,13 @@ pub fn blok_menulis(b: &Block, nama: &str) -> bool {
     out.contains(&format!("{}{}", PENANDA_TULIS, nama))
 }
 
+/// Seperti `blok_menulis`, untuk satu ekspresi.
+pub fn ekspr_menulis(e: &Expr, nama: &str) -> bool {
+    let mut out = HashSet::new();
+    walk_expr(e, &mut out);
+    out.contains(&format!("{}{}", PENANDA_TULIS, nama))
+}
+
 /// Awalan penanda "nama ini diikat dari, atau ke, nama lain apa adanya" (`let b = a`, `b = a`).
 const PENANDA_BAGI: &str = "\u{0}bagi:";
 
@@ -126,6 +133,42 @@ fn akar_sasaran(e: &Expr) -> Option<&str> {
         Expr::Field { obj, .. } | Expr::Index { obj, .. } => akar_sasaran(obj),
         _ => None,
     }
+}
+
+/// `var t = n` di tingkat atas badan yang jadi satu-satunya sebutan parameter `n`: `t` mewarisi isi `n`, jadi tidak
+/// perlu salinan (backend LLVM). Jawabannya nama `t` dan span pernyataannya. `None` kalau `t` diikat atau ditugasi
+/// utuh lagi, atau badan bisa kembali sebelum itu (di sana salinan di pintu masuk percuma).
+pub fn alias_param(b: &Block, n: &str) -> Option<(String, crate::lexer::Span)> {
+    let i = b.stmts.iter().position(|s| matches!(s, Stmt::Var(v) if v.ty.is_none() && v.name != n
+        && matches!(v.init.as_deref(), Some(Expr::Ident(x, _)) if x == n)))?;
+    let Stmt::Var(v) = &b.stmts[i] else { return None };
+    let mut sisa = b.clone();
+    sisa.stmts.remove(i);
+    let mut out = HashSet::new();
+    walk_block(&sisa, &mut out);
+    if out.iter().any(|s| s == n || (s.starts_with('\u{0}') && s.ends_with(&format!(":{}", n)))) { return None; }
+    if format!("{:?}", &b.stmts[..i]).contains("Return(") { return None; }
+    let teks = format!("{:?}", sisa);
+    let sebut = format!("Ident(\"{}\"", v.name);
+    if teks.matches(&format!("\"{}\"", v.name)).count() != teks.matches(&sebut).count() { return None; }
+    let utuh = teks.match_indices("Assign(AssignStmt { targets: [").any(|(k, _)| {
+        let t = &teks[k..];
+        let t = &t[..t.find("], op: ").unwrap_or(t.len())];
+        t.match_indices(&sebut).any(|(j, _)| !t[..j].ends_with("obj: "))
+    });
+    (!utuh).then(|| (v.name.clone(), v.span))
+}
+
+/// Badan method `var t = self` yang menulis `t` dan SELALU mengembalikannya: `x = x.m(..)` boleh memindahkan `x`.
+pub fn blok_alias_self_kembali(b: &Block) -> bool {
+    let Some((t, _)) = alias_param(b, "self") else { return false };
+    let diri = |e: &Expr| matches!(e, Expr::Ident(n, _) if *n == t);
+    let akhir = match (b.tail.as_deref(), b.stmts.last()) {
+        (Some(e), _) => diri(e),
+        (None, Some(Stmt::Return(r))) => matches!(r.values.as_slice(), [e] if diri(e)),
+        _ => false,
+    };
+    akhir && blok_menulis(b, &t) && blok_hanya_kembali(b, &t) && !format!("{:?}", b).contains("ReturnStmt { values: [Tuple")
 }
 
 const PENANDA_KEMBALI_DIRI: &str = "\u{0}kembali:self";

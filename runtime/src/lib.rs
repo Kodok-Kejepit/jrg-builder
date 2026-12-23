@@ -269,6 +269,7 @@ pub unsafe extern "C" fn jrg_arena_pulih_ke(kursor: usize, chunk: usize) {
     let titipan = jrg_titipan_n != 0;
     if jrg_indeks_n != 0 { jrg_peta_indeks_pulih(t.kursor, t.chunk); }
     if titipan { jrg_titipan_pulih(t.kursor, t.chunk); }
+    if jrg_chan_n != 0 { jrg_chan_pulih(t.kursor, t.chunk); }
     let racun = racun_arena();
     if a.chunk == t.chunk {
         if racun && t.kursor < a.kursor { core::ptr::write_bytes(t.kursor as *mut u8, 0xDB, a.kursor - t.kursor); }
@@ -402,6 +403,8 @@ extern "C" {
     static jrg_titipan_bita: i64;
     static jrg_indeks_n: i64;
     static jrg_titipan_n: i64;
+    fn jrg_chan_pulih(kursor: usize, chunk: usize);
+    static jrg_chan_n: i64;
 }
 
 /// Kursor arena nilai untuk catatan indeks dict (`primitif.c`); 0 = jangan pernah dilepas (selama evakuasi `ARENA`
@@ -470,6 +473,24 @@ pub unsafe extern "C" fn jrg_evak_perlu_modul(titik: *mut usize, ambang: *const 
     // Giliran berikutnya milik korutin lain menggugurkan titik ini, jadi selagi ada yang lain sampahnya tidak ditunda.
     let batas = if jrg_ko_ramai > 0 { jrg_evak_ambang_ramai(*ambang) } else { *ambang };
     jrg_evak_perlu(titik, &batas)
+}
+
+/// `jrg_evak_perlu` untuk loop yang badannya membuat goroutine/channel (mode sepi, #1543); `titik[2]` = goroutine hidup saat
+/// titik diambil. Cuma di ujung putaran tanpa goroutine hidup, dari titik yang juga diambil tanpa goroutine hidup: semua
+/// yang lahir di antaranya milik korutin ini atau goroutine yang sudah tamat. Selain itu ditunda ke putaran berikutnya.
+#[no_mangle]
+pub unsafe extern "C" fn jrg_evak_perlu_sepi(titik: *mut usize, ambang: *const i64) -> bool {
+    if jrg_ko_ramai != 0 || WIL.aktif != 0 { return false; }
+    let a = &*core::ptr::addr_of!(ARENA);
+    if *titik.add(2) != 0 || byte_sejak(a, *titik, *titik.add(1)) == usize::MAX {
+        jrg_arena_titik(titik);
+        *titik.add(2) = 0;
+        return false;
+    }
+    if !jrg_evak_perlu(titik, ambang) { return false; }
+    // Lantai peninggalan goroutine yang sudah tamat tidak melindungi siapa pun lagi.
+    jrg_arena_lantai_ke(titik);
+    true
 }
 
 /// Ambang evakuasi selagi ada goroutine lain: langsung untuk keadaan kecil, 1/64 ambangnya untuk keadaan besar.
@@ -907,7 +928,8 @@ pub(crate) struct BlokMalloc(());
 impl BlokMalloc {
     #[inline]
     pub(crate) fn masuk() -> Self {
-        unsafe { BLOK_MALLOC += 1 };
+        // Memori sudah habis: `malloc` pasti gagal lagi dan memanggil `memori_habis` tanpa ujung; pelapornya memakai cadangan.
+        unsafe { if !CADANGAN_TERPAKAI { BLOK_MALLOC += 1 } };
         BlokMalloc(())
     }
 }

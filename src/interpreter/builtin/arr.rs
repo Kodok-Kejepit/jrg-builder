@@ -181,6 +181,7 @@ impl Interpreter {
             }
             ArrUnique => {
                 let arr = match fst(args) { Value::Array(a) => a, o => return runtime_err!("{}", crate::interpreter::pesan_arg_harus_array("arr::unique", 1, &o.type_name())) };
+                if let Some(r) = Interpreter::himpunan(arr.iter(), None) { return Ok(r); }
                 let mut seen: Vec<Value> = Vec::new();
                 for v in arr { if !self.ada_eq(seen.iter(), &v)? { seen.push(v); } }
                 Ok(Value::Array(seen.into()))

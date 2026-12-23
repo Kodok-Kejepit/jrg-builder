@@ -1275,7 +1275,9 @@ JrgStr jrg_tampil_tunda(JrgTampilFn fn, void *p) {
     return (JrgStr){ m, 9 };
 }
 
-JrgStr jrg_tampil_rangkai(JrgStr s) {
+// Dua argumen, bukan `JrgStr` sebagai nilai: C di wasm mengoper struct lewat penunjuk, IR memecahnya (#1544).
+JrgStr jrg_tampil_rangkai(const char *p, int64_t len) {
+    JrgStr s = { p, len };
     if (memchr(s.ptr, 0xFF, (size_t)s.len) == 0) return s;
     jrg_tampil_aktif++;
     size_t kap = (size_t)s.len * 2 + 64, n = 0;

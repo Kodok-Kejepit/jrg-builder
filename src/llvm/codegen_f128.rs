@@ -112,7 +112,10 @@ impl Codegen {
                 let c = self.banding_f128(&a, &b);
                 // Bulat 128 bit lawan `f128` dibandingkan TEPAT (`f128::urutan_angka`), bukan lewat pembulatannya.
                 let c = if lv.ty == JrgType::I128 { self.banding_bulat_tepat(&c, lv, &b, false) }
-                        else if rv.ty == JrgType::I128 { self.banding_bulat_tepat(&c, rv, &a, true) } else { c };
+                        else if rv.ty == JrgType::I128 { self.banding_bulat_tepat(&c, rv, &a, true) }
+                        // `u128` juga tepat (AGI-20261215-04): dulu lewat pembulatannya, `2^120 + 1 == 2^120 as f128`.
+                        else if lv.ty == JrgType::U128 { self.banding_u128_tepat(&c, lv, &b, false, span)? }
+                        else if rv.ty == JrgType::U128 { self.banding_u128_tepat(&c, rv, &a, true, span)? } else { c };
                 return Ok(self.jawab_banding_f128(op, &c));
             }
             BinaryOp::Rem | BinaryOp::Pow => {
@@ -480,6 +483,35 @@ impl Codegen {
             _ => self.emit(format!("{} = icmp ult i32 {}, 2", h, c)),
         }
         self.from_i1(&h)
+    }
+
+    /// `u128` lawan `f128` tepat: di bawah 2^127 sama dengan `i128`; di atasnya kedua sisi dikurangi 2^127 (bulatnya
+    /// tepat; pecahannya tepat di sekitar 2^127, dan yang jauh lebih besar tetap lebih besar) lalu dibandingkan `i128`.
+    fn banding_u128_tepat(&mut self, c: &str, n: &Val, f: &Val, balik: bool, span: Span) -> Result<String, String> {
+        let atas = self.fresh("bu.");
+        self.emit(format!("{} = icmp slt i128 {}, 0", atas, n.text));
+        let slot = self.alloca_raw("bu.", "i32", Some(4));
+        let (l_bawah, l_atas, gab) = (self.fresh_label("bu.bawah."), self.fresh_label("bu.atas."), self.fresh_label("bu.gab."));
+        self.terminate(format!("br i1 {}, label %{}, label %{}", atas, l_atas, l_bawah));
+        self.start_block(l_bawah);
+        let r = self.banding_bulat_tepat(c, &Val { text: n.text.clone(), ty: JrgType::I128 }, f, balik);
+        self.emit(format!("store i32 {}, ptr {}", r, slot));
+        self.terminate(format!("br label %{}", gab));
+        self.start_block(l_atas);
+        let dua127 = Val { text: konstanta_f128(0x407Eu128 << 112), ty: JrgType::F128 };
+        let f2 = self.biner_f128(&BinaryOp::Sub, f, &dua127, span)?;
+        let n2 = self.fresh("bu.");
+        self.emit(format!("{} = xor i128 {}, {}", n2, n.text, BIT_TANDA));
+        let n2 = Val { text: n2, ty: JrgType::I128 };
+        let nf = self.ke_f128(&n2).expect("i128 ke f128");
+        let c2 = if balik { self.banding_f128(&f2, &nf) } else { self.banding_f128(&nf, &f2) };
+        let r2 = self.banding_bulat_tepat(&c2, &n2, &f2, balik);
+        self.emit(format!("store i32 {}, ptr {}", r2, slot));
+        self.terminate(format!("br label %{}", gab));
+        self.start_block(gab);
+        let h = self.fresh("bu.");
+        self.emit(format!("{} = load i32, ptr {}", h, slot));
+        Ok(h)
     }
 
     /// Urutan TEPAT bulat 128 bit `n` lawan `f128` `f` (`f128::urutan_angka`). `c` urutan pembulatan `n` lawan `f`

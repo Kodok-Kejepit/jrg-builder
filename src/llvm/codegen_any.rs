@@ -114,6 +114,22 @@ pub fn luruh(t: &JrgType) -> JrgType {
     }
 }
 
+/// Tipe slice bersama untuk larik yang bentuk luruhnya sama; `[]` ikut yang lain. `None` kalau ada yang bukan larik
+/// atau isinya berbeda.
+pub fn larik_seisi<'a>(ts: impl Iterator<Item = &'a JrgType>) -> Option<JrgType> {
+    let mut hasil: Option<JrgType> = None;
+    for t in ts {
+        match t {
+            JrgType::Array(_, 0) => continue,
+            JrgType::Array(..) | JrgType::Slice(_) => {}
+            _ => return None,
+        }
+        let l = luruh(t);
+        match &hasil { Some(h) if *h != l => return None, Some(_) => {} None => hasil = Some(l) }
+    }
+    hasil
+}
+
 /// Untuk array/dict yang isinya bertipe buram: bentuk ber-isi nilai bertag-nya.
 pub fn isi_buram(t: &JrgType) -> Option<JrgType> {
     // Juga yang buramnya lebih dalam (`[[Some(1)]]`): dulu terlukis tanpa nomor tipe, jadi `json::` dan
@@ -391,6 +407,10 @@ impl Codegen {
     /// Keluarkan nilai dari kotak, ke tipe yang sudah diketahui.
     pub fn buka_any(&mut self, v: &Val, tujuan: &JrgType, span: Span) -> Result<Val, String> {
         if *tujuan == JrgType::Any { return Ok(v.clone()); }
+        if matches!(tujuan, JrgType::DictCampur(_)) {
+            let isi = self.buka_any(v, &samakan_tipe(tujuan), span)?;
+            return Ok(Val { text: isi.text, ty: tujuan.clone() });
+        }
         tag_untuk(tujuan).ok_or_else(|| super::galat::tandai(span, format!(
             "tidak bisa membaca nilai bertipe `{}` dari tempat yang isinya campur tipe",
             tujuan.display_name())))?;

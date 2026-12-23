@@ -783,6 +783,7 @@ impl Vm {
             (Some(Array(left)), Some(Array(right))) => {
                 let left = left.lock().unwrap().clone();
                 let right = right.lock().unwrap().clone();
+                if let Some(r) = crate::vm::value::himpunan_vm(left.iter().chain(right.iter()), None) { return Ok(r); }
                 let mut out = Vec::new();
                 for item in left.into_iter().chain(right) {
                     if !crate::vm::value::ada_vm_eq(out.iter(), &item)? {
@@ -803,6 +804,7 @@ impl Vm {
             (Some(Array(left)), Some(Array(right))) => {
                 let left = left.lock().unwrap().clone();
                 let right = right.lock().unwrap().clone();
+                if let Some(r) = crate::vm::value::himpunan_vm(left.iter(), Some((&right, true))) { return Ok(r); }
                 let mut out = Vec::new();
                 for item in left {
                     if crate::vm::value::ada_vm_eq(right.iter(), &item)?
@@ -825,6 +827,7 @@ impl Vm {
             (Some(Array(left)), Some(Array(right))) => {
                 let left = left.lock().unwrap().clone();
                 let right = right.lock().unwrap().clone();
+                if let Some(r) = crate::vm::value::himpunan_vm(left.iter(), Some((&right, false))) { return Ok(r); }
                 let mut out = Vec::new();
                 for item in left {
                     if !crate::vm::value::ada_vm_eq(right.iter(), &item)?

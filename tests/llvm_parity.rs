@@ -750,6 +750,16 @@ const BIAYA_LLVM: &[(&str, &str, &str, usize, f64)] = &[
      "for _, k in [N, N] { let a = b(k)\n let s = str(a)\n if len(s) < k { wok(k) } }", 4000, 24.0),
     ("a = a + [x]", "", "var a: []int = []\n var i = 0\n while i < N { a = a + [i]\n i += 1 }\n wok(len(a))", 200_000, 24.0),
     ("a = a + [[x, x]]", "", "var a: [][]int = []\n var i = 0\n while i < N { a = a + [[i, i]]\n i += 1 }\n wok(len(a))", 100_000, 24.0),
+    ("var modul dibaca bersama fungsi yang menulis var LAIN", "var G: []int = []\nvar B = 7\nfn acak(n: int) -> int { B = (B * 1103 + 12345) % 1048576\n return B % n }\nfn ambil(a: []int, i: int) -> int { return a[i] }\n",
+        "for i in 0..N { G += [i] }\n var s = 0\n for i in 0..N { s += arr::get_or(G, acak(N), 0) + G[acak(N)] + ambil(G, acak(N)) }\n wok(s)", 20_000, 24.0),
+    ("arr::sort_by", "", "var a: []int = []\n for i in 0..N { a += [(i * 7919) % 1000003] }\n var s = 0\n s += len(arr::sort_by(a, |x, y| x - y))\n wok(s)", 20_000, 24.0),
+    ("arr::sort_by_key", "", "var a: []int = []\n for i in 0..N { a += [(i * 7919) % 1000003] }\n var s = 0\n s += len(arr::sort_by_key(a, |x| x))\n wok(s)", 20_000, 24.0),
+    ("arr::unique", "", "var a: []int = []\n for i in 0..N { a += [(i * 7919) % 1000003] }\n var s = 0\n s += len(arr::unique(a))\n wok(s)", 20_000, 24.0),
+    ("arr::union/intersect/difference", "", "var a: []int = []\n for i in 0..N { a += [(i * 7919) % 1000003] }\n var s = 0\n s += len(arr::union(a, a)) + len(arr::intersect(a, a)) + len(arr::difference(a, a))\n wok(s)", 20_000, 24.0),
+    ("x = f(x) dengan var t = x", "struct T { pub isi: []int, pub j: int }\nfn f(t0: T, i: int) -> T { var t = t0\n t.isi[i] = i\n return t }\n",
+        "var x = T { isi: arr::fill(0, N), j: 0 }\n for i in 0..N { x = f(x, i) }\n wok(x.isi[N - 1])", 20_000, 24.0),
+    ("x = x.m() dengan var t = self", "struct T { pub isi: []int, pub j: int }\nimpl T { fn m(self, i: int) -> T { var t = self\n t.isi[i] = i\n return t } }\n",
+        "var x = T { isi: arr::fill(0, N), j: 0 }\n for i in 0..N { x = x.m(i) }\n wok(x.isi[N - 1])", 20_000, 24.0),
     ("A = A + [x] atas var modul", "var A: []int = []\n", "var i = 0\n while i < N { A = A + [i]\n i += 1 }\n wok(len(A))", 200_000, 24.0),
     ("a = a + [x] lewat tangkapan closure", "",
      "var a: []int = []\n let f = |x: int| { a = a + [x] }\n var i = 0\n while i < N { f(i)\n i += 1 }\n wok(len(a))", 100_000, 24.0),
@@ -1516,16 +1526,6 @@ pub fn main() {
 // sapuan. Yang salah LLVM-nya (acuan sumber kebenaran); ditutup di fase LLVM.
 const DIVERGENSI_LLVM: &[(&str, &str, &str, &str)] = &[
     // (Ditutup: `int` 64 bit membungkus, #346, Fase LEBAR-LLVM; literal bulat di tempat pecahan, Fase KEPUTUSAN-1.)
-    // Lama, ditemukan Agus 2026-12-16 (`push`/`concat` ditutup di komit yang sama): argumen pertama berakar `var`
-    // modul dipinjam tanpa salinan, lalu argumen sesudahnya menulisnya. Diserahkan ke Yoga (penurunan panggilan).
-    ("arr::insert membaca tulisan argumen sesudahnya", "package main\nvar A = [1, 2, 3]\nfn ubah() -> int { A[0] = 55; return 9 }\npub fn main() {\n wok(arr::insert(A, 1, ubah()))\n}\n",
-     "[1, 9, 2, 3]", "[55, 9, 2, 3]"),
-    ("arr::index_of membaca tulisan argumen sesudahnya", "package main\nvar A = [1, 2, 3]\nfn ubah() -> int { A[0] = 55; return 1 }\npub fn main() {\n wok(arr::index_of(A, ubah()))\n}\n",
-     "Option::Some(0)", "Option::None"),
-    ("dict::set membaca tulisan argumen sesudahnya", "package main\nvar D: dict<string, int> = dict::new()\nfn ubah() -> int { D[\"a\"] = 77; return 5 }\npub fn main() {\n D[\"a\"] = 1\n wok(dict::set(D, \"b\", ubah()))\n}\n",
-     "dict {a: 1, b: 5}", "dict {a: 77, b: 5}"),
-    ("dict::get_or membaca tulisan argumen sesudahnya", "package main\nvar D: dict<string, int> = dict::new()\nfn ubah() -> int { D[\"a\"] = 77; return 5 }\npub fn main() {\n D[\"a\"] = 1\n wok(dict::get_or(D, \"a\", ubah()))\n}\n",
-     "1", "77"),
     // Lama, diukur 2026-12-13: acuan tidak tahu jenis elemen larik kosong (nolnya bulat), LLVM menjawab dari tipe
     // larik. Jalan keluarnya di `antrean-fase.md` "Jumlah larik pecahan kosong".
     ("jumlah larik pecahan kosong: acuan 0, LLVM 0.0",
@@ -2742,10 +2742,40 @@ fn loop_yang_menulis_var_modul_dipulihkan() {
     };
     let baru = jalan(false);
     assert!(baru.status.success(), "dengan pemboyongan `var` modul harus muat 64 MiB:\n{}", String::from_utf8_lossy(&baru.stderr));
-    assert_eq!(String::from_utf8_lossy(&baru.stdout).trim(), "log 99999 51 vvvvvvv 10");
+    assert_eq!(String::from_utf8_lossy(&baru.stdout).trim(), format!("log 99999 51 {} 11", "v".repeat(57)));
     let mati = jalan(true);
     assert!(!mati.status.success() && String::from_utf8_lossy(&mati.stderr).contains("memori habis"),
         "tanpa pemboyongan program ini seharusnya melewati 64 MiB — instrumennya tidak membuktikan apa-apa:\n{}",
+        String::from_utf8_lossy(&mati.stderr));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// #1543: loop yang tiap putarannya membuat pekerja dan channel dipulihkan di putaran yang ujungnya tanpa goroutine hidup.
+#[test]
+fn loop_berpekerja_goroutine_dipulihkan() {
+    if lewati_tanpa_clang("loop_berpekerja_goroutine_dipulihkan") { return; }
+    if std::env::var("JRGC_BATAS_MEMORI").is_ok_and(|v| v.trim().is_empty()) {
+        eprintln!("lewati: tanpa batas memori (sapuan sanitizer)");
+        return;
+    }
+    let src = "package main\n// pekerja per putaran, keadaan pembawa bertambah\nstruct G { pub nama: string, pub n: int }\nfn sidik(t: string) -> int { var h = 5381\n    for _, c in str::bytes(t) { h = (h * 33 + int(c)) % 1000000007 }\n    return h }\nfn paralel(xs: []G, p: int) -> int {\n    let kerja = make_chan(string, 8)\n    let hasil = make_chan(int, 8)\n    for _ in 0..p { spawn { var n = 0\n        while true { let t = <-kerja\n            if t == \"\" { break }\n            n = (n + sidik(t)) % 1000000007 }\n        hasil <- n } }\n    for _, g in xs { kerja <- \"${g.nama}:${g.n}\" + str::repeat(\"x\", 300) + str(g.n) }\n    for _ in 0..p { kerja <- \"\" }\n    var j = 0\n    for _ in 0..p { j = (j + <-hasil) % 1000000007 }\n    return j\n}\npub fn main() {\n    var xs: []G = []\n    for i in 0..20 { xs += [G { nama: \"b\" + str(i), n: i }] }\n    var log: []string = []\n    var tot = 0\n    for h in 0..4000 {\n        let k = h % 20\n        xs[k] = G { nama: \"b\" + str(h), n: xs[k].n + 1 }\n        let s = paralel(xs, 4)\n        tot = (tot + s) % 1000000007\n        if h % 500 == 0 { log += [str(h) + \":\" + str(s)] }\n    }\n    wok(tot, log, xs[3].nama, xs[19].n)\n}\n";
+    let dir = dir_uji("sepi_arena");
+    let file = dir.join("uji.jrg");
+    std::fs::write(&file, src).unwrap();
+    let jalan = |tanpa: bool| {
+        let mut c = Command::new(jrgc());
+        c.arg(&file).arg("--emit-llvm").arg("-o").arg(dir.join(if tanpa { "mati.bin" } else { "baru.bin" }))
+            .env("JRG_SOPAN", "1").env("JRGC_BATAS_MEMORI", "64").env("JRG_ARENA_RACUN", "1");
+        if tanpa { c.env("JRGC_TANPA_PULIH_ARENA", "1"); }
+        c.output().unwrap()
+    };
+    let baru = jalan(false);
+    assert!(baru.status.success(), "loop berpekerja harus muat 64 MiB:\n{}", String::from_utf8_lossy(&baru.stderr));
+    let vm = Command::new(jrgc()).arg(&file).arg("--vm").env("JRG_SOPAN", "1").output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&baru.stdout), String::from_utf8_lossy(&vm.stdout));
+    let mati = jalan(true);
+    assert!(!mati.status.success() && String::from_utf8_lossy(&mati.stderr).contains("memori habis"),
+        "tanpa pemulihan program ini seharusnya melewati 64 MiB — instrumennya tidak membuktikan apa-apa:\n{}",
         String::from_utf8_lossy(&mati.stderr));
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -3632,7 +3662,7 @@ fn handler_yang_menulis_var_modul_tidak_menumpuk_memori() {
     }
     let src = "package main\nstruct Sesi { pub nama: string, pub kali: int }\nvar LOG = \"awal\"\nvar KAS = {\"a\": \"0\"}\nvar SESI = [Sesi { nama: \"x\", kali: 0 }]\nvar HIT = 0\nfn catat(p: string) {\n    HIT += 1\n    LOG = p + str(HIT) + str::repeat(\"l\", 400)\n    KAS[\"k\" + str(HIT % 40)] = str::repeat(\"v\", HIT % 60)\n    SESI[0] = Sesi { nama: \"orang\" + str(HIT), kali: SESI[0].kali + 1 }\n    if len(SESI) < 5 { SESI = arr::push(SESI, Sesi { nama: \"s\" + str(HIT), kali: HIT }) }\n}\npub fn main() {\n    let r = dok::router_new()\n    dok::router_get(r, \"/m\", |req| {\n        let s = str::repeat(\"x\", 16000)\n        catat(req.path)\n        dok::text(str(len(s)) + LOG[0:3] + str(SESI[0].kali) + \":\" + str(len(KAS)) + SESI[len(SESI) - 1].nama + str(len(KAS[\"k7\"])))\n    })\n    dok::serve(r, {PORT}, \"127.0.0.1\")\n}\n";
     let (tumbuh, jawab) = ukur_server("serve_modul", src, &[], &[("JRG_ARENA_RACUN", "1")]);
-    assert_eq!(jawab, "16000/m2200:41s47");
+    assert_eq!(jawab, "16000/m22200:41s47");
     assert!(tumbuh < 4000, "handler yang menulis `var` modul menumpuk {} KB untuk 2000 permintaan", tumbuh);
     let (tumbuh_mati, _) = ukur_server("serve_modul_mati", src, &[("JRGC_TANPA_BOYONG_MODUL", "1")], &[]);
     assert!(tumbuh_mati > 16000, "tanpa pemboyongan handler ini seharusnya menumpuk ±32 MB, terukur {} KB — instrumennya tidak membuktikan apa-apa", tumbuh_mati);

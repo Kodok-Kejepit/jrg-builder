@@ -399,14 +399,14 @@ impl Vm {
         ))
     }
 
-    /// `sort_by`: pembanding buatan pemakai, lewat sisip biner BERSAMA.
+    /// `sort_by`: pembanding buatan pemakai, lewat urut gabung BERSAMA.
     pub(crate) fn urut_dgn_pembanding(
         &mut self,
         items: Vec<VmValue>,
         f: VmValue,
         sp: Option<crate::lexer::Span>,
     ) -> VmResult<Vec<VmValue>> {
-        crate::interpreter::urut_sisip_biner(items, |item, pembanding| {
+        crate::interpreter::urut_pembanding(items, |item, pembanding| {
             match self.call_value_immediate_n(&f, [item.clone(), pembanding.clone()])? {
                 VmValue::Int(n) => Ok(n),
                 VmValue::Float(x) => Ok(if x < 0.0 { -1 } else if x > 0.0 { 1 } else { 0 }),

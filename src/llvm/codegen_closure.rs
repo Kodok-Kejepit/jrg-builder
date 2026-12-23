@@ -278,12 +278,10 @@ impl Codegen {
         }
         // Rantai dititipkan lewat `subst`, bukan lewat keadaan `self`.
         crate::llvm::infer::semai_rantai(&mut subst, rantai);
-        // Tangkapan DAN `var` tingkat modul.
-        let mut awal: Vec<(String, JrgType)> =
+        // `var` tingkat modul sudah ditanam penyimpulnya lebih dulu; ditanam lagi di sini ia menimpa tangkapan yang
+        // membayanginya (`let G: float` atas `var G: f32`), dan hasil closure-nya salah jenis (#1560).
+        let awal: Vec<(String, JrgType)> =
             tangkap.iter().map(|(n, t, _)| (n.clone(), t.clone())).collect();
-        for (n, (_, t)) in &self.var_global {
-            awal.push((n.clone(), t.clone()));
-        }
         // `Never` dari penyimpul berarti "tak bisa disimpulkan", bukan tipe: lanjut ke penduga (editor perintah).
         if let Some(t) = self.simpulkan_tipe_return_dgn(&palsu, &subst, &awal).filter(|t| *t != JrgType::Never) {
             self.wujudkan_opsi();
