@@ -18,7 +18,10 @@ impl Codegen {
         let lama = self.masuk_span(stmt.span());
         // Pernyataan bukan nilai kembalian (`return` memasangnya sendiri).
         let kembali = std::mem::replace(&mut self.di_kembali, false);
-        let hasil = self.codegen_stmt_dalam(stmt)
+        let diam = self.mulai_diam(stmt);
+        let hasil = self.codegen_stmt_dalam(stmt);
+        if let Some(t) = diam { if !self.is_terminated() { self.selesai_diam(t); } }
+        let hasil = hasil
             .map_err(|e| crate::llvm::galat::beri_span_bila_kosong(e, stmt.span()));
         self.di_kembali = kembali;
         self.pulih_span(lama);
@@ -76,7 +79,9 @@ impl Codegen {
                 cg.catat_lepas(calon, &mut lepas);
             }
             if let Some(tail) = &block.tail {
+                let diam = cg.mulai_diam_ekspr(tail);
                 cg.codegen_expr_discarding(tail)?;
+                if let Some(t) = diam { if !cg.is_terminated() { cg.selesai_diam(t); } }
             }
             cg.lepas_titipan(&lepas);
             Ok(())

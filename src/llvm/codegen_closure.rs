@@ -374,6 +374,7 @@ impl Codegen {
             }
         }
 
+        self.siapkan_diam(body);
         // `defer` di badan closure: bingkainya milik closure ini, bukan pembungkusnya.
         if super::codegen_tunda::di_ekspr(body) { self.buka_bingkai_tunda(ret); }
 
@@ -385,6 +386,7 @@ impl Codegen {
             self.emit_return(&Val::unit(), ret);
         }
         self.pancarkan_blok_tunda(ret)?;
+        self.pancarkan_diam();
 
         let badan = self.take_function_body();
         self.tambah_definisi(format!(

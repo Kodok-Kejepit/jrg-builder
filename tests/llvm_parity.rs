@@ -3649,6 +3649,11 @@ int main(int argc, char **argv) {
 /// Bangun server `src` (`{PORT}` diisi) lalu ukur: (pertumbuhan RSS KB selama 2000 permintaan `/m` sesudah pemanasan, jawaban
 /// terakhir). `env` untuk server, `bangun` untuk kompilasinya.
 fn ukur_server(nama: &str, src: &str, bangun: &[(&str, &str)], env: &[(&str, &str)]) -> (i64, String) {
+    ukur_server_dengan(nama, src, bangun, env, false)
+}
+
+/// `sepi`: tidak ada permintaan sama sekali selama tiga detik pengukurannya.
+fn ukur_server_dengan(nama: &str, src: &str, bangun: &[(&str, &str)], env: &[(&str, &str)], sepi: bool) -> (i64, String) {
     use std::io::{Read, Write};
     use std::net::{TcpListener, TcpStream};
     use std::time::{Duration, Instant};
@@ -3682,11 +3687,12 @@ fn ukur_server(nama: &str, src: &str, bangun: &[(&str, &str)], env: &[(&str, &st
         let _ = s.read_to_string(&mut buf);
         buf.split("\r\n\r\n").nth(1).unwrap_or("").to_string()
     };
-    for _ in 0..200 { minta(); }
-    let awal = rss(anak.0.id());
     let mut akhir = String::new();
-    for _ in 0..2000 { akhir = minta(); }
+    if sepi { std::thread::sleep(Duration::from_secs(1)) } else { for _ in 0..200 { minta(); } }
+    let awal = rss(anak.0.id());
+    if sepi { std::thread::sleep(Duration::from_secs(3)) } else { for _ in 0..2000 { akhir = minta(); } }
     let tumbuh = rss(anak.0.id()) - awal;
+    if sepi { akhir = minta(); }
     drop(anak);
     let _ = std::fs::remove_dir_all(&dir);
     (tumbuh, akhir)
@@ -3708,6 +3714,99 @@ fn handler_dok_serve_tidak_menumpuk_memori() {
     assert!(tumbuh < 4000, "handler bersih menumpuk {} KB untuk 2000 permintaan", tumbuh);
     let (tumbuh_mati, _) = ukur_server("serve_mem_mati", src, &[], &[("JRG_WILAYAH_MATI", "1")]);
     assert!(tumbuh_mati > 16000, "tanpa wilayah handler ini seharusnya menumpuk ±32 MB, terukur {} KB — instrumennya tidak membuktikan apa-apa", tumbuh_mati);
+}
+
+/// #1590: goroutine latar (tidur, pekerja channel, penampung lintas tidur) tidak menahan pembersihan memori `dok::serve`, dan
+/// lokal yang dipegangnya selama menunggu tetap utuh — dijalankan dengan arena racun. Dulu tiap permintaan ±15 KB tertinggal.
+#[test]
+fn goroutine_latar_tidak_menahan_memori_dok_serve() {
+    if lewati_tanpa_clang("goroutine_latar_tidak_menahan_memori_dok_serve") { return; }
+    if std::env::var("JRGC_BATAS_MEMORI").is_ok_and(|v| v.trim().is_empty()) {
+        eprintln!("lewati: karantina ASan menahan memori yang sudah dilepas (sapuan sanitizer)");
+        return;
+    }
+    let src = r#"package main
+struct Sesi { pub nama: string, pub kali: int }
+var LOG = "awal"
+var KAS = {"a": "0"}
+var HIT = 0
+var LATAR = "-"
+var SALAH = 0
+fn main() {
+    let r = dok::router_new()
+    dok::router_get(r, "/m", |req| {
+        HIT += 1
+        LOG = req.path + str(HIT) + str::repeat("l", 4000)
+        KAS["k" + str(HIT % 40)] = str::repeat("v", HIT % 60)
+        dok::text(str(SALAH) + LOG[0:3] + str(len(LATAR) > 0))
+    })
+    let antre = make_chan(string, 4)
+    spawn { loop { time::sleep_ms(1); antre <- "tugas" + LOG[0:2] } }
+    spawn {
+        var akhir = "tugas"
+        loop {
+            let j = <-antre
+            if j[0:5] != "tugas" || akhir[0:5] != "tugas" { SALAH += 1; eprint("salah: antre") }
+            akhir = j + "!"
+            LATAR = akhir
+        }
+    }
+    spawn {
+        var tampung: []Sesi = []
+        var teks = "é"
+        var n = 0
+        loop {
+            tampung = tampung + [Sesi { nama: "n" + LOG[0:1], kali: n }]
+            teks = teks + "é"
+            time::sleep_ms(1)
+            for i, s in tampung { if s.nama[0:1] != "n" || s.kali != n - len(tampung) + 1 + i { SALAH += 1 } }
+            if len(teks) != len(tampung) + 1 || teks[len(teks) - 1:] != "é" { SALAH += 1 }
+            n += 1
+            if len(tampung) >= 50 { tampung = []; teks = "é" }
+        }
+    }
+    dok::serve(r, {PORT}, "127.0.0.1")
+}
+"#;
+    let (tumbuh, jawab) = ukur_server("serve_latar", src, &[], &[("JRG_ARENA_RACUN", "1")]);
+    assert_eq!(jawab, "0/m2true");
+    assert!(tumbuh < 4000, "server bergoroutine latar menumpuk {} KB untuk 2000 permintaan", tumbuh);
+    let (tumbuh_mati, _) = ukur_server("serve_latar_mati", src, &[("JRGC_TANPA_DIAM", "1")], &[]);
+    assert!(tumbuh_mati > 12000, "tanpa tunggu yang diam server ini seharusnya menumpuk, terukur {} KB — instrumennya tidak membuktikan apa-apa", tumbuh_mati);
+}
+
+/// #1590: petugas latar membereskan sampahnya sendiri selagi tidak ada permintaan sama sekali, juga dengan tunggu di ekor
+/// loop. Dulu server yang sepi pengunjung terus menumpuk seluruh sampah petugasnya.
+#[test]
+fn server_sepi_bergoroutine_latar_tidak_menumpuk() {
+    if lewati_tanpa_clang("server_sepi_bergoroutine_latar_tidak_menumpuk") { return; }
+    if std::env::var("JRGC_BATAS_MEMORI").is_ok_and(|v| v.trim().is_empty()) {
+        eprintln!("lewati: karantina ASan menahan memori yang sudah dilepas (sapuan sanitizer)");
+        return;
+    }
+    let src = r#"package main
+var KERJA = "k"
+fn main() {
+    let r = dok::router_new()
+    dok::router_get(r, "/m", |req| dok::text(KERJA[0:1] + req.path))
+    spawn {
+        var n = 0
+        loop {
+            n += 1
+            KERJA = str::repeat("k", 60000)
+            time::sleep_ms(1)
+            KERJA = "k" + str(n)
+            time::sleep_ms(1)
+        }
+    }
+    dok::serve(r, {PORT}, "127.0.0.1")
+}
+"#;
+    let (tumbuh, jawab) = ukur_server_dengan("serve_sepi", src, &[], &[("JRG_ARENA_RACUN", "1")], true);
+    assert_eq!(jawab, "k/m");
+    assert!(tumbuh < 6000, "server sepi menumpuk {} KB dalam tiga detik", tumbuh);
+    let (tumbuh_mati, _) = ukur_server_dengan("serve_sepi_mati", src, &[("JRGC_TANPA_DIAM", "1")], &[], true);
+    assert!(tumbuh_mati > 15000, "tanpa tunggu yang diam server sepi ini seharusnya menumpuk, terukur {} KB — instrumennya tidak membuktikan apa-apa", tumbuh_mati);
 }
 
 /// #1537: handler yang menulis `var` modul berpenyangga (teks, dict, larik struct) dibereskan pelayanan: `var`-nya diboyong

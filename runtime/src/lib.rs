@@ -538,6 +538,41 @@ pub unsafe extern "C" fn jrg_arena_lantai_ke(titik: *const usize) {
     if l.chunk != 0 && di_atas_titik(l.kursor, a, k, c) { LANTAI = TitikArena { kursor: k, chunk: c }; }
 }
 
+/// Sesudah tidur yang diam: titik loop pembawa diambil ulang di arena bersama (1 = sah). Yang di wilayah pribadi tidak
+/// tersentuh pembersihan pelayanan; titik arena bersama selagi wilayah aktif dibuang (chunk 1 tidak pernah ada).
+#[no_mangle]
+pub unsafe extern "C" fn jrg_titik_ulang(titik: *mut usize) -> i64 {
+    if WIL.aktif == 0 { jrg_arena_titik(titik); return 1; }
+    if byte_sejak(&*core::ptr::addr_of!(ARENA), *titik, *titik.add(1)) != usize::MAX { return 1; }
+    *titik = 1;
+    *titik.add(1) = 1;
+    0
+}
+
+/// Titik yang tidak bisa dipakai lagi: arena sudah dipulihkan lebih rendah, atau sesudahnya ada nilai yang menetap.
+#[no_mangle]
+pub unsafe extern "C" fn jrg_titik_hilang(titik: *const usize) -> bool {
+    let a = if WIL.aktif != 0 { &*core::ptr::addr_of!(BERSAMA) } else { &*core::ptr::addr_of!(ARENA) };
+    let (k, c) = (*titik, *titik.add(1));
+    (c == a.chunk && k > a.kursor) || byte_sejak(a, k, c) == usize::MAX || di_bawah_lantai_tetap(a, k, c)
+}
+
+/// Bita yang ditahan rantai pesan `h` (0/1 = tidak ada).
+#[no_mangle]
+pub unsafe extern "C" fn jrg_pesan_ukuran(h: i64) -> i64 {
+    let mut n = 0usize;
+    let mut c = if h > 1 { h as usize } else { 0 };
+    while c != 0 { n += *((c + 8) as *const usize) - c; c = *(c as *const usize); }
+    n as i64
+}
+
+/// Bangun dari tidur yang diam: lantai korutin ini di posisi arena bersama sekarang (yang lama bisa sudah dipulihkan).
+#[no_mangle]
+pub unsafe extern "C" fn jrg_arena_lantai_sini() {
+    let a = if WIL.aktif != 0 { &*core::ptr::addr_of!(BERSAMA) } else { &*core::ptr::addr_of!(ARENA) };
+    LANTAI = TitikArena { kursor: a.kursor, chunk: a.chunk };
+}
+
 /// Posisi arena kini ke `titik` = `[kursor, chunk]`.
 #[no_mangle]
 pub unsafe extern "C" fn jrg_arena_titik(titik: *mut usize) {
@@ -1015,8 +1050,13 @@ impl BumpAllocator {
         let perlu = size + align;
         let lebih = if perlu < RUANG_LEBIH_MAKS { perlu } else { RUANG_LEBIH_MAKS };
         let besar = if perlu > UKURAN_CHUNK { perlu + lebih } else { UKURAN_CHUNK };
-        // Arena pesan channel: kecil (satu pesan), supaya channel penuh berkapasitas besar tak memesan 1 MiB per pesan.
-        let besar = if (*core::ptr::addr_of!(EVAK)).fase == 3 { perlu.saturating_mul(2).max(256) } else { besar };
+        // Arena pesan channel: kecil (satu pesan), supaya channel penuh berkapasitas besar tak memesan 1 MiB per pesan. Tiap chunk
+        // berikutnya dua kali yang lalu: rantai pesan besar tetap pendek, karena `di_rantai` menelusurinya per penyangga.
+        let besar = if (*core::ptr::addr_of!(EVAK)).fase == 3 {
+            let lalu = (*core::ptr::addr_of!(ARENA)).chunk;
+            let ganda = if lalu != 0 { ukuran_chunk(lalu).saturating_mul(2).min(UKURAN_CHUNK) } else { 256 };
+            perlu.saturating_mul(2).max(ganda)
+        } else { besar };
         // 16 bita kepala: awal chunk sebelumnya (`Arena::chunk`).
         let mut besar = besar + 16;
         let cadang = CADANG_CHUNK;

@@ -38,6 +38,7 @@ pub mod codegen_dict;
 pub mod codegen_tunda;
 
 /// Fungsi sebagai nilai: `%JrgFn = { ptr kode, ptr lingkungan }`.
+mod codegen_diam;
 pub mod codegen_fnval;
 
 /// Closure: tangkapan sebagai kotak bersama di heap.

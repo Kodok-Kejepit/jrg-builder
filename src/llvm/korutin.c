@@ -77,6 +77,10 @@ typedef struct JrgKo {
     struct JrgKo *wil_induk;
     int wil_kembali;
     int layan;               // `jrg_layan_*`: 1 penunggu `dok::serve` dan korutin handlernya, 2 diam menunggu jembatan
+    int jinak;               // badan `spawn` yang seluruhnya bersih (`jrg_ko_jinak`): tidak meloloskan nilai ke luar arenanya
+    int64_t diam_masa;       // hitungan pembersihan pelayanan saat ia mulai diam (-1 = tidak sedang diam)
+    int64_t diam_besar;      // bita titipan tunggu diamnya yang terakhir
+    uint64_t giat;           // masa pelayanan terakhir ia jalan dan mungkin masih memegang isi arena (0 = tidak)
     // Lantai arena miliknya dan posisi arena saat ia terakhir pergi (`jrg_arena_lantai_pindah`).
     uintptr_t lantai[4];
     uintptr_t wil[7];        // wilayah pribadinya selagi ia tidak jalan (`jrg_wil_simpan`/`jrg_wil_muat`)
@@ -144,10 +148,18 @@ void jrg_wil_serah(uintptr_t (*buf)[7]);
 extern int64_t jrg_ko_ramai;
 
 static int jrg_layan_kotor = 1;                  // korutin di luar pelayanan sempat jalan sejak titik pelayanan
+// Korutin jinak yang jalan sejak titik pelayanan `jrg_layan_masa` dan belum tidur diam atau tamat.
+static uint64_t jrg_layan_masa = 1;
+static int64_t jrg_layan_giat;
+static void jrg_ko_giat(JrgKo *k, int ya) {
+    int kini = k->giat == jrg_layan_masa;
+    if (ya != kini) jrg_layan_giat += ya ? 1 : -1;
+    k->giat = ya ? jrg_layan_masa : 0;
+}
 static void jrg_ko_pindah(JrgKo *ke) {
     JrgKo *dari = jrg_ko_kini;
     if (ke == dari) return;
-    if (!ke->layan) jrg_layan_kotor = 1;
+    if (!ke->layan) { if (ke->jinak) jrg_ko_giat(ke, 1); else jrg_layan_kotor = 1; }
     // Arena dipakai bersama: lantai pemulihan per korutin (`jrg_arena_lantai_pindah`).
     jrg_wil_simpan(&dari->wil);
     jrg_arena_lantai_pindah(&dari->lantai, (const uintptr_t (*)[4])&ke->lantai);
@@ -318,6 +330,7 @@ static void jrg_ko_tamat(JrgKo *k) {
     jrg_panik_lepas_ko((uintptr_t)k);
     if (k->wil_induk) { jrg_wil_serah(&k->wil_induk->wil); k->wil_induk->wil_kembali = 1; } else jrg_wil_mati();
     jrg_kunci_tinggal(k);
+    if (k->jinak) jrg_ko_giat(k, 0);
     jrg_ko_hidup--;
     jrg_ko_ramai = jrg_ko_hidup;
     if (jrg_ko_hidup == 0 && jrg_ko_utama_menunggu) { jrg_ko_utama_menunggu = 0; jrg_ko_antre(&jrg_ko_utama); }
@@ -1015,6 +1028,8 @@ void jrg_arena_lantai_ke(const void *titik);
 __attribute__((weak)) void jrg_modul_boyong(int32_t masuk);
 static uintptr_t jrg_layan_titik[2];
 static int64_t jrg_layan_ambang = 1 << 20, jrg_layan_jalan;
+static int jrg_layan_ada;                        // `dok::serve` sudah mulai melayani
+static int64_t jrg_layan_bersih, jrg_diam_besar;   // kali arena dibersihkan pelayanan; titipan tunggu diam terbesar (bita)
 
 // `layan`: 1 korutin pelayanan; 2 diam — cuma menunggu jawaban jembatan, tidak menyentuh nilai program, jadi gilirannya
 // tidak menggugurkan titik. Pergantian tanda menggugurkannya (yang keluar dari diam menjalankan program lagi).
@@ -1022,8 +1037,70 @@ int32_t jrg_layan_tanda(int32_t v) {
     int32_t lama = jrg_ko_kini->layan;
     if (v == lama || (v == 2 && lama == 1)) return lama;
     jrg_ko_kini->layan = v;
+    if (v == 1) jrg_layan_ada = 1;
     jrg_layan_kotor = 1;
     return lama;
+}
+
+// Titik pelayanan diambil (ulang) saat tidak ada handler yang jalan: korutin asing sempat jalan, titiknya hilang dari rantai
+// arena, atau goroutine jinak yang lama terjaga menahannya selagi sampahnya banyak.
+_Bool jrg_titik_hilang(const void *titik);
+static void jrg_layan_titik_baru(void) {
+    // Selalu di atas ambang pembersihan: sampah yang dilewati titik baru tidak pernah kembali.
+    int64_t mib = jrg_diam_besar > (1 << 16) ? jrg_diam_besar * 8 : 1 << 20;
+    if (mib < jrg_layan_ambang * 2) mib = jrg_layan_ambang * 2;
+    if (!jrg_layan_kotor && !jrg_titik_hilang(jrg_layan_titik)
+        && !(jrg_layan_giat > 0 && jrg_evak_perlu(jrg_layan_titik, &mib))) return;
+    jrg_arena_titik(jrg_layan_titik);
+    jrg_layan_kotor = 0;
+    jrg_layan_masa++;
+    jrg_layan_giat = 0;
+}
+// Sampah sejak titik pelayanan dibuang; `var` modul yang lahir sesudahnya diboyong. Cuma tanpa handler yang jalan.
+static void jrg_layan_bereskan(void) {
+    if (jrg_layan_kotor || jrg_layan_giat > 0 || jrg_modul_boyong == 0) return;
+    // Ada goroutine lain (selain yang ini): titiknya bisa gugur begitu ia jalan, jadi sampahnya dibereskan sebelum itu.
+    int64_t ambang = jrg_ko_hidup > 1 ? jrg_evak_ambang_ramai(jrg_layan_ambang) : jrg_layan_ambang;
+    if (!jrg_evak_perlu(jrg_layan_titik, &ambang)) return;
+    jrg_arena_lantai_ke(jrg_layan_titik);
+    jrg_evak_mulai(jrg_layan_titik);
+    jrg_modul_boyong(0);
+    if (jrg_evak_tengah()) { jrg_layan_bersih++; jrg_modul_boyong(1); }
+    jrg_evak_selesai(jrg_layan_titik, &jrg_layan_ambang);
+}
+
+// Awal badan `spawn` yang jinak. Ia sudah menggugurkan titik saat pertama kali mendapat giliran, jadi tangkapannya di bawah
+// titik berikutnya.
+void jrg_ko_jinak(void) { jrg_ko_kini->jinak = 1; jrg_ko_kini->diam_masa = -1; }
+
+// Tunggu yang diam (`codegen_diam.rs`). `mau`: pelayanan sedang berjalan dan goroutine ini jinak (`berwilayah`: titik simpan
+// putarannya ada di wilayah pribadi, jadi wilayahnya wajib aktif). Titipan besar cuma disalin kalau sampahnya jauh lebih besar.
+void jrg_arena_lantai_sini(void);
+int64_t jrg_pesan_ukuran(int64_t h);
+int32_t jrg_ko_diam_mau(int32_t berwilayah) {
+    if (!jrg_ko_kini->jinak || !jrg_layan_ada || (berwilayah && !jrg_wil_aktif())) return 0;
+    if (jrg_ko_kini->diam_besar <= 1 << 16) return 1;
+    int64_t ambang = jrg_ko_kini->diam_besar * 4;
+    return jrg_evak_perlu(jrg_layan_titik, &ambang);
+}
+void jrg_ko_diam(int64_t h) {
+    int64_t n = jrg_pesan_ukuran(h);
+    jrg_ko_kini->diam_besar = n;
+    if (n > jrg_diam_besar) jrg_diam_besar = n;
+    jrg_ko_giat(jrg_ko_kini, 0);
+    jrg_ko_kini->diam_masa = jrg_layan_bersih;
+    // Tidak ada handler yang jalan: sampahnya dibereskan di sini, supaya server yang sepi pengunjung pun tidak menumpuk.
+    if (jrg_layan_jalan == 0 && !jrg_wil_aktif()) { jrg_layan_titik_baru(); jrg_layan_bereskan(); }
+}
+// 1 kalau arena bersama dibersihkan selagi ia diam: semua alamat lama di sana tidak sah lagi.
+int32_t jrg_ko_diam_bangun(void) {
+    JrgKo *k = jrg_ko_kini;
+    if (!k->jinak || k->diam_masa < 0) return 0;
+    int32_t bersih = k->diam_masa != jrg_layan_bersih;
+    k->diam_masa = -1;
+    jrg_ko_giat(k, 1);
+    if (bersih) jrg_arena_lantai_sini();
+    return bersih;
 }
 
 void jrg_layan_luncur(void (*fn)(void *), void *arg) { jrg_ko_spawn(fn, arg); jrg_ko_terbaru->layan = 1; }
@@ -1031,7 +1108,7 @@ void jrg_layan_luncur(void (*fn)(void *), void *arg) { jrg_ko_spawn(fn, arg); jr
 // `ragam`: 0 fungsi yang tidak terbukti bersih, 1 bersih (di wilayah), 2 bersih tapi menulis `var` modul.
 void jrg_layan_mulai(int64_t ragam) {
     if (jrg_ko_kini->layan != 1) { jrg_layan_kotor = 1; return; }
-    if (jrg_layan_jalan++ == 0 && jrg_layan_kotor) { jrg_arena_titik(jrg_layan_titik); jrg_layan_kotor = 0; }
+    if (jrg_layan_jalan++ == 0) jrg_layan_titik_baru();
     if (ragam == 0) jrg_layan_kotor = 1;
 }
 
@@ -1041,15 +1118,7 @@ void jrg_layan_akhir(int64_t ragam, int32_t lolos) {
     jrg_layan_jalan--;
     // Wilayah yang tertinggal aktif (handler gagal di dalam putaran) baru diadopsi arena saat korutin ini tamat.
     if (lolos || ragam == 0 || jrg_wil_aktif()) jrg_layan_kotor = 1;
-    if (jrg_layan_jalan > 0 || jrg_layan_kotor || jrg_modul_boyong == 0) return;
-    // Ada goroutine lain (selain yang ini): titiknya gugur begitu ia jalan, jadi sampahnya dibereskan sebelum itu.
-    int64_t ambang = jrg_ko_hidup > 1 ? jrg_evak_ambang_ramai(jrg_layan_ambang) : jrg_layan_ambang;
-    if (!jrg_evak_perlu(jrg_layan_titik, &ambang)) return;
-    jrg_arena_lantai_ke(jrg_layan_titik);
-    jrg_evak_mulai(jrg_layan_titik);
-    jrg_modul_boyong(0);
-    if (jrg_evak_tengah()) jrg_modul_boyong(1);
-    jrg_evak_selesai(jrg_layan_titik, &jrg_layan_ambang);
+    if (jrg_layan_jalan == 0) jrg_layan_bereskan();
 }
 
 // Fungsi milik program yang dipanggil balik dari `jrgc`: jalan sebagai badan tugas, dan kalau gagal

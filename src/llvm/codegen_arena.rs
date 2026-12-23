@@ -8,7 +8,7 @@ use super::codegen::Codegen;
 use super::types::JrgType;
 
 /// Bawaan murni yang boleh dipanggil di badan yang dipulihkan: tidak menyimpan apa pun di luar nilainya sendiri.
-const BAWAAN_MURNI: &[&str] = &["len", "str", "int", "float", "uint", "rune", "typeof", "wok", "wok_", "panik", "range", "range_inclusive"];
+const BAWAAN_MURNI: &[&str] = &["len", "str", "int", "float", "uint", "rune", "typeof", "wok", "wok_", "eprint", "panik", "range", "range_inclusive"];
 const RUANG_MURNI: &[&str] = &["math", "str"];
 /// Ruang builtin jembatan yang semua fungsinya biasa (tanpa callback): argumennya disalin ke `VmValue` milik pustaka jembatan
 /// (alokatornya `malloc` sendiri), hasilnya lahir lewat `jrg_alloc`. Tidak ada penunjuk arena yang ditahan sesudah panggilan.
@@ -28,7 +28,7 @@ const HOF_WADAH: &[&str] = &["map", "filter", "reduce", "fold", "any", "all", "f
     "sort_by", "sort_by_key", "zip_with", "find_index", "take_while", "skip_while", "partition", "group_by", "min_by", "max_by"];
 
 /// Bawaan yang MENAMPILKAN argumennya (bisa memanggil `to_string` milik program).
-const MERENDER: &[&str] = &["str", "wok", "wok_", "panik", "str::format", "str::pad_left", "str::pad_right", "str::center",
+const MERENDER: &[&str] = &["str", "wok", "wok_", "eprint", "panik", "str::format", "str::pad_left", "str::pad_right", "str::center",
     "str::ljust", "str::rjust", "str::to_string"];
 /// Method bawaan atas teks/larik/angka yang cuma MEMBACA atau mengembalikan nilai baru — tidak pernah menyimpan
 /// argumennya ke tempat yang hidup lebih lama dari putaran. Penerima yang tipenya belum diketahui hanya boleh memanggil ini.
@@ -289,7 +289,7 @@ impl Codegen {
         hook.iter().any(|(t, m, f)| !self.metode_bersih(t, m, f))
     }
 
-    fn blok_bersih(&mut self, b: &Block, luar_terlihat: bool) -> bool {
+    pub(crate) fn blok_bersih(&mut self, b: &Block, luar_terlihat: bool) -> bool {
         b.stmts.iter().all(|s| self.stmt_bersih(s, luar_terlihat))
             && b.tail.as_ref().map_or(true, |e| self.expr_bersih(e))
     }
@@ -550,7 +550,7 @@ impl Codegen {
     }
 
     /// Memuat nilai fungsi atau nilai bertag di kedalaman mana pun (penyalinan pesannya bisa jatuh ke kirim-asli).
-    fn ada_fn_atau_bertag(&self, t: &JrgType) -> bool {
+    pub(crate) fn ada_fn_atau_bertag(&self, t: &JrgType) -> bool {
         match t {
             JrgType::Fn(..) | JrgType::Any | JrgType::Kotak(_) | JrgType::DictCampur(_) => true,
             JrgType::Array(e, _) | JrgType::Slice(e) => self.ada_fn_atau_bertag(e),
@@ -837,7 +837,10 @@ impl Codegen {
             self.saat_mulai_blok.entry(c.break_bb.clone()).or_default().push(format!("  call void @jrg_wil_tutup(ptr {})", buka));
         }
         self.wilayah_aktif.insert(kedalaman, buka.clone());
+        let dasar = self.diam.dasar;
+        self.diam.dasar = dasar.or(Some(self.locals.len()));
         let r = self.codegen_stmt_block(body);
+        self.diam.dasar = dasar;
         self.wilayah_aktif.remove(&kedalaman);
         if let Some(c) = self.loop_stack.last_mut() { c.continue_bb = lanjut.clone(); }
         r?;
@@ -1020,6 +1023,7 @@ impl Codegen {
             self.saat_mulai_blok.entry(c.break_bb.clone()).or_default().push(format!("  store i64 0, ptr {}", sah));
         }
         self.pembawa_aktif.insert(kedalaman, sah.clone());
+        self.titik_pembawa.insert(kedalaman, (titik.clone(), sah.clone(), kata3));
         let pulih = self.fresh_label("evak.pulih.");
         let kap_sebelum: std::collections::HashSet<String> = self.kap_tumbuh.values().cloned().collect();
         let lanjut = match self.loop_stack.last_mut() {
@@ -1029,6 +1033,7 @@ impl Codegen {
         let r = self.codegen_stmt_block(body);
         if let Some(c) = self.loop_stack.last_mut() { c.continue_bb = lanjut.clone(); }
         self.pembawa_aktif.remove(&kedalaman);
+        self.titik_pembawa.remove(&kedalaman);
         r?;
         if !self.is_terminated() { self.terminate(format!("br label %{}", pulih)); }
         let kap: Vec<String> = self.kap_tumbuh.iter()
