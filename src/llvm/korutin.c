@@ -73,8 +73,12 @@ typedef struct JrgKo {
     // Pemilik logis: korutin yang dibuat `tangkap`/`jrg_masa_lindung` bertindak atas nama pemanggilnya (kunci, aktor
     // jembatan), seperti di dua mesin ber-thread yang menjalankannya di thread yang sama (AGI-20261119-13/20261120-17).
     struct JrgKo *wakil;
+    // Badan `jrg_masa_lindung` memakai wilayah pemanggilnya (yang menunggu) dan mengembalikannya saat tamat.
+    struct JrgKo *wil_induk;
+    int wil_kembali;
     // Lantai arena miliknya dan posisi arena saat ia terakhir pergi (`jrg_arena_lantai_pindah`).
     uintptr_t lantai[4];
+    uintptr_t wil[7];        // wilayah pribadinya selagi ia tidak jalan (`jrg_wil_simpan`/`jrg_wil_muat`)
     int tunggu;              // badan `tangkap` yang sedang menunggu channel/kunci/hasil (ada di `jrg_ko_penunggu`)
     int buntu;               // kebuntuan ditemukan selagi ia menunggu: tunggunya jadi galat
     struct JrgKo *tunggu_next;
@@ -132,12 +136,19 @@ static void jrg_ko_wasm_lepas(JrgKo *k);
 #endif
 
 void jrg_arena_lantai_pindah(uintptr_t (*keluar)[4], const uintptr_t (*masuk)[4]);
+void jrg_wil_simpan(uintptr_t (*buf)[7]);
+void jrg_wil_muat(const uintptr_t (*buf)[7]);
+void jrg_wil_mati(void);
+void jrg_wil_serah(uintptr_t (*buf)[7]);
+extern int64_t jrg_ko_ramai;
 
 static void jrg_ko_pindah(JrgKo *ke) {
     JrgKo *dari = jrg_ko_kini;
     if (ke == dari) return;
     // Arena dipakai bersama: lantai pemulihan per korutin (`jrg_arena_lantai_pindah`).
+    jrg_wil_simpan(&dari->wil);
     jrg_arena_lantai_pindah(&dari->lantai, (const uintptr_t (*)[4])&ke->lantai);
+    jrg_wil_muat((const uintptr_t (*)[7])&ke->wil);
     if (ke->pilih == 0) jrg_ko_jaman++;
     dari->tunda = jrg_tunda_kini;
     jrg_tunda_kini = ke->tunda;
@@ -281,8 +292,10 @@ static void jrg_ko_tamat(JrgKo *k) {
     jrg_ko_lepas_mayat();
     // Status panik miliknya dibuang: alamat catatannya bisa dipakai ulang korutin berikutnya.
     jrg_panik_lepas_ko((uintptr_t)k);
+    if (k->wil_induk) { jrg_wil_serah(&k->wil_induk->wil); k->wil_induk->wil_kembali = 1; } else jrg_wil_mati();
     jrg_kunci_tinggal(k);
     jrg_ko_hidup--;
+    jrg_ko_ramai = jrg_ko_hidup;
     if (jrg_ko_hidup == 0 && jrg_ko_utama_menunggu) { jrg_ko_utama_menunggu = 0; jrg_ko_antre(&jrg_ko_utama); }
     jrg_ko_mayat = k;
     jrg_ko_jadwal();
@@ -307,6 +320,7 @@ int jrg_ko_gugur(int tanya) {
 }
 
 static int jrg_ko_baru_masa;
+static JrgKo *jrg_ko_terbaru;
 static JrgKo *jrg_ko_baru_wakil;
 static JrgKo *jrg_ko_efektif(void) { return jrg_ko_kini->wakil ? jrg_ko_kini->wakil : jrg_ko_kini; }
 // Korutin berikutnya yang dibuat bertindak atas nama korutin yang sedang jalan.
@@ -327,6 +341,7 @@ void jrg_ko_spawn(void (*fn)(void *), void *arg) {
     jrg_ko_baru_masa = 0;
     k->wakil = jrg_ko_baru_wakil;
     jrg_ko_baru_wakil = 0;
+    jrg_ko_terbaru = k;
 #if defined(__wasi__)
     k->stack = jrg_ko_wasm_stack(k);
     if (k->stack == 0) {
@@ -360,6 +375,7 @@ void jrg_ko_spawn(void (*fn)(void *), void *arg) {
     k->asan_bawah = k->stack;
     k->asan_ukuran = JRG_KO_STACK;
     jrg_ko_hidup++;
+    jrg_ko_ramai = jrg_ko_hidup;
     jrg_ko_antre(k);
 }
 
@@ -943,9 +959,15 @@ int32_t jrg_masa_lindung(void (*jalan)(void *), void *env, const char **pesan, i
     }
 #endif
     jrg_ko_wakil_berikut();
+    jrg_ko_terbaru = 0;
     JrgChan *c = jrg_masa_baru(jalan, env, NULL, 0, 1);
+    // Pemanggil cuma menunggu badannya: badan itu jalan di wilayahnya, seperti kalau ditulis di tempat.
+    JrgKo *anak = jrg_ko_terbaru;
+    if (anak) { anak->wil_induk = jrg_ko_kini; jrg_wil_serah(&anak->wil); }
     char nol[8];
     jrg_chan_recv(c, nol, 0);
+    // Hasilnya bisa sampai sebelum badannya tamat: wilayahnya baru kembali saat tamat.
+    if (anak) { while (!jrg_ko_kini->wil_kembali) jrg_ko_serah(); jrg_ko_kini->wil_kembali = 0; }
     if (!c->gagal) return 0;
     *pesan = c->gagal;
     *n = c->gagal_n;

@@ -137,7 +137,8 @@ impl Codegen {
             let v = super::codegen_any::samakan_dict(&v);
             // Nilai fungsi: menyeberang sebagai kotak fungsi (handler `dok::serve` dititipkan jembatan ke thread biner).
             if matches!(v.ty, JrgType::Fn(..)) {
-                let k = self.kotak_fungsi_jembatan(&v);
+                let bersih = self.fungsi_jembatan_bersih(a);
+                let k = self.kotak_fungsi_jembatan(&v, bersih);
                 let p = self.fresh("jba.");
                 self.emit(format!("{} = getelementptr %JrgAny, ptr {}, i64 {}", p, larik, i + geser));
                 self.emit(format!("store %JrgAny {}, ptr {}", k.text, p));
@@ -249,8 +250,9 @@ impl Codegen {
         self.buka_terperiksa(&v, &tujuan).ok_or_else(|| "hasil jembatan tidak bisa dibuka".to_string())
     }
 
-    /// Kotak fungsi untuk jembatan (tag 11): penunjuk ke `{ %JrgFn, adaptor }`; adaptornya satu per tipe.
-    fn kotak_fungsi_jembatan(&mut self, f: &Val) -> Val {
+    /// Kotak fungsi untuk jembatan (tag 11): penunjuk ke `{ %JrgFn, adaptor, bersih }`; adaptornya satu per tipe.
+    /// `bersih`: Juru Kunci membuktikan panggilannya boleh dijalankan di wilayah yang dikosongkan sesudahnya.
+    fn kotak_fungsi_jembatan(&mut self, f: &Val, bersih: bool) -> Val {
         let kunci = format!("jembatan:{:?}", f.ty);
         let nama = match self.adaptor_ada.get(&kunci) {
             Some(n) => n.clone(),
@@ -263,11 +265,14 @@ impl Codegen {
         };
         self.ensure_extern("declare ptr @jrg_alloc(i64, i64)", "jrg_alloc");
         let kotak = self.fresh("jbf.");
-        self.emit(format!("{} = call ptr @jrg_alloc(i64 24, i64 8)", kotak));
+        self.emit(format!("{} = call ptr @jrg_alloc(i64 32, i64 8)", kotak));
         self.emit(format!("store %JrgFn {}, ptr {}", f.text, kotak));
         let pa = self.fresh("jbf.");
         self.emit(format!("{} = getelementptr i8, ptr {}, i64 16", pa, kotak));
         self.emit(format!("store ptr @{}, ptr {}", super::mangle::llvm_quoted_ident(&nama), pa));
+        let pb = self.fresh("jbf.");
+        self.emit(format!("{} = getelementptr i8, ptr {}, i64 24", pb, kotak));
+        self.emit(format!("store i64 {}, ptr {}", bersih as i64, pb));
         let pi = self.fresh("jbf.");
         self.emit(format!("{} = ptrtoint ptr {} to i64", pi, kotak));
         let (a, b) = (self.fresh("jbf."), self.fresh("jbf."));
@@ -458,7 +463,7 @@ impl Codegen {
         } else if matches!(t, JrgType::Fn(..)) {
             // Fungsi di dalam nilai bertag (`let g = dok::num_solve; g(|x| ..)`): kotak fungsi seperti argumen langsung.
             let f = self.load_place("%p", &t);
-            self.kotak_fungsi_jembatan(&f)
+            self.kotak_fungsi_jembatan(&f, false)
         } else {
             // Selain struct: kotaknya dikembalikan apa adanya, jembatan yang menolaknya.
             let kata = super::codegen_any::TAG_BURAM | ((no as i32 + 1) << 8);

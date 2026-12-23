@@ -490,6 +490,7 @@ impl Codegen {
     pub fn emit_void_return(&mut self) {
         if self.terminated { return; }
         self.pernah_kembali = true;
+        self.lepas_wilayah_saat_kembali();
         if self.is_main_fn {
             if self.lompat_ke_tunda(Some("i32 0")) { return; }
             self.tunggu_goroutine();
@@ -631,6 +632,7 @@ impl Codegen {
     pub fn emit_return(&mut self, v: &Val, ret_ty: &JrgType) {
         if self.terminated { return; }
         self.pernah_kembali = true;
+        self.lepas_wilayah_saat_kembali();
         if self.is_main_fn {
             if let Some(h) = self.main_pulang_opsi(v) {
                 if let Err(e) = h { self.errors.push(e); }

@@ -109,6 +109,131 @@ pub unsafe extern "C" fn jrg_arena_lantai_pindah(keluar: *mut [usize; 4], masuk:
     jrg_arena_lantai_ada = 1;
 }
 
+// ── wilayah pribadi (arena-rancangan E5a) ───────────────────────────────
+// Selagi ada goroutine, putaran yang dipulihkan mengalokasi di wilayah PRIBADI korutinnya; jalan keluar yang tak
+// tertangani cuma membuat wilayah tetap aktif (arena biasa), diadopsi arena bersama saat korutinnya selesai.
+
+/// Jumlah goroutine hidup (`korutin.c`); IR memeriksanya di awal putaran sebelum memanggil `jrg_wil_masuk`.
+#[no_mangle]
+pub static mut jrg_ko_ramai: i64 = 0;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Wilayah { aktif: usize, r: Arena, dasar_kursor: usize, dasar_chunk: usize }
+
+const WIL_KOSONG: Wilayah = Wilayah { aktif: 0, r: Arena { kursor: 0, ujung: 0, terakhir: 0, chunk: 0 }, dasar_kursor: 0, dasar_chunk: 0 };
+/// Wilayah korutin yang sedang jalan; `BERSAMA` arena bersama selagi `ARENA` adalah wilayahnya.
+static mut WIL: Wilayah = WIL_KOSONG;
+static mut BERSAMA: Arena = Arena { kursor: 0, ujung: 0, terakhir: 0, chunk: 0 };
+const UKURAN_WILAYAH: usize = 64 << 10;
+
+/// `JRG_WILAYAH_MATI=1` mematikan wilayah pribadi — supaya tesnya bisa gagal.
+fn wilayah_nyala() -> bool {
+    static mut N: u8 = 0;
+    unsafe {
+        if N == 0 {
+            let p = getenv(b"JRG_WILAYAH_MATI\0".as_ptr());
+            N = if !p.is_null() && *p == b'1' { 2 } else { 1 };
+        }
+        N == 1
+    }
+}
+
+/// Korutin pergi: wilayahnya disimpan ke catatannya (`JrgKo::wil`), `ARENA` kembali ke arena bersama.
+#[no_mangle]
+pub unsafe extern "C" fn jrg_wil_simpan(buf: *mut [usize; 7]) {
+    let w = &mut *core::ptr::addr_of_mut!(WIL);
+    if w.aktif != 0 { w.r = ARENA; ARENA = BERSAMA; }
+    *(buf as *mut Wilayah) = *w;
+}
+
+/// Wilayah korutin ini pindah tangan ke `buf` (korutin lain yang memakainya selagi ini menunggu): disimpan, lalu
+/// dikosongkan di sini.
+#[no_mangle]
+pub unsafe extern "C" fn jrg_wil_serah(buf: *mut [usize; 7]) {
+    jrg_wil_simpan(buf);
+    *core::ptr::addr_of_mut!(WIL) = WIL_KOSONG;
+}
+
+/// Korutin datang: wilayahnya dimuat; yang aktif jadi `ARENA` lagi.
+#[no_mangle]
+pub unsafe extern "C" fn jrg_wil_muat(buf: *const [usize; 7]) {
+    let w = &mut *core::ptr::addr_of_mut!(WIL);
+    *w = *(buf as *const Wilayah);
+    if w.aktif != 0 { BERSAMA = ARENA; ARENA = w.r; }
+}
+
+/// Awal putaran: 1 kalau putaran ini membuka wilayah (titik simpannya = dasar wilayah), 0 kalau sudah di dalamnya
+/// atau tidak boleh (evakuasi/pesan berjalan, arena cadangan).
+#[no_mangle]
+pub unsafe extern "C" fn jrg_wil_masuk() -> u8 {
+    let w = &mut *core::ptr::addr_of_mut!(WIL);
+    if w.aktif != 0 || CADANGAN_TERPAKAI || (*core::ptr::addr_of!(EVAK)).fase != 0 || !wilayah_nyala() { return 0; }
+    if w.r.chunk == 0 {
+        let blok = malloc(UKURAN_WILAYAH + 16);
+        if blok.is_null() { return 0; }
+        let c = blok as usize;
+        *(c as *mut usize) = 0;
+        *((c + 8) as *mut usize) = c + UKURAN_WILAYAH + 16;
+        w.r = Arena { kursor: c + 16, ujung: c + UKURAN_WILAYAH + 16, terakhir: c + 16, chunk: c };
+    }
+    BERSAMA = ARENA;
+    ARENA = w.r;
+    w.aktif = 1;
+    w.dasar_kursor = ARENA.kursor;
+    w.dasar_chunk = ARENA.chunk;
+    1
+}
+
+/// Ujung putaran atau `break` (`*buka` 1 = putaran ini yang membuka): wilayah dikosongkan ke dasarnya, `ARENA`
+/// kembali ke arena bersama.
+#[no_mangle]
+pub unsafe extern "C" fn jrg_wil_tutup(buka: *mut u8) {
+    if *buka == 0 { return; }
+    *buka = 0;
+    let w = &mut *core::ptr::addr_of_mut!(WIL);
+    if w.aktif == 0 { return; }
+    if ARENA.kursor != w.dasar_kursor || ARENA.chunk != w.dasar_chunk { jrg_arena_pulih_ke(w.dasar_kursor, w.dasar_chunk); }
+    let w = &mut *core::ptr::addr_of_mut!(WIL);
+    w.r = ARENA;
+    ARENA = BERSAMA;
+    w.aktif = 0;
+}
+
+/// Wilayah aktif diadopsi arena bersama: rantainya disambung di atas chunk bersama, jadi nilai di dalamnya tetap hidup
+/// dan sejak itu tunduk pada aturan arena bersama (lantai korutin lain melindunginya).
+unsafe fn wil_adopsi() {
+    let w = &mut *core::ptr::addr_of_mut!(WIL);
+    if w.aktif == 0 { return; }
+    let r = ARENA;
+    let mut bawah = r.chunk;
+    while *(bawah as *const usize) != 0 { bawah = *(bawah as *const usize); }
+    *(bawah as *mut usize) = BERSAMA.chunk;
+    // Ruang sisa chunk bersama yang ditinggal: ujungnya dicatat di kepalanya (`ujung_chunk` membacanya).
+    if BERSAMA.chunk != 0 { *((BERSAMA.chunk + 8) as *mut usize) = BERSAMA.ujung; }
+    ARENA = r;
+    w.aktif = 0;
+    w.r = Arena { kursor: 0, ujung: 0, terakhir: 0, chunk: 0 };
+}
+
+/// `return` dari dalam putaran yang membuka wilayah: hasilnya bisa tinggal di wilayah, jadi diadopsi, bukan dikosongkan.
+#[no_mangle]
+pub unsafe extern "C" fn jrg_wil_lepas(buka: *mut u8) {
+    if *buka == 0 { return; }
+    *buka = 0;
+    wil_adopsi();
+}
+
+/// Korutin selesai: wilayah yang masih aktif diadopsi; yang tidak aktif cuma sampah dan dilepas.
+#[no_mangle]
+pub unsafe extern "C" fn jrg_wil_mati() {
+    wil_adopsi();
+    let w = &mut *core::ptr::addr_of_mut!(WIL);
+    let mut c = w.r.chunk;
+    while c != 0 { let lama = c; c = *(lama as *const usize); free(lama as *mut u8); }
+    *w = WIL_KOSONG;
+}
+
 /// Ujung putaran loop yang MENGALOKASI (IR sudah membandingkan kursor dan chunk-nya dengan titik simpan): semua yang
 /// dialokasi sesudah `(kursor, chunk)` sampah. Dipancarkan di badan yang terbukti tidak meloloskan nilai berpenyangga
 /// (`codegen_arena.rs`).
@@ -134,6 +259,22 @@ pub unsafe extern "C" fn jrg_arena_pulih_ke(kursor: usize, chunk: usize) {
     let racun = racun_arena();
     if a.chunk == t.chunk {
         if racun && t.kursor < a.kursor { core::ptr::write_bytes(t.kursor as *mut u8, 0xDB, a.kursor - t.kursor); }
+        a.kursor = t.kursor;
+        a.terakhir = t.kursor;
+    } else if t.kursor == t.chunk + 16 && pakai_ulang_chunk() && di_rantai_arena(a, t.chunk) {
+        // Titik di awal chunk-nya: chunk itu kosong seluruhnya, jadi IA yang dipakai lagi dan chunk sesudahnya jadi
+        // cadangan luapan berikutnya. Dulu chunk terbaru yang dipertahankan dan chunk titik tertahan kosong — putaran
+        // yang sampahnya melewati satu chunk menahan 1 MiB per putaran (#1533).
+        let mut c = a.chunk;
+        while c != t.chunk {
+            let lama = c;
+            c = *(lama as *const usize);
+            simpan_cadangan_chunk(lama);
+        }
+        let ujung = *((t.chunk + 8) as *const usize);
+        if racun { core::ptr::write_bytes(t.kursor as *mut u8, 0xDB, ujung - t.kursor); }
+        a.chunk = t.chunk;
+        a.ujung = ujung;
         a.kursor = t.kursor;
         a.terakhir = t.kursor;
     } else {
@@ -162,6 +303,18 @@ pub unsafe extern "C" fn jrg_arena_pulih_ke(kursor: usize, chunk: usize) {
     let c = &mut *core::ptr::addr_of_mut!(CHAR_AT_CURSOR);
     c.s = None;
     c.ptr = core::ptr::null();
+}
+
+/// `JRG_ARENA_TANPA_PAKAI_ULANG=1` mematikan pemakaian ulang chunk titik (#1533) — supaya tesnya bisa gagal.
+fn pakai_ulang_chunk() -> bool {
+    static mut P: u8 = 0;
+    unsafe {
+        if P == 0 {
+            let p = getenv(b"JRG_ARENA_TANPA_PAKAI_ULANG\0".as_ptr());
+            P = if !p.is_null() && *p == b'1' { 2 } else { 1 };
+        }
+        P == 1
+    }
 }
 
 /// `JRG_ARENA_RACUN=1`: memori yang dipulihkan diisi 0xDB, supaya nilai yang ternyata masih dipakai sesudah titik
@@ -193,6 +346,25 @@ static mut EVAK: Evak = Evak {
 /// Ujung sebuah chunk: `ujung` arena kalau ia yang terbaru, selain itu dari kepalanya.
 unsafe fn ujung_chunk(c: usize, a: &Arena) -> usize {
     if c == a.chunk { a.ujung } else { *((c + 8) as *const usize) }
+}
+
+/// Satu chunk lepas yang disimpan untuk `chunk_baru` berikutnya (pemulihan yang memakai ulang chunk titiknya).
+static mut CADANG_CHUNK: usize = 0;
+
+unsafe fn ukuran_chunk(c: usize) -> usize { *((c + 8) as *const usize) - c }
+
+/// Yang lebih besar disimpan, yang lain dilepas.
+unsafe fn simpan_cadangan_chunk(c: usize) {
+    let lama = CADANG_CHUNK;
+    if lama != 0 && ukuran_chunk(lama) >= ukuran_chunk(c) { free(c as *mut u8); return; }
+    if lama != 0 { free(lama as *mut u8); }
+    CADANG_CHUNK = c;
+}
+
+unsafe fn di_rantai_arena(a: &Arena, chunk: usize) -> bool {
+    let mut c = a.chunk;
+    while c != 0 { if c == chunk { return true; } c = *(c as *const usize); }
+    false
 }
 
 /// `p` lahir di arena `a` sesudah titik `(kursor, chunk)`? Rantai chunk ditelusuri dari yang terbaru.
@@ -727,8 +899,13 @@ impl BumpAllocator {
         // Arena pesan channel: kecil (satu pesan), supaya channel penuh berkapasitas besar tak memesan 1 MiB per pesan.
         let besar = if (*core::ptr::addr_of!(EVAK)).fase == 3 { perlu.saturating_mul(2).max(256) } else { besar };
         // 16 bita kepala: awal chunk sebelumnya (`Arena::chunk`).
-        let besar = besar + 16;
-        let blok = malloc(besar);
+        let mut besar = besar + 16;
+        let cadang = CADANG_CHUNK;
+        let blok = if cadang != 0 && (*core::ptr::addr_of!(EVAK)).fase == 0 && ukuran_chunk(cadang) >= besar {
+            CADANG_CHUNK = 0;
+            besar = ukuran_chunk(cadang);
+            cadang as *mut u8
+        } else { malloc(besar) };
         if blok.is_null() {
             // Dilaporkan sekali; kalau melapor pun butuh memori, yang kedua menyerah diam.
             static mut SUDAH_LAPOR: bool = false;

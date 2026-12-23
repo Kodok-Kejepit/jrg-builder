@@ -33,6 +33,11 @@ pub struct Kait {
     /// Kotak titipan baru dan perkiraan bitanya: dicatat biner supaya pemulihan arena bisa melepasnya
     /// (`jrg_titipan_catat`), dan bitanya ikut ambang evakuasi.
     catat: extern "C" fn(*mut u8, i64),
+    /// Wilayah pribadi korutin (`jrg_wil_*`): fungsi program yang terbukti bersih dijalankan di sana, dan wilayahnya
+    /// dikosongkan sesudah hasilnya disalin — atau diadopsi arena bersama kalau sebuah fungsi program ikut lolos.
+    wil_masuk: extern "C" fn() -> u8,
+    wil_tutup: unsafe extern "C" fn(*mut u8),
+    wil_lepas: unsafe extern "C" fn(*mut u8),
 }
 
 /// Korutin yang dibuat jembatan untuk menjalankan fungsi program atas nama aktor lain (callback `ptr::update`):
@@ -181,7 +186,7 @@ unsafe fn turun(a: &KotakAny, k: &Kait, tumpuk: &mut Vec<Rakit>, simpan: &mut Ve
             return Ok(None);
         }
         TAG_TITIPAN => (*(a.a as *const VmValue)).clone(),
-        TAG_FUNGSI => fungsi_program(a.a as *const u8, k),
+        TAG_FUNGSI => { FUNGSI_LAHIR.with(|c| c.set(c.get() + 1)); fungsi_program(a.a as *const u8, k) }
         TAG_BURAM if k.buram.is_some() => {
             let mut o = Box::new(kotak(0, 0, 0));
             (k.buram.unwrap())(a, &mut *o);
@@ -270,13 +275,21 @@ fn pemblokir(nama: &str) -> bool {
 
 unsafe fn jalankan_fungsi(m: Mentah, args: &[VmValue]) -> Result<VmValue, String> {
     let k = &*m.1;
+    // Argumen, badan dan hasilnya lahir di wilayah pribadi; sesudah `dari_any` menyalinnya tak ada yang tersisa.
+    let mut buka = if *(m.0.add(24) as *const i64) != 0 { (k.wil_masuk)() } else { 0 };
+    let lahir = FUNGSI_LAHIR.with(|c| c.get());
     let masuk: Vec<KotakAny> = args.iter().map(|x| ke_any(x, k)).collect();
     let mut out = kotak(0, 0, 0);
     let adaptor: Adaptor = std::mem::transmute(*(m.0.add(16) as *const usize));
     let r = adaptor(m.0, masuk.as_ptr(), masuk.len() as i64, &mut out);
-    if r < 0 { return Err(teks(out.a, out.b).to_string()); }
-    dari_any(&out, k)
+    let hasil = if r < 0 { Err(teks(out.a, out.b).to_string()) } else { dari_any(&out, k) };
+    drop(masuk);
+    // Fungsi program yang menyeberang selama itu menahan kotaknya: wilayahnya diadopsi, tidak dikosongkan.
+    if FUNGSI_LAHIR.with(|c| c.get()) != lahir { (k.wil_lepas)(&mut buka); } else { (k.wil_tutup)(&mut buka); }
+    hasil
 }
+
+std::thread_local! { static FUNGSI_LAHIR: std::cell::Cell<u64> = const { std::cell::Cell::new(0) }; }
 
 /// Fungsi milik biner LLVM sebagai nilai VM: argumennya dikotak, adaptornya yang memanggil.
 /// Biner itu satu thread: panggilan dari thread lain dititipkan ke thread biner kalau ia sedang

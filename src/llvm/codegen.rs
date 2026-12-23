@@ -173,6 +173,8 @@ pub struct Codegen {
     pub(crate) saat_mulai_blok: HashMap<String, Vec<String>>,
     /// Kedalaman `loop_stack` → slot "titik sah" loop pembawa; `break`/`continue` berlabel me-reset yang dilompati.
     pub(crate) pembawa_aktif: HashMap<usize, String>,
+    /// Kedalaman `loop_stack` → slot "membuka wilayah" putaran yang dipulihkan (arena-rancangan E5a).
+    pub(crate) wilayah_aktif: HashMap<usize, String>,
     /// Analisis `codegen_arena`: nama luar bukan-skalar yang ditulis badan (pembawa), kalau sedang dikumpulkan.
     pub(crate) kumpul_pembawa: Option<Vec<String>>,
     pub(crate) cur_label: String,
@@ -471,6 +473,7 @@ impl Codegen {
             fungsi_bersih_memo: HashMap::new(),
             saat_mulai_blok: HashMap::new(),
             pembawa_aktif: HashMap::new(),
+            wilayah_aktif: HashMap::new(),
             kumpul_pembawa: None,
             cur_label: String::new(),
             tunda: None,

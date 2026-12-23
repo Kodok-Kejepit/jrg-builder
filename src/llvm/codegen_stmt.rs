@@ -1092,6 +1092,7 @@ impl Codegen {
     fn reset_pembawa_dilompati(&mut self, label: &Option<String>) {
         let Some(l) = label else { return };
         let Some(i) = self.loop_stack.iter().rposition(|c| c.label.as_deref() == Some(l.as_str())) else { return };
+        self.tutup_wilayah_dilompati(i);
         let mut slot: Vec<String> = self.pembawa_aktif.iter().filter(|(d, _)| **d > i).map(|(_, s)| s.clone()).collect();
         slot.sort();
         for s in slot { self.emit(format!("store i64 0, ptr {}", s)); }

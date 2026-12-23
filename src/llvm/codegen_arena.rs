@@ -13,6 +13,15 @@ const RUANG_MURNI: &[&str] = &["math", "str"];
 /// Ruang builtin jembatan yang semua fungsinya biasa (tanpa callback): argumennya disalin ke `VmValue` milik pustaka jembatan
 /// (alokatornya `malloc` sendiri), hasilnya lahir lewat `jrg_alloc`. Tidak ada penunjuk arena yang ditahan sesudah panggilan.
 const JEMBATAN_MURNI: &[&str] = &["suara", "wokwok", "re", "crypto", "json"];
+/// `dok::` tanpa callback, tanpa jaringan dan tanpa menunggu: pembentuk jawaban, pengurai, `db_*`, angka, log.
+const DOK_MURNI: &[&str] = &["text", "html", "binary", "json_response", "response", "redirect", "safe_redirect",
+    "header_get", "header_set", "cookie_get", "cookie_set", "query_get", "escape_html", "url_encode", "url_decode",
+    "json_encode", "json_decode", "json_get", "json_keys", "json_set", "render", "render_file", "form", "multipart",
+    "berkas_aman", "host_check", "csrf_token", "csrf_verify", "password_hash", "password_verify", "password_needs_rehash",
+    "session_encode", "session_decode", "db_open", "db_close", "db_exec", "db_query", "db_last_id", "db_tersedia",
+    "log_debug", "log_info", "log_warn", "log_error", "log_trace", "num_from_base", "num_to_base", "num_is_prime",
+    "num_mod_pow", "num_next_prime", "num_prime_factors", "stat_correlation", "stat_covariance", "stat_linreg",
+    "stat_mode", "stat_normal_cdf", "stat_normal_pdf", "stat_percentile", "stat_zscore"];
 /// Method HOF atas wadah bertipe pasti: hasilnya nilai baru, callback-nya diperiksa sebagai argumen (closure lewat
 /// penjaga program). Dulu loop `xs.map(|x| ..)` tak pernah dipulihkan (30 rb → 120 rb putaran: 16 → 60 MB).
 const HOF_WADAH: &[&str] = &["map", "filter", "reduce", "fold", "any", "all", "find", "each", "count_if", "flat_map",
@@ -174,6 +183,34 @@ impl Codegen {
             Stmt::Return(r) => r.values.iter().any(|e| self.expr_mengalokasi(e)),
             _ => true,
         }
+    }
+
+    /// Fungsi yang diserahkan ke jembatan (handler `dok::serve`, callback): boleh dijalankan di wilayah pribadi yang
+    /// dikosongkan sesudah hasilnya disalin jembatan? Aturannya aturan badan loop (tulisan ke luar cuma skalar).
+    pub(crate) fn fungsi_jembatan_bersih(&mut self, e: &Expr) -> bool {
+        if self.options.ptr32 || self.types.lebar_ptr != 8 || std::env::var_os("JRGC_TANPA_PULIH_ARENA").is_some() { return false; }
+        if log_pulih() { LOG_PULIH.with(|l| l.borrow_mut().0.clear()); }
+        let pembawa = self.kumpul_pembawa.take();
+        let tipe = std::mem::take(&mut self.tipe_lokal_badan);
+        let ok = match e {
+            Expr::Closure { params, body, .. } => {
+                if let Expr::Block(b) = &**body { self.catat_tipe_lokal(b); }
+                params.iter().all(|p| p.default.as_ref().map_or(true, |d| self.expr_bersih(d)))
+                    && match &**body { Expr::Block(b) => self.blok_bersih(b, true), x => self.expr_bersih(x) }
+            }
+            Expr::Ident(n, _) if self.lookup_local(n).is_none() => match self.tables.functions.get(&self.k(n)).cloned() {
+                Some(f) => self.fungsi_bersih(n, &f),
+                None => false,
+            },
+            _ => false,
+        };
+        self.tipe_lokal_badan = tipe;
+        self.kumpul_pembawa = pembawa;
+        if !ok && log_pulih() {
+            eprintln!("jrgc pulih: fungsi untuk jembatan (bita {}) tidak dipulihkan:", e.span().lo.0);
+            for a in LOG_PULIH.with(|l| std::mem::take(&mut l.borrow_mut().0)) { eprintln!("  {}", a); }
+        }
+        ok
     }
 
     /// `a[i] = skalar` atas larik/slice skalar yang terlihat dan tidak berbagi penyangga: ditulis di tempat.
@@ -526,6 +563,24 @@ impl Codegen {
                     };
                 }
                 if JEMBATAN_MURNI.contains(&ns.as_str()) && self.unit_alias(ns).is_none() { return true; }
+                if ns == "dok" && DOK_MURNI.contains(&item.as_str()) && self.unit_alias(ns).is_none() { return true; }
+                // Primitif `lapis.jrg`: `os` (`jrg_os`) menyalin argumennya ke panggilan OS dan menulis hasilnya ke
+                // alokasi baru, `acak` cuma angka, dua sisanya jalur gagal — tak ada yang menahan penunjuk arena.
+                if ns == "lapis" && self.unit_lapis == Some(self.unit_kini) {
+                    return matches!(item.as_str(), "os" | "acak" | "tolak_privat" | "f128_belum");
+                }
+                // `fs::`/`env::`/`file::`/`time::`: badan lapisnya diperiksa dengan aturan yang sama (dulu loop ber-
+                // `fs::exists` tak pernah dipulihkan). `fs::` tanpa lapis lewat jembatan, yang menyalin argumennya;
+                // `time::sleep` asli cuma menidurkan korutin.
+                if matches!(ns.as_str(), "fs" | "env" | "file" | "time") && self.unit_alias(ns).is_none() {
+                    if nama == "time::sleep" { return true; }
+                    if let (Some(u), Some(k)) = (self.unit_lapis, self.kunci_lapis(ns, item)) {
+                        let Some(f) = self.tables.functions.get(&k).cloned() else { return false };
+                        let n = format!("{}_{}", ns, item);
+                        return self.dengan_unit(u, |cg| cg.fungsi_bersih(&n, &f));
+                    }
+                    return ns == "fs" && super::codegen_jembatan::ns_jembatan("fs");
+                }
                 // Dijawab jembatan mini (murni, hasil di arena) — dulu loop `url::parse` tak pernah dipulihkan (AGI-20261217-01).
                 if inti::dilayani_mini(&nama) && self.unit_alias(ns).is_none() { return true; }
                 if matches!(ns.as_str(), "arr" | "dict") && self.unit_alias(ns).is_none() {
@@ -663,6 +718,7 @@ impl Codegen {
                 }
             };
         }
+        let buka = self.buka_wilayah();
         let titik = self.simpan_putaran();
         let pulih = self.fresh_label("arena.pulih.");
         let kap_sebelum: std::collections::HashSet<String> = self.kap_tumbuh.values().cloned().collect();
@@ -670,15 +726,71 @@ impl Codegen {
             Some(c) => std::mem::replace(&mut c.continue_bb, pulih.clone()),
             None => return Err("badan_loop tanpa LoopCtx".to_string()),
         };
+        let kedalaman = self.loop_stack.len().saturating_sub(1);
+        if let Some(c) = self.loop_stack.last() {
+            self.saat_mulai_blok.entry(c.break_bb.clone()).or_default().push(format!("  call void @jrg_wil_tutup(ptr {})", buka));
+        }
+        self.wilayah_aktif.insert(kedalaman, buka.clone());
         let r = self.codegen_stmt_block(body);
+        self.wilayah_aktif.remove(&kedalaman);
         if let Some(c) = self.loop_stack.last_mut() { c.continue_bb = lanjut.clone(); }
         r?;
         if !self.is_terminated() { self.terminate(format!("br label %{}", pulih)); }
         let kap: Vec<String> = self.kap_tumbuh.values().filter(|k| !k.starts_with('@') && !kap_sebelum.contains(*k)).cloned().collect();
         self.start_block(pulih);
         self.pulihkan_putaran(&titik, &kap);
+        let (v, c, tutup, usai) = (self.fresh("wlv."), self.fresh("wlc."), self.fresh_label("wil.tutup."), self.fresh_label("wil.usai."));
+        self.emit(format!("{} = load i8, ptr {}", v, buka));
+        self.emit(format!("{} = icmp ne i8 {}, 0", c, v));
+        self.terminate(format!("br i1 {}, label %{}, label %{}", c, tutup, usai));
+        self.start_block(tutup);
+        self.emit(format!("call void @jrg_wil_tutup(ptr {})", buka));
+        self.terminate(format!("br label %{}", usai));
+        self.start_block(usai);
         self.terminate(format!("br label %{}", lanjut));
         Ok(())
+    }
+
+    /// Awal putaran yang dipulihkan (arena-rancangan E5a): selagi ada goroutine, putaran ini mengalokasi di wilayah
+    /// pribadi korutinnya (`jrg_wil_masuk`); slot yang dikembalikan bernilai 1 kalau putaran ini yang membukanya.
+    fn buka_wilayah(&mut self) -> String {
+        self.ensure_extern("@jrg_ko_ramai = external global i64", "jrg_ko_ramai");
+        self.ensure_extern("declare i8 @jrg_wil_masuk() nounwind", "jrg_wil_masuk");
+        self.ensure_extern("declare void @jrg_wil_tutup(ptr) nounwind", "jrg_wil_tutup");
+        self.ensure_extern("declare void @jrg_wil_lepas(ptr) nounwind", "jrg_wil_lepas");
+        let buka = self.alloca_raw("wil.", "i8", Some(1));
+        self.entry_allocas.push(format!("  store i8 0, ptr {}", buka));
+        let (h, r, masuk, lanjut) = (self.fresh("wlh."), self.fresh("wlr."), self.fresh_label("wil.masuk."), self.fresh_label("wil.lanjut."));
+        self.emit(format!("{} = load i64, ptr @jrg_ko_ramai", h));
+        self.emit(format!("{} = icmp ne i64 {}, 0", r, h));
+        self.terminate(format!("br i1 {}, label %{}, label %{}, !prof !0", r, masuk, lanjut));
+        self.start_block(masuk);
+        let b = self.fresh("wlb.");
+        self.emit(format!("{} = call i8 @jrg_wil_masuk()", b));
+        self.emit(format!("store i8 {}, ptr {}", b, buka));
+        self.terminate(format!("br label %{}", lanjut));
+        self.start_block(lanjut);
+        buka
+    }
+
+    /// Slot wilayah milik fungsi yang sedang diturunkan (alokasinya ada di blok masuknya).
+    fn slot_wilayah_sini(&self, slot: &str) -> bool {
+        self.entry_allocas.iter().any(|l| l.starts_with(&format!("  {} =", slot)))
+    }
+
+    /// `return` dari dalam putaran berwilayah: hasilnya bisa tinggal di wilayah, jadi wilayahnya diadopsi.
+    pub(crate) fn lepas_wilayah_saat_kembali(&mut self) {
+        let mut slot: Vec<String> = self.wilayah_aktif.values().filter(|s| self.slot_wilayah_sini(s)).cloned().collect();
+        slot.sort();
+        for s in slot { self.emit(format!("call void @jrg_wil_lepas(ptr {})", s)); }
+    }
+
+    /// `break`/`continue` berlabel melompati putaran berwilayah: putaran itu berakhir, wilayahnya dikosongkan.
+    pub(crate) fn tutup_wilayah_dilompati(&mut self, sasaran: usize) {
+        let mut slot: Vec<String> = self.wilayah_aktif.iter().filter(|(d, s)| **d > sasaran && self.slot_wilayah_sini(s))
+            .map(|(_, s)| s.clone()).collect();
+        slot.sort();
+        for s in slot { self.emit(format!("call void @jrg_wil_tutup(ptr {})", s)); }
     }
 
     /// Bisa dievakuasi penjelajah E2: skalar, teks, larik/slice, tuple dan struct yang isinya juga begitu.

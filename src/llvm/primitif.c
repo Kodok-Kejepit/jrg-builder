@@ -1211,7 +1211,13 @@ typedef struct {
     uintptr_t (*id)(void);
     int64_t (*siap_lain)(void);
     void (*catat)(void *, int64_t);
+    uint8_t (*wil_masuk)(void);
+    void (*wil_tutup)(uint8_t *);
+    void (*wil_lepas)(uint8_t *);
 } JrgKait;
+uint8_t jrg_wil_masuk(void);
+void jrg_wil_tutup(uint8_t *);
+void jrg_wil_lepas(uint8_t *);
 void jrg_ko_serah(void);
 int64_t jrg_ko_lain(void);
 void jrg_ko_spawn(void (*fn)(void *), void *arg);
@@ -1436,7 +1442,8 @@ int32_t jrg_jembatan_titipan(const char *nama, int64_t nl, const JrgAny *args, i
 }
 
 static int32_t jembatan_pustaka(const char *nama, int64_t nl, const JrgAny *args, int64_t n, JrgAny *out) {
-    static const JrgKait kait = { jrg_alloc, jrg_dict_tempat, jrg_any_ubah, jrg_buram_jembatan_isi, jrg_ko_serah, jrg_ko_lain, jrg_ko_spawn, jrg_ko_aktor, jrg_ko_siap_lain, jrg_titipan_catat };
+    static const JrgKait kait = { jrg_alloc, jrg_dict_tempat, jrg_any_ubah, jrg_buram_jembatan_isi, jrg_ko_serah, jrg_ko_lain, jrg_ko_spawn, jrg_ko_aktor, jrg_ko_siap_lain, jrg_titipan_catat,
+        jrg_wil_masuk, jrg_wil_tutup, jrg_wil_lepas };
     // Pustakanya tidak ditautkan: cuma kernel `--bebas` yang sampai di sini, lewat jembatan CADANGAN (mis.
     // `json::stringify` atas wadah berisi `any` yang ternyata memuat struct) — biner biasa selalu menautkannya.
     if (jrg_jembatan_panggil == 0) {
