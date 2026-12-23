@@ -240,16 +240,16 @@ static void jrg_indeks_catat(const JrgPetaKepala *h, int32_t *indeks) {
     c->pos = jrg_arena_kursor_kini();
 }
 
-// Dipanggil sebelum arena dipulihkan ke titik ini. Catatan yang lahir sesudah titik berderet di ujung (yang tetap
-// hidup diberi pos 0), jadi cukup dari belakang sampai catatan pertama yang lahir sebelumnya.
+// Dipanggil sebelum arena dipulihkan ke titik ini, dari belakang sampai catatan pertama yang lahir sebelum titik. Yang tetap
+// hidup diberi posisi titik ini: urutannya terjaga, dan pemulihan loop LUAR masih menemukannya (dulu 0, bocor: #1548).
 void jrg_peta_indeks_pulih(uintptr_t kursor, uintptr_t chunk) {
     int64_t i = jrg_indeks_n, tulis;
-    while (i > 0 && jrg_indeks_daftar[i - 1].pos != 0 && jrg_arena_di_atas(jrg_indeks_daftar[i - 1].pos, kursor, chunk)) i--;
+    while (i > 0 && jrg_indeks_daftar[i - 1].pos != kursor && jrg_arena_di_atas(jrg_indeks_daftar[i - 1].pos, kursor, chunk)) i--;
     tulis = i;
     for (int64_t j = i; j < jrg_indeks_n; j++) {
         JrgIndeksCatat c = jrg_indeks_daftar[j];
         if (jrg_arena_di_atas(c.kepala, kursor, chunk)) { free(c.indeks); continue; }
-        c.pos = 0;
+        c.pos = kursor;
         jrg_indeks_daftar[tulis++] = c;
     }
     jrg_indeks_n = tulis;

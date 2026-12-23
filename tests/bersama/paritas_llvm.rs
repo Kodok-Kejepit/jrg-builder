@@ -8718,4 +8718,170 @@ pub fn main() {
     wok(tiga(N, G[0], Some(u())), N)
 }
 "#),
+    ("arena: indeks dict loop luar dibuat di loop dalam", r#"package main
+pub fn main() {
+    var total = 0
+    for i in 0..300 {
+        var d = {"awal": i}
+        for k in 0..70 { d["k" + str(k)] = k + i }
+        for j in 0..3 {
+            let s = "tmp" + str(j)
+            total = total + d["k" + str(j + 60)] + len(s)
+        }
+        total = total + d["k5"] + d["awal"]
+    }
+    wok(total)
+}
+"#),
+    ("kunci: yang dipegang saat goroutine tamat, dan kunci sementara", r#"package main
+pub fn main() {
+    let luar = Mutex::new()
+    var n = 0
+    for i in 0..5000 {
+        let m = Mutex::new()
+        let s = "isi" + str(i)
+        m.lock()
+        n = n + len(s)
+        if i % 3 != 0 { m.unlock() }
+    }
+    luar.lock()
+    n = n + 1
+    luar.unlock()
+    let r = tangkap(|| { luar.lock()
+        return panik("mati selagi memegang") })
+    match r { Ok(_) => wok("ok"), Err(g) => wok(g.pesan) }
+    luar.lock()
+    wok("terkunci lagi", n)
+    luar.unlock()
+}
+"#),
+    ("ptr: isi struct, larik bertag, dan hitungan bertahan di loop", r#"package main
+struct B { pub xs: []string, pub n: int }
+fn tambah(p, i) { ptr::update(p, |v| { let b: B = v
+  return B { xs: ["a" + str(i), "b" + str(b.n)], n: b.n + 1 } }) }
+pub fn main() {
+ let n = 30000
+ let p = ptr::new(B { xs: ["awal"], n: 0 })
+ let q = ptr::new([1, "dua", [3, "empat"]])
+ let d = ptr::new(0)
+ for i in 0..n { tambah(p, i)
+  if i % 1000 == 0 { ptr::set(q, [i, "isi" + str(i), [i, "dalam" + str(i)]]) }
+  ptr::inc(d)
+  let s = "sampah" + str(i)
+  if len(s) == 0 { wok(s) } }
+ let b: B = ptr::get(p)
+ wok(b.xs[0], b.xs[1], b.n, ptr::get(q), ptr::get(d))
+}
+"#),
+    ("ptr: closure di dalam sel bertahan sesudah loop", r#"package main
+struct K { pub f: fn(int) -> string, pub nama: string }
+pub fn main() {
+ let n = 30000
+ let p = ptr::new(nil)
+ var t = 0
+ for i in 0..n { let k = "nilai-" + str(i)
+  if i % 1000 == 7 { ptr::set(p, K { f: |x| k + str(x), nama: "k" + str(i) }) }
+  t = t + len(k) }
+ for i in 0..n { let k = "lain-" + str(i)
+  t = t + len(k) }
+ let s: K = ptr::get(p)
+ wok(t, s.nama, (s.f)(5))
+}
+"#),
+    ("ptr: sel di-free, di-update bersama, dan gagal di tengah", r#"package main
+pub fn main() {
+ let a = ptr::new("satu")
+ var akhir = a
+ for i in 0..5000 { let p = ptr::new([i, "x" + str(i)])
+  if i % 2 == 0 { ptr::free(p) } else { akhir = p } }
+ wok(ptr::get(a), ptr::get(akhir), ptr::addr(akhir))
+ ptr::update(akhir, |v| { ptr::free(akhir)
+  return 9 })
+ let c = make_chan(int, 3)
+ let s = ptr::new(0)
+ for i in 0..3 { spawn { for _ in 0..100 { ptr::update(s, |v| { sleep(0)
+     return v + 1 }) }
+   c <- i } }
+ for _ in 0..3 { let _ = <-c }
+ wok(ptr::get(s))
+ let r = tangkap(|| ptr::update(s, |v| panik("rusak")))
+ match r { Ok(_) => wok("ok"), Err(g) => wok(g.pesan) }
+ ptr::set(s, "pulih")
+ wok(ptr::get(s))
+ ptr::free(a)
+ wok(ptr::addr(a))
+}
+"#),
+    ("sepi: pegangan di dalam nilai bertag tidak disalin", r#"package main
+struct S { pub n: int, pub a: Atomic, pub t: string }
+fn baca(s: S) -> string { return s.t + ":" + str(s.a.get()) }
+pub fn main() {
+ var x = 0
+ for i in 0..30000 { let s = S { n: i, a: Atomic::new(i), t: "isi-" + str(i) }
+  if i % 10000 == 7 { x = s } }
+ wok(baca(x))
+}
+"#),
+    ("sepi: Future dan Task di loop, yang luar masih jalan", r#"package main
+var LOG = ""
+fn kerja(n: int) -> string { time::sleep(0.0001)
+ return "hasil-" + str(n) + str::repeat("x", n % 50) }
+pub fn main() {
+ let luar = Future::new(kerja, 777)
+ var simpan: []string = []
+ for i in 0..600 { let f = Future::new(kerja, i)
+  let g = Task::spawn(|| "tugas-" + str(i))
+  let a = future::await(f)
+  let b = task::join(g)
+  if i % 300 == 0 { simpan = simpan.push(a + "/" + b)
+   LOG = LOG + b } }
+ wok(simpan)
+ wok(LOG, future::await(luar))
+}
+"#),
+    ("sepi: tangkap di loop, hasil dan galatnya disimpan", r#"package main
+fn bagi(a: int, b: int) -> string { if b == 0 { panik("nol pada " + str(a)) }
+ return str(a / b) }
+pub fn main() {
+ var pesan: []string = []
+ var ok = ""
+ for i in 0..4000 { match tangkap(|| bagi(i * 7, i % 5)) {
+   Ok(v) => { if i % 999 == 1 { ok = ok + v + "," } }
+   Err(g) => { if i % 1000 == 0 { pesan = pesan.push(g.pesan) } } } }
+ wok(ok)
+ wok(pesan)
+}
+"#),
+    ("sepi: Mutex, Atomic dan closure di field struct di loop", r#"package main
+struct K { pub f: fn(int) -> string, pub nama: string }
+pub fn main() {
+ let m = Mutex::new()
+ let a = Atomic::new(0)
+ var akhir = ""
+ var fs = [K { f: |x| "awal" + str(x), nama: "n" }]
+ for i in 0..3000 { let k = K { f: |x| str(x) + "-" + str(i), nama: "k" + str(i) }
+  mutex::lock(m)
+  a.add(1)
+  mutex::unlock(m)
+  let t = m.with_lock(|| "w" + str(i))
+  if i % 700 == 3 { akhir = akhir + (k.f)(i) + t + ";"
+   fs = fs.push(k) } }
+ wok(akhir, a.get())
+ for _, k in fs { wok(k.nama, (k.f)(1)) }
+}
+"#),
+    ("larik literal beda panjang: banding dengan ternary, di dalam tuple, didorong ke larik bersarang", r#"
+package main
+pub fn main() {
+    let b = true
+    wok([58, 55] < (b $ [19, 5] : [20, 1, 35, 91]), (b $ [1] : [2, 3]) == [1], [1, 2] != (b $ [1, 2] : [3]))
+    wok((4, [81, 35]) != (95, [61]), (1, [2]) == (1, [2, 3]), (1, [2]) < (1, [2, 3]), (1, ([1], "a")) == (1, ([1, 2], "a")))
+    wok(Some([1, 2]) == Some([1]), [1, 2] < [1, 2, 0], [[1], [2, 3]] == [[1], [2]])
+    match [[38]].push([36, 37, 86]).last() {
+        Some(q) => { wok(arr::insert(q, 0, 1), len(q)) }
+        None => {}
+    }
+    wok([[1, 2]].push([3]), arr::push([["a"]], ["b", "c"]))
+}
+"#),
 ];

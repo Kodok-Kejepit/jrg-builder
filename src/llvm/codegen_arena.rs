@@ -470,6 +470,12 @@ impl Codegen {
                             && self.expr_bersih(obj) && args.iter().all(|x| self.expr_bersih(x) && self.tampil_polos(x));
                     }
                 }
+                // `Atomic` menyimpan angka dan `Mutex` cuma keadaan kunci: tak ada argumen yang tersimpan (#1546).
+                if matches!(&tipe, Some(JrgType::Sinkron(_))) {
+                    return (crate::sinkron::metode_ada("atomic", method) || crate::sinkron::metode_ada("mutex", method))
+                        && self.expr_bersih(obj) && args.iter().all(|x| self.expr_bersih(x))
+                        && (method != "with_lock" || self.penjaga_program());
+                }
                 // Method milik program atas struct: diperiksa seperti fungsi milik program (`self` nama dalam).
                 if let Some(JrgType::Struct(nama)) = &tipe {
                     // Instans generik (`Game$Main`): method-nya terdaftar atas nama dasarnya.
@@ -582,6 +588,8 @@ impl Codegen {
                     return matches!(t, JrgType::Fn(..) | JrgType::Any) && self.penjaga_program();
                 }
                 if let Some(f) = self.tables.functions.get(&self.k(n)).cloned() { return self.fungsi_bersih(n, &f); }
+                // Badan `tangkap` jalan sebagai tugas yang ditunggu di tempat (#1546).
+                if n == "tangkap" { self.pakai_ko = true; return self.penjaga_program(); }
                 // Konstruktor cuma membungkus argumennya: `Some(x)`, `Ok(x)`, varian telanjang milik program.
                 if matches!(n.as_str(), "Some" | "Ok" | "Err") || self.enum_punya_varian(n, false).len() == 1 { return true; }
                 if BAWAAN_MURNI.contains(&n.as_str()) {
@@ -630,6 +638,24 @@ impl Codegen {
                 if ns == "lapis" && self.unit_lapis == Some(self.unit_kini) {
                     return matches!(item.as_str(), "os" | "acak" | "tolak_privat" | "f128_belum");
                 }
+                // Tugas dan `Atomic` (#1546): yang menjalankan fungsi menuntut penjaga program, dan yang menyentuh tugas menuntut
+                // mode sepi. `Mutex::new` juga: catatan kunci yang dipegang cuma dibersihkan jalur itu (#1549).
+                if self.unit_alias(ns).is_none() {
+                    match nama.as_str() {
+                        "Atomic::new" => return true,
+                        "Mutex::new" => { self.pakai_ko = true; return true; }
+                        // Isi sel tinggal di luar arena (#1549); menunggu `ptr::update` korutin lain bisa memindah giliran.
+                        "ptr::new" | "ptr::null" | "ptr::is_null" | "ptr::addr" | "ptr::get" | "ptr::deref" | "ptr::set"
+                            | "ptr::free" | "ptr::inc" | "ptr::dec" => { self.pakai_ko = true; return true; }
+                        "ptr::update" => { self.pakai_ko = true; return self.penjaga_program(); }
+                        "Future::new" | "Task::spawn" => { self.pakai_ko = true; return self.penjaga_program(); }
+                        "future::await" | "task::join" | "future::is_done" | "future::try_get"
+                            | "future::all" | "future::race" | "future::timeout" => { self.pakai_ko = true; return true; }
+                        _ if matches!(ns.as_str(), "atomic" | "mutex") => return crate::sinkron::metode_ada(ns, item)
+                            && (item != "with_lock" || self.penjaga_program()),
+                        _ => {}
+                    }
+                }
                 // `fs::`/`env::`/`file::`/`time::`: badan lapisnya diperiksa dengan aturan yang sama (dulu loop ber-
                 // `fs::exists` tak pernah dipulihkan). `fs::` tanpa lapis lewat jembatan, yang menyalin argumennya;
                 // `time::sleep` asli cuma menidurkan korutin.
@@ -650,7 +676,8 @@ impl Codegen {
                 RUANG_MURNI.contains(&ns.as_str()) && self.unit_alias(ns).is_none()
                     && (!MERENDER.contains(&nama.as_str()) || args.iter().all(|a| self.tampil_polos(a)))
             }
-            _ => false,
+            // `(s.f)(x)`, `fs[i](x)`: lewat nilai fungsi, siapa pun isinya.
+            f => self.expr_bersih(f) && self.penjaga_program(),
         }
     }
 

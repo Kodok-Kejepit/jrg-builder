@@ -23,9 +23,12 @@ impl Codegen {
             KerjaFn::Tunda { nama, panggilan, beku, generik } =>
                 self.pancarkan_situs_tunda(&nama, &panggilan, &beku, generik),
             KerjaFn::Closure { nama, params, ret, body, tangkap, rantai_hasil } => {
-                let lama = std::mem::replace(&mut self.badan_spawn, self.closure_spawn.contains(&nama));
+                let spawn = self.closure_spawn.contains(&nama);
+                let lama = std::mem::replace(&mut self.badan_spawn, spawn);
+                self.kirim_akhir = if spawn { Self::kiriman_ujung(&body) } else { None };
                 let r = self.pancarkan_closure(&nama, &params, &ret, &body, &tangkap, &rantai_hasil);
                 self.badan_spawn = lama;
+                self.kirim_akhir = None;
                 r
             }
         }

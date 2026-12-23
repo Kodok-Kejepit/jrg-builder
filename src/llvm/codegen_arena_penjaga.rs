@@ -1,6 +1,6 @@
-// src/llvm/codegen_arena_penjaga.rs — penjaga tingkat program untuk pemulihan arena (arena-rancangan E3, langkah 3):
-// badan yang memanggil lewat NILAI fungsi tidak tahu siapa yang dipanggilnya, jadi tiap fungsi yang pernah jadi nilai
-// dan tiap closure di program harus lolos aturan badan bersih, dan program tidak boleh punya goroutine/channel/tugas.
+// src/llvm/codegen_arena_penjaga.rs — penjaga tingkat program: badan yang memanggil lewat NILAI fungsi tidak tahu siapa yang
+// dipanggilnya, jadi tiap fungsi yang pernah jadi nilai dan tiap closure harus lolos aturan badan bersih. Yang memakai
+// goroutine/tugas (#1546) menandai `pakai_ko`, jadi panggilan lewat nilai fungsi ikut menuntut mode sepi.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
@@ -12,9 +12,6 @@ use super::types::JrgType;
 
 /// Kunci memo penjaga di `fungsi_bersih_memo` (`\0` tidak bisa ditulis di nama JRG).
 const KUNCI: &str = "\u{0}penjaga-program";
-
-/// Namespace yang menyimpan nilai di luar putaran atau berbagi keadaan antar-korutin.
-const RUANG_TERLARANG: &[&str] = &["future", "task", "Future", "Task", "ptr", "atomic", "mutex", "Atomic", "Mutex", "chan"];
 
 fn bawaan() -> &'static HashSet<String> {
     static B: OnceLock<HashSet<String>> = OnceLock::new();
@@ -108,7 +105,7 @@ impl Pindai {
             Stmt::Defer(d) => self.expr(&d.expr, false),
             Stmt::Block(b) => self.blok(b),
             // `fn` bersarang: badannya tidak ikut diperiksa di tempat lain, jadi nilainya tidak bisa dijamin.
-            Stmt::Spawn(p) => { self.terlarang = true; self.blok(&p.body); }
+            Stmt::Spawn(p) => self.blok(&p.body),
             Stmt::Select(_) | Stmt::Fn(_) | Stmt::Error(_) => self.terlarang = true,
             Stmt::Break(_) | Stmt::Continue(_) => {}
         }
@@ -147,16 +144,15 @@ impl Pindai {
             }
             Expr::PathExpr { segments, .. } => {
                 let s = super::infer::tanpa_awalan_bawaan(segments);
-                if s.first().is_some_and(|ns| RUANG_TERLARANG.contains(&ns.as_str())) { self.terlarang = true; }
                 if !dipanggil { self.jalur.push(s.to_vec()); }
                 self.alok |= dipanggil && s.first().is_some_and(|ns| matches!(ns.as_str(), "str" | "arr" | "dict" | "json"));
             }
             Expr::Literal(..) | Expr::Error(_) => {}
             Expr::Unary { expr, .. } | Expr::Cast { expr, .. } | Expr::Propagate { expr, .. } => self.expr(expr, false),
             // Isinya tetap ditelusuri: nama yang disebut di sana menentukan tipe tebakannya (`peek_badan`).
-            Expr::Await { expr, .. } | Expr::Recv { chan: expr, .. } => { self.terlarang = true; self.expr(expr, false); }
-            Expr::Send { chan, val, .. } => { self.terlarang = true; self.expr(chan, false); self.expr(val, false); }
-            Expr::MakeChan { cap, .. } => { self.terlarang = true; if let Some(c) = cap { self.expr(c, false); } }
+            Expr::Await { expr, .. } | Expr::Recv { chan: expr, .. } => self.expr(expr, false),
+            Expr::Send { chan, val, .. } => { self.expr(chan, false); self.expr(val, false); }
+            Expr::MakeChan { cap, .. } => if let Some(c) = cap { self.expr(c, false); },
             Expr::Binary { lhs, rhs, .. } => {
                 self.alok |= [lhs, rhs].iter().any(|x| matches!(&***x, Expr::Literal(LitKind::Str(_) | LitKind::RawStr(_), _)));
                 self.expr(lhs, false);

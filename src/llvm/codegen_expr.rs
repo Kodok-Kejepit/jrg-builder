@@ -483,7 +483,8 @@ impl Codegen {
         let (lv, rv) = if lhs_malleable && !rhs_malleable {
             let rv = self.codegen_expr(rhs, None)?;
             let h = Self::petunjuk_biner(&rv.ty);
-            let h = h.filter(|t| !Self::literal_larik_lain(op, lhs, t)).and_then(|t| isi_tanpa_lebar_pecahan(&t, lhs));
+            let h = h.filter(|t| !Self::literal_larik_lain(op, lhs, t)).and_then(|t| isi_tanpa_lebar_pecahan(&t, lhs))
+                .map(|t| petunjuk_tanpa_panjang(&t, lhs));
             let lv = self.codegen_expr(lhs, h.as_ref())?;
             let lv = self.koersi_dengan_lawan(op, lhs, lv, &rv.ty, h.is_some());
             (lv, rv)
@@ -494,7 +495,7 @@ impl Codegen {
                 && self.akar_var_modul(lhs) && self.bisa_menulis_akar(lhs, rhs) { self.salin_dalam(&lv) } else { lv };
             let h = Self::petunjuk_biner(&lv.ty);
             let h = h.filter(|t| !Self::literal_larik_lain(op, rhs, t) && !self.elemen_bertanda_ke_tak_bertanda(op, rhs, t))
-                .and_then(|t| isi_tanpa_lebar_pecahan(&t, rhs));
+                .and_then(|t| isi_tanpa_lebar_pecahan(&t, rhs)).map(|t| petunjuk_tanpa_panjang(&t, rhs));
             let rv = self.codegen_expr(rhs, h.as_ref())?;
             let rv = if rhs_malleable {
                 self.koersi_dengan_lawan(op, rhs, rv, &lv.ty, h.is_some())
@@ -2623,6 +2624,18 @@ impl Codegen {
 
 /// Tabel "00".."99" untuk penulis bulat di IR (`@jrg_i64_teks`, `@jrg.tulis_bulat`).
 const TABEL_DIGIT: &str = "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899";
+
+/// Petunjuk dari operand lawan tanpa memaksakan panjang lariknya: `[1, 2] < (b $ [3] : [4, 5, 6])` dan
+/// `(1, [2, 3]) != (1, [4])` membandingkan larik beda panjang. Literal larik telanjang mengurus panjangnya sendiri.
+fn petunjuk_tanpa_panjang(t: &JrgType, e: &Expr) -> JrgType {
+    match (e, t) {
+        (Expr::Tuple { elems, .. }, JrgType::Tuple(ts)) if ts.len() == elems.len() =>
+            JrgType::Tuple(ts.iter().zip(elems).map(|(t, e)| petunjuk_tanpa_panjang(t, e)).collect()),
+        (Expr::Array { elems, .. }, JrgType::Array(_, n)) if elems.len() as u128 == *n as u128 => t.clone(),
+        (_, JrgType::Array(..)) => super::codegen_any::luruh(t),
+        _ => t.clone(),
+    }
+}
 
 /// Aturan L cuma untuk operand LANGSUNG (#1408): literal pecahan di wadah jadi `float`, wadah tak-literal (`[y]`) tanpa
 /// petunjuk supaya isinya tidak disempitkan diam-diam; beda lebar diselesaikan `lebar_bersama` per elemen.

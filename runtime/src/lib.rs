@@ -98,6 +98,17 @@ static mut POSISI_DATANG: TitikArena = TitikArena { kursor: 0, chunk: 0 };
 #[no_mangle]
 pub static mut jrg_arena_lantai_ada: u8 = 0;
 static mut LANTAI: TitikArena = TitikArena { kursor: 0, chunk: 0 };
+/// Lantai yang tidak pernah turun: di bawahnya ada nilai yang dipegang sel `ptr::` tanpa bisa disalin (closure, #1549).
+static mut LANTAI_TETAP: TitikArena = TitikArena { kursor: 0, chunk: 0 };
+
+/// Semua yang sudah lahir di arena menetap; loop yang sedang jalan cuma dipulihkan sampai sini. Wilayah aktif diadopsi dulu.
+#[no_mangle]
+pub unsafe extern "C" fn jrg_arena_lantai_tetap() {
+    wil_adopsi();
+    let a = &*core::ptr::addr_of!(ARENA);
+    LANTAI_TETAP = TitikArena { kursor: a.kursor, chunk: a.chunk };
+    jrg_arena_lantai_ada = 1;
+}
 
 /// Perpindahan korutin: yang pergi (`keluar`) menyimpan lantainya dan posisi arena; lantai jadi posisi itu. Yang datang
 /// (`masuk`), kalau puncak arena masih di posisi ia pergi (tak ada memori lain di atasnya), mendapat lantainya sendiri
@@ -259,6 +270,10 @@ pub unsafe extern "C" fn jrg_arena_pulih_ke(kursor: usize, chunk: usize) {
         if l.chunk != 0 && (l.chunk != t.chunk || l.kursor > t.kursor) && di_atas_titik(l.kursor, a, t.kursor, t.chunk) {
             t = TitikArena { kursor: l.kursor, chunk: l.chunk };
         }
+        let l = &*core::ptr::addr_of!(LANTAI_TETAP);
+        if l.chunk != 0 && (l.chunk != t.chunk || l.kursor > t.kursor) && di_atas_titik(l.kursor, a, t.kursor, t.chunk) {
+            t = TitikArena { kursor: l.kursor, chunk: l.chunk };
+        }
     }
     if a.chunk == t.chunk && a.kursor == t.kursor { return; }
     // Posisi datang ikut turun: tanpa itu ia bisa jatuh di tengah objek yang lahir sesudah pemulihan ini.
@@ -270,6 +285,7 @@ pub unsafe extern "C" fn jrg_arena_pulih_ke(kursor: usize, chunk: usize) {
     if jrg_indeks_n != 0 { jrg_peta_indeks_pulih(t.kursor, t.chunk); }
     if titipan { jrg_titipan_pulih(t.kursor, t.chunk); }
     if jrg_chan_n != 0 { jrg_chan_pulih(t.kursor, t.chunk); }
+    if jrg_kunci_n != 0 { jrg_kunci_pulih(t.kursor, t.chunk); }
     let racun = racun_arena();
     if a.chunk == t.chunk {
         if racun && t.kursor < a.kursor { core::ptr::write_bytes(t.kursor as *mut u8, 0xDB, a.kursor - t.kursor); }
@@ -404,6 +420,8 @@ extern "C" {
     static jrg_indeks_n: i64;
     static jrg_titipan_n: i64;
     fn jrg_chan_pulih(kursor: usize, chunk: usize);
+    fn jrg_kunci_pulih(kursor: usize, chunk: usize);
+    static jrg_kunci_n: i64;
     static jrg_chan_n: i64;
 }
 
@@ -447,11 +465,18 @@ unsafe fn byte_sejak(a: &Arena, kursor: usize, chunk: usize) -> usize {
     }
 }
 
+/// Titik ini lebih rendah dari `LANTAI_TETAP`: evakuasi dari sana akan membuang nilai yang menetap.
+unsafe fn di_bawah_lantai_tetap(a: &Arena, kursor: usize, chunk: usize) -> bool {
+    let l = &*core::ptr::addr_of!(LANTAI_TETAP);
+    l.chunk != 0 && (l.chunk != chunk || l.kursor > kursor) && di_atas_titik(l.kursor, a, kursor, chunk)
+}
+
 /// Perlu evakuasi? `titik` = `[kursor, chunk]`, `ambang` bita sejak titik (diperbarui `jrg_evak_selesai`).
 #[no_mangle]
 pub unsafe extern "C" fn jrg_evak_perlu(titik: *const usize, ambang: *const i64) -> bool {
     if CADANGAN_TERPAKAI || EVAK.fase != 0 { return false; }
     let a = &*core::ptr::addr_of!(ARENA);
+    if di_bawah_lantai_tetap(a, *titik, *titik.add(1)) { return false; }
     let n = byte_sejak(a, *titik, *titik.add(1));
     n != usize::MAX && (n as i64).saturating_add(jrg_titipan_bita) > *ambang
 }
@@ -469,7 +494,10 @@ pub unsafe extern "C" fn jrg_evak_perlu_modul(titik: *mut usize, ambang: *const 
         *titik.add(2) = jrg_ko_pindah_kali as usize;
     }
     // Titiknya sudah tidak ada di rantai (dipulihkan lebih rendah): mulai lagi dari sini.
-    if byte_sejak(a, *titik, *titik.add(1)) == usize::MAX { jrg_arena_titik(titik); return false; }
+    if byte_sejak(a, *titik, *titik.add(1)) == usize::MAX || di_bawah_lantai_tetap(a, *titik, *titik.add(1)) {
+        jrg_arena_titik(titik);
+        return false;
+    }
     // Giliran berikutnya milik korutin lain menggugurkan titik ini, jadi selagi ada yang lain sampahnya tidak ditunda.
     let batas = if jrg_ko_ramai > 0 { jrg_evak_ambang_ramai(*ambang) } else { *ambang };
     jrg_evak_perlu(titik, &batas)
@@ -482,7 +510,7 @@ pub unsafe extern "C" fn jrg_evak_perlu_modul(titik: *mut usize, ambang: *const 
 pub unsafe extern "C" fn jrg_evak_perlu_sepi(titik: *mut usize, ambang: *const i64) -> bool {
     if jrg_ko_ramai != 0 || WIL.aktif != 0 { return false; }
     let a = &*core::ptr::addr_of!(ARENA);
-    if *titik.add(2) != 0 || byte_sejak(a, *titik, *titik.add(1)) == usize::MAX {
+    if *titik.add(2) != 0 || byte_sejak(a, *titik, *titik.add(1)) == usize::MAX || di_bawah_lantai_tetap(a, *titik, *titik.add(1)) {
         jrg_arena_titik(titik);
         *titik.add(2) = 0;
         return false;

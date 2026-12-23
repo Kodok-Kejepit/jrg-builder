@@ -129,6 +129,11 @@ impl Codegen {
             let x = self.codegen_expr(&args[1], Some(&petunjuk))?;
             if x.ty != elem && x.ty == petunjuk && matches!(elem, JrgType::Array(..)) {
                 (self.coerce(&koleksi, &JrgType::Slice(Box::new(petunjuk.clone()))), petunjuk, x)
+            } else if x.ty != elem && matches!((&x.ty, &elem), (JrgType::Array(..), JrgType::Array(..)))
+                && super::codegen_any::luruh(&x.ty) == super::codegen_any::luruh(&elem) {
+                // Literal larik lain panjang (`[[38]].push([36, 37])`): isinya tetap `[]int`, bukan nilai bertag.
+                let e = super::codegen_any::luruh(&elem);
+                (self.coerce(&koleksi, &JrgType::Slice(Box::new(e.clone()))), e.clone(), self.coerce(&x, &e))
             } else { (koleksi, elem, x) }
         };
         let (koleksi, elem, x) = if super::codegen_any::ganti_jenis_isi(&elem, &x.ty) {

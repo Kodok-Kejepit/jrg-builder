@@ -38,11 +38,19 @@ fn dir_uji(tag: &str) -> std::path::PathBuf {
     d
 }
 
+/// `jrgc` sebagai mesin PEMBANDING, tanpa batas ruang alamat lunak: CI membatasi biner uji (`ulimit -S -v`), sedangkan mesin
+/// ber-thread memesan 256 MiB stack per goroutine — 5 GB habis di goroutine ke-19.
+fn acuan() -> Command {
+    let mut c = Command::new("sh");
+    c.arg("-c").arg("ulimit -S -v unlimited 2>/dev/null; exec \"$0\" \"$@\"").arg(jrgc());
+    c
+}
+
 fn jalankan_interp(src: &str) -> Hasil {
     let dir = dir_uji("interp");
     let file = dir.join("uji.jrg");
     std::fs::write(&file, src).expect("tulis sumber");
-    let out = Command::new(jrgc()).arg(&file).env("JRG_SOPAN", "1")
+    let out = acuan().arg(&file).env("JRG_SOPAN", "1")
         .env_remove("DISPLAY").env_remove("WAYLAND_DISPLAY")
         .output().expect("jalankan jrgc");
     let _ = std::fs::remove_dir_all(&dir);
@@ -151,7 +159,7 @@ fn jalankan_vm(src: &str) -> Hasil {
     let dir = dir_uji("vm");
     let file = dir.join("uji.jrg");
     std::fs::write(&file, src).expect("tulis sumber");
-    let out = Command::new(jrgc()).arg(&file).arg("--vm").env("JRG_SOPAN", "1")
+    let out = acuan().arg(&file).arg("--vm").env("JRG_SOPAN", "1")
         .output().expect("jalankan jrgc --vm");
     let _ = std::fs::remove_dir_all(&dir);
     Hasil {
@@ -2771,8 +2779,59 @@ fn loop_berpekerja_goroutine_dipulihkan() {
     };
     let baru = jalan(false);
     assert!(baru.status.success(), "loop berpekerja harus muat 64 MiB:\n{}", String::from_utf8_lossy(&baru.stderr));
-    let vm = Command::new(jrgc()).arg(&file).arg("--vm").env("JRG_SOPAN", "1").output().unwrap();
+    let vm = acuan().arg(&file).arg("--vm").env("JRG_SOPAN", "1").output().unwrap();
     assert_eq!(String::from_utf8_lossy(&baru.stdout), String::from_utf8_lossy(&vm.stdout));
+    let mati = jalan(true);
+    assert!(!mati.status.success() && String::from_utf8_lossy(&mati.stderr).contains("memori habis"),
+        "tanpa pemulihan program ini seharusnya melewati 64 MiB — instrumennya tidak membuktikan apa-apa:\n{}",
+        String::from_utf8_lossy(&mati.stderr));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Channel, `Future`, `tangkap`, method `Atomic` dan panggilan lewat field di loop (#1546): dulu loopnya tidak pernah
+/// dipulihkan, 0,25 KB per putaran. Mode racun: penunjuk ke arena yang sudah dipulihkan terbaca sebagai sampah.
+#[test]
+fn loop_bertugas_dan_lewat_field_dipulihkan() {
+    if lewati_tanpa_clang("loop_bertugas_dan_lewat_field_dipulihkan") { return; }
+    if std::env::var("JRGC_BATAS_MEMORI").is_ok_and(|v| v.trim().is_empty()) {
+        eprintln!("lewati: tanpa batas memori (sapuan sanitizer)");
+        return;
+    }
+    let src = r#"package main
+struct S { pub nama: string, pub f: fn(int) -> string }
+pub fn main() {
+    let n = 300000
+    let a = Atomic::new(0)
+    for i in 0..n { let c = make_chan(int, 1)
+        spawn { c <- i }
+        a.add(<-c) }
+    var t = 0
+    for i in 0..n { let f = Future::new(|x| x + 1, i)
+        let s: int = future::await(f)
+        t = t + s }
+    var u = 0
+    for i in 0..n { match tangkap(|| { if i % 2 == 0 { panik("rusak " + str(i)) }
+            return i }) { Ok(v) => { u = u + v } Err(g) => { u = u + len(g.pesan) } } }
+    var w = 0
+    for i in 0..n { let k = str(i)
+        let s = S { nama: k, f: |x| k + str(x) }
+        w = w + len((s.f)(i)) }
+    wok(a.get(), t, u, w)
+}
+"#;
+    let dir = dir_uji("tugas_arena");
+    let file = dir.join("uji.jrg");
+    std::fs::write(&file, src).unwrap();
+    let jalan = |tanpa: bool| {
+        let mut c = Command::new(jrgc());
+        c.arg(&file).arg("--emit-llvm").arg("-o").arg(dir.join(if tanpa { "mati.bin" } else { "baru.bin" }))
+            .env("JRG_SOPAN", "1").env("JRGC_BATAS_MEMORI", "64").env("JRG_ARENA_RACUN", "1");
+        if tanpa { c.env("JRGC_TANPA_PULIH_ARENA", "1"); }
+        c.output().unwrap()
+    };
+    let baru = jalan(false);
+    assert!(baru.status.success(), "loop bertugas harus muat 64 MiB:\n{}", String::from_utf8_lossy(&baru.stderr));
+    assert_eq!(String::from_utf8_lossy(&baru.stdout).trim(), "44999850000 45000150000 22501744445 3377780");
     let mati = jalan(true);
     assert!(!mati.status.success() && String::from_utf8_lossy(&mati.stderr).contains("memori habis"),
         "tanpa pemulihan program ini seharusnya melewati 64 MiB — instrumennya tidak membuktikan apa-apa:\n{}",

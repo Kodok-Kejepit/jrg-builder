@@ -222,9 +222,9 @@ fn ensure_wasm_rt(verbose: bool) -> Result<PathBuf, String> {
 }
 
 /// `main` JRG di IR berbentuk `i32 main()`. wasi-libc memanggil `__main_void`, yang di sini milik `korutin_wasm.c`:
-/// dasar Asyncify yang menjalankan `main` program sebagai korutin.
+/// dasar Asyncify yang menjalankan `main` program sebagai korutin. Semua kemunculannya: program boleh memanggil `main()`.
 fn ganti_main(ir: &str) -> String {
-    ir.replacen("@\"main\"()", "@\"jrg_main_program\"()", 1)
+    ir.replace("@\"main\"()", "@\"jrg_main_program\"()")
 }
 
 /// Menyusun IR (`CodegenOptions::ptr32`) jadi `keluar` (.wasm) dan pemuatnya `keluar.mjs`.

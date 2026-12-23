@@ -96,9 +96,10 @@ jobs:
             case $t in lib) a="--lib" ;; bins) a="--bins" ;; *) a="--test $t" ;; esac
             # Tes LLVM berbatas 5 GB per proses: biner uji yang rakus gagal "memori habis" dan disebut namanya oleh
             # tesnya, alih-alih menghabiskan runner 8 GB (terukur: `uji.bin` 7 GB, job mati tanpa pesan).
+            # Batas LUNAK: mesin pembanding ber-thread membukanya sendiri (`acuan()` di tests/llvm_parity.rs).
             batas=unlimited; case $t in llvm_*) batas=5000000 ;; esac
             echo "::group::cargo test $a (ulimit -v $batas)"
-            setsid --wait unshare -U --map-current-user -m -p -f --mount-proc sh -c "ulimit -v $batas; exec env -u JRG_SOPAN cargo test --release -j 1 --no-fail-fast $a" 2>&1 | tee -a suite.log
+            setsid --wait unshare -U --map-current-user -m -p -f --mount-proc sh -c "ulimit -S -v $batas; exec env -u JRG_SOPAN cargo test --release -j 1 --no-fail-fast $a" 2>&1 | tee -a suite.log
             r=${PIPESTATUS[0]}
             echo "::endgroup::"
             echo "== $t selesai, kode $r"

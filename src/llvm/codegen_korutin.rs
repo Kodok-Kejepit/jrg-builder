@@ -77,8 +77,9 @@ impl Codegen {
         let (cv, ety) = self.chan_dari(chan, "`<-` (kirim)", span)?;
         let vp = self.kirim_ke(&cv, &ety, val)?;
         let (buf, _) = self.kemas_pesan(&vp, &ety);
-        self.ensure_extern("declare void @jrg_chan_send(ptr, ptr, i64)", "jrg_chan_send");
-        self.emit(format!("call void @jrg_chan_send(ptr {}, ptr {}, i64 {})", cv.text, buf, self.ukuran_elemen_chan(&ety)));
+        let kirim = if self.kirim_akhir == Some(span) { "jrg_chan_send_akhir" } else { "jrg_chan_send" };
+        self.ensure_extern(&format!("declare void @{}(ptr, ptr, i64)", kirim), kirim);
+        self.emit(format!("call void @{}(ptr {}, ptr {}, i64 {})", kirim, cv.text, buf, self.ukuran_elemen_chan(&ety)));
         Ok(Val::unit())
     }
 
@@ -99,6 +100,20 @@ impl Codegen {
         self.emit(format!("call void @jrg_chan_recv(ptr {}, ptr {}, i64 {})", cv.text, slot, self.ukuran_elemen_chan(&ety)));
         self.buka_pesan(&slot, &ety);
         Ok(self.load_place(&slot, &ety))
+    }
+
+    /// Letak `c <- v` di ujung badan `spawn` tanpa `defer`: sesudahnya goroutine itu tidak mengerjakan apa pun, jadi kirimannya
+    /// boleh sekaligus menamatkannya (`jrg_chan_send_akhir`).
+    pub(crate) fn kiriman_ujung(body: &Expr) -> Option<Span> {
+        let Expr::Block(b) = body else { return None };
+        let ujung = match (&b.tail, b.stmts.last()) {
+            (Some(e), _) | (None, Some(Stmt::Expr(e))) => &**e,
+            _ => return None,
+        };
+        match ujung {
+            Expr::Send { span, .. } if !super::codegen_tunda::blok_punya_defer(b) => Some(*span),
+            _ => None,
+        }
     }
 
     /// `spawn { .. }`: badannya jadi closure `move` tanpa hasil, lalu diserahkan ke penjadwal.
@@ -152,12 +167,12 @@ impl Codegen {
         let kosong = ret == JrgType::Unit || ret == JrgType::Never;
         let lty = ret.llvm_ty();
         let badan = if kosong {
-            "  call void %k(ptr %e)\n  call void @jrg_chan_send(ptr %c, ptr %p, i64 0)\n".to_string()
+            "  call void %k(ptr %e)\n  call void @jrg_chan_send_akhir(ptr %c, ptr %p, i64 0)\n".to_string()
         } else {
             format!("  %r = call {t} %k(ptr %e)\n  %s = alloca {t}\n  store {t} %r, ptr %s\n  \
-                     call void @jrg_chan_send(ptr %c, ptr %s, i64 {n})\n", t = lty, n = self.types.sizeof(&ret))
+                     call void @jrg_chan_send_akhir(ptr %c, ptr %s, i64 {n})\n", t = lty, n = self.types.sizeof(&ret))
         };
-        self.ensure_extern("declare void @jrg_chan_send(ptr, ptr, i64)", "jrg_chan_send");
+        self.ensure_extern("declare void @jrg_chan_send_akhir(ptr, ptr, i64)", "jrg_chan_send_akhir");
         self.tambah_definisi(format!(
             "define internal void @{b}(ptr %p) nounwind {{\nentry:\n  %e = load ptr, ptr %p\n  \
              %pk = getelementptr ptr, ptr %p, i64 1\n  %c = load ptr, ptr %pk\n  \
@@ -696,7 +711,7 @@ impl Codegen {
         if self.chan_berpesan(e) { self.ofs_handle_pesan(e) + 8 } else { self.types.sizeof(e) }
     }
 
-    fn pastikan_extern_pesan(&mut self) {
+    pub(crate) fn pastikan_extern_pesan(&mut self) {
         for (d, n) in [("declare void @jrg_pesan_mulai()", "jrg_pesan_mulai"), ("declare i64 @jrg_pesan_selesai()", "jrg_pesan_selesai"),
                        ("declare void @jrg_pesan_masuk_mulai(i64)", "jrg_pesan_masuk_mulai"), ("declare void @jrg_pesan_lepas(i64)", "jrg_pesan_lepas"),
                        ("declare void @jrg_pesan_batal(i32, i64)", "jrg_pesan_batal"), ("declare ptr @jrg_evak_salin(ptr, i64)", "jrg_evak_salin"),

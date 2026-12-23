@@ -226,6 +226,8 @@ pub struct Codegen {
     pub(crate) ret_closure_tertulis: Option<JrgType>,
     /// Closure badan `spawn` (hasilnya dibuang): `?` yang gagal di dalamnya mengakhiri goroutine-nya.
     pub(crate) spawn_berikut: bool,
+    /// Badan `spawn` yang sedang dipancarkan: letak `c <- v` di ujungnya, kalau ada.
+    pub(crate) kirim_akhir: Option<Span>,
     pub(crate) closure_spawn: std::collections::HashSet<String>,
     pub(crate) badan_spawn: bool,
 
@@ -543,6 +545,7 @@ impl Codegen {
             span_ekor: None,
             ret_closure_tertulis: None,
             spawn_berikut: false,
+            kirim_akhir: None,
             closure_spawn: std::collections::HashSet::new(),
             badan_spawn: false,
             cur_self_ty: None,
