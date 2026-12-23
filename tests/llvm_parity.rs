@@ -745,6 +745,9 @@ fn tercepat_biner(bin: &std::path::Path, kali: usize) -> Option<f64> {
 /// (nama, kepala, badan `main` dengan `N` di tempat ukurannya, N kecil, batas rasio untuk 8x N).
 /// Linear berarti sekitar 8x, kuadratik 64x; yang O(1) terhadap N dibatasi 4x.
 const BIAYA_LLVM: &[(&str, &str, &str, usize, f64)] = &[
+    // #1540: penumpuk tampilan yang diperpanjang arena di tempat (`acc + ", "`) tetap dikenali sebagai pengumpul.
+    ("str(larik) yang tumbuh", "fn b(n: int) -> []int { var a: []int = []\n for i in 0..n { a = a.push(i * 7919) }\n return a }\n",
+     "for _, k in [N, N] { let a = b(k)\n let s = str(a)\n if len(s) < k { wok(k) } }", 4000, 24.0),
     ("a = a + [x]", "", "var a: []int = []\n var i = 0\n while i < N { a = a + [i]\n i += 1 }\n wok(len(a))", 200_000, 24.0),
     ("a = a + [[x, x]]", "", "var a: [][]int = []\n var i = 0\n while i < N { a = a + [[i, i]]\n i += 1 }\n wok(len(a))", 100_000, 24.0),
     ("A = A + [x] atas var modul", "var A: []int = []\n", "var i = 0\n while i < N { A = A + [i]\n i += 1 }\n wok(len(A))", 200_000, 24.0),
@@ -2717,6 +2720,75 @@ fn produsen_konsumen_channel_dipulihkan() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// #1537: loop yang menulis `var` modul berpenyangga (lewat fungsi) dipulihkan, `var`-nya diboyong. Dulu ditolak: ±100 MB
+/// sampah untuk keadaan beberapa KB. Dengan `JRGC_TANPA_BOYONG_MODUL=1` harus kehabisan 64 MiB, supaya tes ini bisa gagal.
+#[test]
+fn loop_yang_menulis_var_modul_dipulihkan() {
+    if lewati_tanpa_clang("loop_yang_menulis_var_modul_dipulihkan") { return; }
+    if std::env::var("JRGC_BATAS_MEMORI").is_ok_and(|v| v.trim().is_empty()) {
+        eprintln!("lewati: tanpa batas memori (sapuan sanitizer)");
+        return;
+    }
+    let src = "package main\nvar LOG = \"awal\"\nvar KAS = {\"a\": \"0\"}\nvar DAFTAR = [\"x\"]\nfn catat(i: int) {\n    LOG = \"log \" + str(i) + str::repeat(\"y\", 1000)\n    KAS[\"k\" + str(i % 50)] = str::repeat(\"v\", i % 90)\n    if i % 100 == 0 { DAFTAR = arr::push(DAFTAR, \"d\" + str(i)) }\n    if len(DAFTAR) > 30 { DAFTAR = [\"ulang\"] }\n}\npub fn main() {\n    for i in 0..100000 { catat(i) }\n    wok(LOG[0:9], len(KAS), KAS[\"k7\"], len(DAFTAR))\n}\n";
+    let dir = dir_uji("modul_arena");
+    let file = dir.join("uji.jrg");
+    std::fs::write(&file, src).unwrap();
+    let jalan = |tanpa: bool| {
+        let mut c = Command::new(jrgc());
+        c.arg(&file).arg("--emit-llvm").arg("-o").arg(dir.join(if tanpa { "mati.bin" } else { "baru.bin" }))
+            .env("JRG_SOPAN", "1").env("JRGC_BATAS_MEMORI", "64").env("JRG_ARENA_RACUN", "1");
+        if tanpa { c.env("JRGC_TANPA_BOYONG_MODUL", "1"); }
+        c.output().unwrap()
+    };
+    let baru = jalan(false);
+    assert!(baru.status.success(), "dengan pemboyongan `var` modul harus muat 64 MiB:\n{}", String::from_utf8_lossy(&baru.stderr));
+    assert_eq!(String::from_utf8_lossy(&baru.stdout).trim(), "log 99999 51 vvvvvvv 10");
+    let mati = jalan(true);
+    assert!(!mati.status.success() && String::from_utf8_lossy(&mati.stderr).contains("memori habis"),
+        "tanpa pemboyongan program ini seharusnya melewati 64 MiB — instrumennya tidak membuktikan apa-apa:\n{}",
+        String::from_utf8_lossy(&mati.stderr));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// #1542: program bergaya biasa — `?` dan `b.push(x)` di fungsi yang dipanggil loop, enum berisi larik sebagai argumen method
+/// — dipulihkan tiap putaran. Satu saja yang tak dikenali penjaga menahan seluruh sampah loop pemanggilnya.
+#[test]
+fn loop_bergaya_biasa_dipulihkan() {
+    if lewati_tanpa_clang("loop_bergaya_biasa_dipulihkan") { return; }
+    if std::env::var("JRGC_BATAS_MEMORI").is_ok_and(|v| v.trim().is_empty()) {
+        eprintln!("lewati: tanpa batas memori (sapuan sanitizer)");
+        return;
+    }
+    let src = "package main\nstruct R { pub k: string }\nenum K { M(string), S([]R) }\nstruct Q { pub m: int }\nimpl Q { pub fn terima(self, k: K) -> Q { match k { K::M(_) => {}, K::S(p) => { self.m += len(p) } }\n    return self } }\nfn h(i: int) -> Result<int, string> { if i < 0 { return Err(\"n\") }\n    return Ok(i % 3) }\nfn tanya(i: int) -> Result<int, string> { let r = h(i)?\n    return Ok(r) }\nfn opsi(i: int) -> Option<int> { if i < 0 { return None }\n    return Some(1) }\nfn tanya2(i: int) -> Option<int> { let r = opsi(i)?\n    return Some(r) }\nfn dorong(n: int) -> []string { var b: []string = []\n    for i in 0..n { b = b.push(\"k\" + str(i)) }\n    return b }\npub fn main() {\n    var t = 0\n    for i in 0..200000 { t += len(str::repeat(\"ab\", 200 + i % 3)) % 2 + tanya(i).unwrap() }\n    for i in 0..200000 { t += len(str::repeat(\"ab\", 200 + i % 3)) % 2 + tanya2(i).unwrap() }\n    for i in 0..200000 { t += len(dorong(5)) }\n    var q = Q { m: 0 }\n    for i in 0..600000 { q = q.terima(K::S([R { k: \"a\" }, R { k: \"b\" }, R { k: \"c\" }, R { k: \"d\" }, R { k: \"e\" }, R { k: \"f\" }])) }\n    wok(t, q.m)\n}\n";
+    let dir = dir_uji("biasa_arena");
+    let file = dir.join("uji.jrg");
+    std::fs::write(&file, src).unwrap();
+    let out = Command::new(jrgc()).arg(&file).arg("--emit-llvm").arg("-o").arg(dir.join("uji.bin"))
+        .env("JRG_SOPAN", "1").env("JRGC_BATAS_MEMORI", "48").env("JRG_ARENA_RACUN", "1").output().unwrap();
+    assert!(out.status.success(), "harus muat 48 MiB:\n{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "1399999 3600000");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// #1539: menangkap galat dalam bahasa Inggris tidak membayar satu pencarian teks per pola terjemahan. Pembandingnya biner
+/// yang sama dalam bahasa Indonesia (tanpa terjemahan): dulu ±50 kali lipat, kini ±1,5.
+#[test]
+fn menangkap_galat_berbahasa_inggris_tidak_mahal() {
+    if lewati_tanpa_clang("menangkap_galat_berbahasa_inggris_tidak_mahal") { return; }
+    let src = "package main\npub fn main() {\n    var t = 0\n    for i in 0..20000 { match tangkap(|| panik(\"salah \" + str(i))) { Ok(_) => {}, Err(g) => { t = t + len(g.pesan) } } }\n    wok(t)\n}\n";
+    let dir = dir_uji("tangkap_en");
+    let bin = bangun_llvm(&dir, "t", src).expect("program tidak terkompilasi di LLVM");
+    let ukur = |bahasa: &str| (0..3).map(|_| {
+        let awal = std::time::Instant::now();
+        let out = Command::new(&bin).env("JRG_BAHASA", bahasa).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "208890");
+        awal.elapsed().as_secs_f64()
+    }).fold(f64::MAX, f64::min);
+    let (id, en) = (ukur("id"), ukur("en"));
+    assert!(en < id * 8.0, "galat berbahasa Inggris {:.3} s lawan Indonesia {:.3} s", en, id);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// #1527 (AGI-20261217-01): loop yang memanggil builtin jembatan mini (`url::parse`) dipulihkan — dulu tidak pernah,
 /// 30 ribu putaran 269 MB lawan VM 15 MB. Tanpa pemulihan harus kehabisan 64 MiB, supaya tes ini bisa gagal.
 #[test]
@@ -3485,51 +3557,83 @@ int main(int argc, char **argv) {
 }
 "#;
 
-/// #1536: handler `dok::serve` yang lolos Juru Kunci dijalankan di wilayah pribadi yang dikosongkan sesudah jawabannya
-/// disalin jembatan. Dulu tiap permintaan tertinggal di arena bersama (plus titipan permintaan/jawaban): ±5 KB per
-/// permintaan, dan handler ini (16 KB sampah) ±16 KB. Dengan wilayah dimatikan pertumbuhannya harus terlihat.
-#[test]
-fn handler_dok_serve_tidak_menumpuk_memori() {
+/// Bangun server `src` (`{PORT}` diisi) lalu ukur: (pertumbuhan RSS KB selama 2000 permintaan `/m` sesudah pemanasan, jawaban
+/// terakhir). `env` untuk server, `bangun` untuk kompilasinya.
+fn ukur_server(nama: &str, src: &str, bangun: &[(&str, &str)], env: &[(&str, &str)]) -> (i64, String) {
     use std::io::{Read, Write};
     use std::net::{TcpListener, TcpStream};
     use std::time::{Duration, Instant};
-    if lewati_tanpa_clang("handler_dok_serve_tidak_menumpuk_memori") { return; }
     struct Server(std::process::Child);
     impl Drop for Server { fn drop(&mut self) { let _ = self.0.kill(); let _ = self.0.wait(); } }
-    let dir = dir_uji("serve_mem");
+    let dir = dir_uji(nama);
     let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    let src = format!("package main\nvar HIT = 0\npub fn main() {{\n    let r = dok::router_new()\n    dok::router_get(r, \"/m\", |req| {{\n        HIT = HIT + 1\n        let s = str::repeat(\"x\", 16000) + str(HIT)\n        dok::text(str(len(s)) + \":\" + req.path)\n    }})\n    dok::serve(r, {}, \"127.0.0.1\")\n}}\n", port);
-    let bin = bangun_llvm(&dir, "s", &src).expect("program server tidak terkompilasi di LLVM");
+    let src = src.replace("{PORT}", &port.to_string());
+    let file = dir.join("s.jrg");
+    std::fs::write(&file, &src).unwrap();
+    let bin = dir.join("s.bin");
+    let out = Command::new(jrgc()).arg(&file).arg("--emit-llvm").arg("-o").arg(&bin).arg("--no-run")
+        .env("JRG_SOPAN", "1").envs(bangun.iter().copied()).output().unwrap();
+    assert!(out.status.success(), "program server tidak terkompilasi di LLVM:\n{}", String::from_utf8_lossy(&out.stderr));
     let rss = |pid: u32| -> i64 {
         std::fs::read_to_string(format!("/proc/{}/status", pid)).ok()
             .and_then(|s| s.lines().find(|l| l.starts_with("VmRSS")).and_then(|l| l.split_whitespace().nth(1)?.parse().ok()))
             .unwrap_or(0)
     };
-    let ukur = |mati: bool| -> (i64, String) {
-        let mut c = Command::new(&bin);
-        if mati { c.env("JRG_WILAYAH_MATI", "1"); }
-        c.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
-        let anak = Server(c.spawn().unwrap());
-        let batas = Instant::now() + Duration::from_secs(20);
-        while Instant::now() < batas && TcpStream::connect(("127.0.0.1", port)).is_err() { std::thread::sleep(Duration::from_millis(50)); }
-        let minta = || -> String {
-            let mut s = TcpStream::connect(("127.0.0.1", port)).expect("server sudah mati");
-            s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
-            write!(s, "GET /m HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").unwrap();
-            let mut buf = String::new();
-            let _ = s.read_to_string(&mut buf);
-            buf.split("\r\n\r\n").nth(1).unwrap_or("").to_string()
-        };
-        for _ in 0..200 { minta(); }
-        let awal = rss(anak.0.id());
-        let mut akhir = String::new();
-        for _ in 0..2000 { akhir = minta(); }
-        (rss(anak.0.id()) - awal, akhir)
+    let mut c = Command::new(&bin);
+    c.envs(env.iter().copied());
+    c.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    let anak = Server(c.spawn().unwrap());
+    let batas = Instant::now() + Duration::from_secs(20);
+    while Instant::now() < batas && TcpStream::connect(("127.0.0.1", port)).is_err() { std::thread::sleep(Duration::from_millis(50)); }
+    let minta = || -> String {
+        let mut s = TcpStream::connect(("127.0.0.1", port)).expect("server sudah mati");
+        s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+        write!(s, "GET /m HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").unwrap();
+        let mut buf = String::new();
+        let _ = s.read_to_string(&mut buf);
+        buf.split("\r\n\r\n").nth(1).unwrap_or("").to_string()
     };
-    let (tumbuh, jawab) = ukur(false);
+    for _ in 0..200 { minta(); }
+    let awal = rss(anak.0.id());
+    let mut akhir = String::new();
+    for _ in 0..2000 { akhir = minta(); }
+    let tumbuh = rss(anak.0.id()) - awal;
+    drop(anak);
+    let _ = std::fs::remove_dir_all(&dir);
+    (tumbuh, akhir)
+}
+
+/// #1536: handler `dok::serve` yang lolos Juru Kunci dijalankan di wilayah pribadi yang dikosongkan sesudah jawabannya
+/// disalin jembatan. Dulu tiap permintaan tertinggal di arena bersama (plus titipan permintaan/jawaban): ±5 KB per
+/// permintaan, dan handler ini (16 KB sampah) ±16 KB. Dengan wilayah dimatikan pertumbuhannya harus terlihat.
+#[test]
+fn handler_dok_serve_tidak_menumpuk_memori() {
+    if lewati_tanpa_clang("handler_dok_serve_tidak_menumpuk_memori") { return; }
+    if std::env::var("JRGC_BATAS_MEMORI").is_ok_and(|v| v.trim().is_empty()) {
+        eprintln!("lewati: karantina ASan menahan memori yang sudah dilepas (sapuan sanitizer)");
+        return;
+    }
+    let src = "package main\nvar HIT = 0\npub fn main() {\n    let r = dok::router_new()\n    dok::router_get(r, \"/m\", |req| {\n        HIT = HIT + 1\n        let s = str::repeat(\"x\", 16000) + str(HIT)\n        dok::text(str(len(s)) + \":\" + req.path)\n    })\n    dok::serve(r, {PORT}, \"127.0.0.1\")\n}\n";
+    let (tumbuh, jawab) = ukur_server("serve_mem", src, &[], &[]);
     assert_eq!(jawab, "16004:/m");
     assert!(tumbuh < 4000, "handler bersih menumpuk {} KB untuk 2000 permintaan", tumbuh);
-    let (tumbuh_mati, _) = ukur(true);
+    let (tumbuh_mati, _) = ukur_server("serve_mem_mati", src, &[], &[("JRG_WILAYAH_MATI", "1")]);
     assert!(tumbuh_mati > 16000, "tanpa wilayah handler ini seharusnya menumpuk ±32 MB, terukur {} KB — instrumennya tidak membuktikan apa-apa", tumbuh_mati);
-    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// #1537: handler yang menulis `var` modul berpenyangga (teks, dict, larik struct) dibereskan pelayanan: `var`-nya diboyong
+/// begitu tidak ada handler yang tersisa. Dulu tiap permintaan menumpuk seluruh sampahnya. Dijalankan dengan arena racun.
+#[test]
+fn handler_yang_menulis_var_modul_tidak_menumpuk_memori() {
+    if lewati_tanpa_clang("handler_yang_menulis_var_modul_tidak_menumpuk_memori") { return; }
+    if std::env::var("JRGC_BATAS_MEMORI").is_ok_and(|v| v.trim().is_empty()) {
+        eprintln!("lewati: karantina ASan menahan memori yang sudah dilepas (sapuan sanitizer)");
+        return;
+    }
+    let src = "package main\nstruct Sesi { pub nama: string, pub kali: int }\nvar LOG = \"awal\"\nvar KAS = {\"a\": \"0\"}\nvar SESI = [Sesi { nama: \"x\", kali: 0 }]\nvar HIT = 0\nfn catat(p: string) {\n    HIT += 1\n    LOG = p + str(HIT) + str::repeat(\"l\", 400)\n    KAS[\"k\" + str(HIT % 40)] = str::repeat(\"v\", HIT % 60)\n    SESI[0] = Sesi { nama: \"orang\" + str(HIT), kali: SESI[0].kali + 1 }\n    if len(SESI) < 5 { SESI = arr::push(SESI, Sesi { nama: \"s\" + str(HIT), kali: HIT }) }\n}\npub fn main() {\n    let r = dok::router_new()\n    dok::router_get(r, \"/m\", |req| {\n        let s = str::repeat(\"x\", 16000)\n        catat(req.path)\n        dok::text(str(len(s)) + LOG[0:3] + str(SESI[0].kali) + \":\" + str(len(KAS)) + SESI[len(SESI) - 1].nama + str(len(KAS[\"k7\"])))\n    })\n    dok::serve(r, {PORT}, \"127.0.0.1\")\n}\n";
+    let (tumbuh, jawab) = ukur_server("serve_modul", src, &[], &[("JRG_ARENA_RACUN", "1")]);
+    assert_eq!(jawab, "16000/m2200:41s47");
+    assert!(tumbuh < 4000, "handler yang menulis `var` modul menumpuk {} KB untuk 2000 permintaan", tumbuh);
+    let (tumbuh_mati, _) = ukur_server("serve_modul_mati", src, &[("JRGC_TANPA_BOYONG_MODUL", "1")], &[]);
+    assert!(tumbuh_mati > 16000, "tanpa pemboyongan handler ini seharusnya menumpuk ±32 MB, terukur {} KB — instrumennya tidak membuktikan apa-apa", tumbuh_mati);
 }

@@ -98,6 +98,8 @@ pub fn t(teks: &str) -> String {
         if p.is_none() {
             let (ptr, z, n) = TABEL;
             if ptr.is_null() || n <= 0 || z <= 0 { return teks.to_owned(); }
+            // Tabelnya seumur proses: tidak boleh lahir di arena, yang bisa dipulihkan putaran atau handler ini.
+            let _b = crate::BlokMalloc::masuk();
             let isi = bongkar_tetap(core::slice::from_raw_parts(ptr, z as usize), n as usize).unwrap_or_default();
             let blob: &'static str = alloc::boxed::Box::leak(String::from_utf8(isi).unwrap_or_default().into_boxed_str());
             let (tabel, kata) = terjemah_inti::urai_blob(blob);

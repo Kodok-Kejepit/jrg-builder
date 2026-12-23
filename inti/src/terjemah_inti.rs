@@ -12,6 +12,17 @@ pub struct Pola<'a> {
     pub en_seg: Vec<&'a str>,
     pub en_lubang: Vec<usize>,
     pub bobot: usize,
+    /// Pasangan bita yang ada di `seg` (`pasangan`): teks yang tidak memuat semuanya mustahil cocok.
+    ciri: [u64; 2],
+}
+
+/// Himpunan pasangan bita bertetangga, 128 ember. Menolak pola tanpa menyiapkan pencari teks: tanpa ini satu galat yang
+/// ditangkap membayar satu `str::find` per pola (±230 ribu instruksi).
+fn pasangan(s: &str, ke: &mut [u64; 2]) {
+    for w in s.as_bytes().windows(2) {
+        let h = ((w[0] as u32).wrapping_mul(31) ^ (w[1] as u32).wrapping_mul(131)) & 127;
+        ke[(h >> 6) as usize] |= 1 << (h & 63);
+    }
 }
 
 /// `{}` atau `{N}` adalah isian; kurung kurawal lain (contoh kode JRG di kalimat) tetap teks.
@@ -69,7 +80,9 @@ pub fn siapkan_terurut<'a>(tabel: impl Iterator<Item = (&'a str, &'a str)>) -> V
     tabel.map(|(id, en)| {
         let seg: Vec<&'a str> = id.split("{}").collect();
         let (en_seg, en_lubang) = urai_en(en, seg.len() - 1);
-        Pola { seg, en_seg, en_lubang, bobot: bobot(id) }
+        let mut ciri = [0; 2];
+        for s in &seg { pasangan(s, &mut ciri); }
+        Pola { seg, en_seg, en_lubang, bobot: bobot(id), ciri }
     }).collect()
 }
 
@@ -120,7 +133,9 @@ pub fn terjemah(pola: &[Pola], kata: &[(&str, &str)], teks: &str) -> String {
         let mut baru = Vec::with_capacity(potong.len() + 4);
         for pt in potong {
             let Potong::Asli(s, lubang) = pt else { baru.push(pt); continue };
-            let terbaik = pola.iter().filter_map(|p| cocok(p, &s).map(|(a, b, t)| (p, a, b, t)))
+            let mut ada = [0; 2];
+            pasangan(&s, &mut ada);
+            let terbaik = pola.iter().filter(|p| p.ciri[0] & !ada[0] == 0 && p.ciri[1] & !ada[1] == 0).filter_map(|p| cocok(p, &s).map(|(a, b, t)| (p, a, b, t)))
                 .max_by_key(|(p, a, b, _)| (b - a, p.bobot, core::cmp::Reverse(*a)));
             let Some((p, a, b, tangkap)) = terbaik else { baru.push(Potong::Asli(s, lubang)); continue };
             berubah = true;

@@ -189,6 +189,7 @@ void *jrg_dict_baru(int64_t n, int64_t langkah, int64_t jajar) {
 // (`jrg_evak_perlu_pindah`); indeks hash yang tertinggal di sana dibuang, dibangun lagi saat dipakai. Nilainya ditelusuri IR.
 _Bool jrg_evak_perlu_pindah(const void *p);
 const void *jrg_evak_salin(const void *p, int64_t n);
+void jrg_evak_catat(int64_t n);
 void jrg_evak_dict(JrgDict *d, int64_t langkah) {
     if (d->ptr == 0) return;
     JrgPetaKepala *h = jrg_peta_kepala(d->ptr);
@@ -200,6 +201,7 @@ void jrg_evak_dict(JrgDict *d, int64_t langkah) {
     } else if (h->indeks != 0 && jrg_evak_perlu_pindah(h->indeks)) {
         h->indeks = 0; h->n_indeks = 0; h->terindeks = 0;
     }
+    jrg_evak_catat(d->len * langkah);
     for (int64_t i = 0; i < d->len; i++) {
         JrgStr *kunci = (JrgStr *)((char *)d->ptr + i * langkah);
         kunci->ptr = (const char *)jrg_evak_salin(kunci->ptr, kunci->len);
@@ -579,7 +581,8 @@ void jrg_slice_tumbuh_umum(JrgSlice *s, const void *isi, int64_t n, int64_t ukur
 // seluruhnya, melewati ambang lagi, dan evakuasi terjadi tiap putaran (`q.isi += [i]` bertag 18 ribu: 3,3 s).
 uint8_t jrg_evak_fase(void);
 const void *jrg_evak_salin_umum(const void *p, int64_t n, int64_t uk) {
-    if (n <= 0 || uk <= 0 || !jrg_evak_perlu_pindah(p)) return p;
+    if (n <= 0 || uk <= 0) return p;
+    if (!jrg_evak_perlu_pindah(p)) { jrg_evak_catat(jrg_kali(n, uk)); return p; }
     if (jrg_evak_fase() != 2) return jrg_evak_salin(p, jrg_kali(n, uk));
     int64_t kap = n > 4 ? jrg_kali(n, 2) : 8;
     void *b = jrg_alloc(jrg_kali(kap, uk), 8);
@@ -1214,7 +1217,15 @@ typedef struct {
     uint8_t (*wil_masuk)(void);
     void (*wil_tutup)(uint8_t *);
     void (*wil_lepas)(uint8_t *);
+    int32_t (*layan_tanda)(int32_t);
+    void (*layan_luncur)(void (*)(void *), void *);
+    void (*layan_mulai)(int64_t);
+    void (*layan_akhir)(int64_t, int32_t);
 } JrgKait;
+int32_t jrg_layan_tanda(int32_t);
+void jrg_layan_luncur(void (*)(void *), void *);
+void jrg_layan_mulai(int64_t);
+void jrg_layan_akhir(int64_t, int32_t);
 uint8_t jrg_wil_masuk(void);
 void jrg_wil_tutup(uint8_t *);
 void jrg_wil_lepas(uint8_t *);
@@ -1443,7 +1454,7 @@ int32_t jrg_jembatan_titipan(const char *nama, int64_t nl, const JrgAny *args, i
 
 static int32_t jembatan_pustaka(const char *nama, int64_t nl, const JrgAny *args, int64_t n, JrgAny *out) {
     static const JrgKait kait = { jrg_alloc, jrg_dict_tempat, jrg_any_ubah, jrg_buram_jembatan_isi, jrg_ko_serah, jrg_ko_lain, jrg_ko_spawn, jrg_ko_aktor, jrg_ko_siap_lain, jrg_titipan_catat,
-        jrg_wil_masuk, jrg_wil_tutup, jrg_wil_lepas };
+        jrg_wil_masuk, jrg_wil_tutup, jrg_wil_lepas, jrg_layan_tanda, jrg_layan_luncur, jrg_layan_mulai, jrg_layan_akhir };
     // Pustakanya tidak ditautkan: cuma kernel `--bebas` yang sampai di sini, lewat jembatan CADANGAN (mis.
     // `json::stringify` atas wadah berisi `any` yang ternyata memuat struct) — biner biasa selalu menautkannya.
     if (jrg_jembatan_panggil == 0) {

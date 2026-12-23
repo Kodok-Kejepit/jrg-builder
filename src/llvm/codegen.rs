@@ -177,6 +177,12 @@ pub struct Codegen {
     pub(crate) wilayah_aktif: HashMap<usize, String>,
     /// Analisis `codegen_arena`: nama luar bukan-skalar yang ditulis badan (pembawa), kalau sedang dikumpulkan.
     pub(crate) kumpul_pembawa: Option<Vec<String>>,
+    /// Penjaga pemulihan: badan yang sedang diperiksa menulis `var` modul berpenyangga, langsung atau lewat fungsi.
+    pub(crate) tulis_modul: bool,
+    pub(crate) fungsi_tulis_modul: std::collections::HashSet<String>,
+    /// `var` modul yang diboyong `@jrgr.modul`, dan jumlahnya saat terakhir dipancarkan.
+    pub(crate) modul_dibawa: std::collections::BTreeSet<String>,
+    pub(crate) modul_terpancar: usize,
     pub(crate) cur_label: String,
     pub(crate) cur_lines: Vec<String>,
     pub(crate) entry_allocas: Vec<String>,
@@ -475,6 +481,10 @@ impl Codegen {
             pembawa_aktif: HashMap::new(),
             wilayah_aktif: HashMap::new(),
             kumpul_pembawa: None,
+            tulis_modul: false,
+            fungsi_tulis_modul: std::collections::HashSet::new(),
+            modul_dibawa: std::collections::BTreeSet::new(),
+            modul_terpancar: 0,
             cur_label: String::new(),
             tunda: None,
             tangkapan: std::collections::HashSet::new(),
@@ -1317,6 +1327,7 @@ impl Codegen {
                 None if self.ada_metode_dinamis_tertunda() => {
                     if let Err(e) = self.pancarkan_metode_dinamis() { self.errors.push(e); }
                 }
+                None if self.modul_terpancar < self.modul_dibawa.len() => self.pancarkan_modul_dibawa(),
                 None if self.pakai_evak_buram && self.evak_terpancar < self.tipe_buram.len() => {
                     let no = self.evak_terpancar;
                     self.evak_terpancar += 1;
@@ -1423,6 +1434,7 @@ impl Codegen {
         if self.pakai_evak_buram {
             out.push_str(&self.definisi_evak_buram());
         }
+        if self.modul_terpancar > 0 { out.push_str(&self.definisi_modul_dibawa()); }
         if self.pakai_sama_buram {
             out.push_str(&self.definisi_sama_buram());
         }

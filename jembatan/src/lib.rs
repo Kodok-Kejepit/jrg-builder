@@ -38,6 +38,12 @@ pub struct Kait {
     wil_masuk: extern "C" fn() -> u8,
     wil_tutup: unsafe extern "C" fn(*mut u8),
     wil_lepas: unsafe extern "C" fn(*mut u8),
+    /// Pelayanan `dok::serve` (`jrg_layan_*`): tandai korutin penunggunya, luncurkan korutin handler, dan awal/akhir tiap
+    /// fungsi program — sesudah handler terakhir selesai, `var` modul diboyong dan arenanya dipulihkan.
+    layan_tanda: extern "C" fn(i32) -> i32,
+    layan_luncur: extern "C" fn(extern "C" fn(*mut u8), *mut u8),
+    layan_mulai: extern "C" fn(i64),
+    layan_akhir: extern "C" fn(i64, i32),
 }
 
 /// Korutin yang dibuat jembatan untuk menjalankan fungsi program atas nama aktor lain (callback `ptr::update`):
@@ -276,7 +282,10 @@ fn pemblokir(nama: &str) -> bool {
 unsafe fn jalankan_fungsi(m: Mentah, args: &[VmValue]) -> Result<VmValue, String> {
     let k = &*m.1;
     // Argumen, badan dan hasilnya lahir di wilayah pribadi; sesudah `dari_any` menyalinnya tak ada yang tersisa.
-    let mut buka = if *(m.0.add(24) as *const i64) != 0 { (k.wil_masuk)() } else { 0 };
+    // Yang menulis `var` modul (ragam 2) jalan di arena bersama dan dibereskan pelayanan.
+    let ragam = *(m.0.add(24) as *const i64);
+    (k.layan_mulai)(ragam);
+    let mut buka = if ragam == 1 { (k.wil_masuk)() } else { 0 };
     let lahir = FUNGSI_LAHIR.with(|c| c.get());
     let masuk: Vec<KotakAny> = args.iter().map(|x| ke_any(x, k)).collect();
     let mut out = kotak(0, 0, 0);
@@ -285,7 +294,9 @@ unsafe fn jalankan_fungsi(m: Mentah, args: &[VmValue]) -> Result<VmValue, String
     let hasil = if r < 0 { Err(teks(out.a, out.b).to_string()) } else { dari_any(&out, k) };
     drop(masuk);
     // Fungsi program yang menyeberang selama itu menahan kotaknya: wilayahnya diadopsi, tidak dikosongkan.
-    if FUNGSI_LAHIR.with(|c| c.get()) != lahir { (k.wil_lepas)(&mut buka); } else { (k.wil_tutup)(&mut buka); }
+    let lolos = FUNGSI_LAHIR.with(|c| c.get()) != lahir;
+    if lolos { (k.wil_lepas)(&mut buka); } else { (k.wil_tutup)(&mut buka); }
+    (k.layan_akhir)(ragam, lolos as i32);
     hasil
 }
 
@@ -354,6 +365,7 @@ extern "C" fn jalan_tugas(p: *mut u8) {
 
 fn layani(nama: &str, masuk: Vec<VmValue>, k: &Kait) -> Hasil {
     let (tx, rx) = std::sync::mpsc::channel::<Kirim<Hasil>>();
+    let serve = nama == "dok::serve";
     let (nama, masuk) = (nama.to_string(), Kirim(masuk));
     let aktor = aktor_efektif(k);
     AKTIF.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -366,6 +378,8 @@ fn layani(nama: &str, masuk: Vec<VmValue>, k: &Kait) -> Hasil {
         let _ = tx.send(Kirim(r));
     }));
     let mut buntu_sejak: Option<std::time::Instant> = None;
+    // Selain `dok::serve`: diam (2) selama cuma menunggu, kecuali korutin ini bagian pelayanan.
+    let tanda = (k.layan_tanda)(if serve { 1 } else { 2 });
     let hasil = loop {
         // Penunggu sel `ptr::` di thread pembantu yang tidak akan pernah dilepas: tidak ada korutin lain yang bisa maju.
         if jrgc::dok::ptr::ada_penunggu_sel() && (k.siap_lain)() == 0 {
@@ -381,7 +395,11 @@ fn layani(nama: &str, masuk: Vec<VmValue>, k: &Kait) -> Hasil {
         // Handler dari thread koneksi jadi korutin sendiri: yang menunggu (`ws_recv`, `sleep`, channel)
         // memberi giliran ke handler lain, bukan menumpuk `layani` di atas stack-nya (AGI-20261118-03).
         if let Some(Kirim((milik, t))) = tugas {
-            if milik { t(); } else { (k.luncur)(jalan_tugas, Box::into_raw(Box::new(t)) as *mut u8); }
+            if milik {
+                let kini = (k.layan_tanda)(tanda);
+                t();
+                (k.layan_tanda)(kini);
+            } else { (k.layan_luncur)(jalan_tugas, Box::into_raw(Box::new(t)) as *mut u8); }
             continue;
         }
         (k.serah)();
@@ -391,6 +409,7 @@ fn layani(nama: &str, masuk: Vec<VmValue>, k: &Kait) -> Hasil {
             Err(_) => break Ok(Some(Err("thread pembantu jembatan berhenti tanpa jawaban".to_string()))),
         }
     };
+    (k.layan_tanda)(tanda);
     AKTIF.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
     hasil
 }

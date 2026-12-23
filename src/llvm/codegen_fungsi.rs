@@ -472,6 +472,8 @@ impl Codegen {
             }
             self.var_global.insert(v.name.clone(), (sym, ty));
         }
+        // Memo penjaga yang dihitung selagi sebagian `var` modul belum bertipe tidak dipakai lagi.
+        self.fungsi_bersih_memo.clear();
         // Dipanggil dari dalam penurunan `main`: unitnya dikembalikan ke berkas utama.
         self.unit_kini = 0;
         Ok(())

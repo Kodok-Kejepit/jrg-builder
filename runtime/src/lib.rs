@@ -85,6 +85,13 @@ pub static mut jrg_pulih_cepat: u8 = 0;
 
 struct TitikArena { kursor: usize, chunk: usize }
 
+/// Naik tiap perpindahan korutin. Loop yang memboyong `var` modul mencatatnya bersama titiknya: korutin lain yang
+/// sempat berjalan mungkin memegang isi `var` itu, jadi titik lama tidak dipakai lagi (`jrg_evak_perlu_modul`).
+#[no_mangle]
+pub static mut jrg_ko_pindah_kali: u64 = 0;
+/// Posisi arena bersama saat korutin yang jalan sekarang mendapat giliran.
+static mut POSISI_DATANG: TitikArena = TitikArena { kursor: 0, chunk: 0 };
+
 /// Lantai arena: posisinya saat korutin terakhir berpindah (`jrg_ko_pindah`). Arena dipakai bersama semua korutin, jadi
 /// memori di atas titik simpan sebuah loop bisa milik korutin lain yang berjalan selagi loop itu menunggu (panggilan
 /// jembatan di thread pembantu) — pemulihan tidak pernah turun di bawahnya. 1 = jalur pemulihan sebaris di IR tak dipakai.
@@ -97,7 +104,9 @@ static mut LANTAI: TitikArena = TitikArena { kursor: 0, chunk: 0 };
 /// lagi. Tata letak: [kursor, chunk] lantai, [kursor, chunk] posisi saat pergi.
 #[no_mangle]
 pub unsafe extern "C" fn jrg_arena_lantai_pindah(keluar: *mut [usize; 4], masuk: *const [usize; 4]) {
+    jrg_ko_pindah_kali += 1;
     let a = &*core::ptr::addr_of!(ARENA);
+    POSISI_DATANG = TitikArena { kursor: a.kursor, chunk: a.chunk };
     let l = &*core::ptr::addr_of!(LANTAI);
     *keluar = [l.kursor, l.chunk, a.kursor, a.chunk];
     let m = &*masuk;
@@ -252,6 +261,10 @@ pub unsafe extern "C" fn jrg_arena_pulih_ke(kursor: usize, chunk: usize) {
         }
     }
     if a.chunk == t.chunk && a.kursor == t.kursor { return; }
+    // Posisi datang ikut turun: tanpa itu ia bisa jatuh di tengah objek yang lahir sesudah pemulihan ini.
+    if POSISI_DATANG.chunk != 0 && di_atas_titik(POSISI_DATANG.kursor, a, t.kursor, t.chunk) {
+        POSISI_DATANG = TitikArena { kursor: t.kursor, chunk: t.chunk };
+    }
     RUANG_GEN += 1;
     let titipan = jrg_titipan_n != 0;
     if jrg_indeks_n != 0 { jrg_peta_indeks_pulih(t.kursor, t.chunk); }
@@ -334,10 +347,12 @@ fn racun_arena() -> bool {
 // Loop yang membawa nilai antarputaran: pembawanya disalin ke arena SAMPING, arena dipulihkan ke titik simpan pintu
 // masuk loop, lalu disalin kembali. Yang tak bisa disalin (`jrg_evak_cek`) membatalkan pemulihan putaran itu.
 
-struct Evak { fase: u8, gagal: bool, titik_kursor: usize, titik_chunk: usize, utama: Arena, samping: Arena, simpanan: usize }
+/// `jelajah`: bita penyangga di bawah titik yang ikut ditelusuri; ambang berikutnya paling sedikit sebesar itu, supaya
+/// keadaan besar yang tidak ikut pindah tidak ditelusuri ulang tiap 1 MiB sampah.
+struct Evak { jelajah: usize, fase: u8, gagal: bool, titik_kursor: usize, titik_chunk: usize, utama: Arena, samping: Arena, simpanan: usize }
 
 static mut EVAK: Evak = Evak {
-    fase: 0, gagal: false, titik_kursor: 0, titik_chunk: 0,
+    jelajah: 0, fase: 0, gagal: false, titik_kursor: 0, titik_chunk: 0,
     utama: Arena { kursor: 0, ujung: 0, terakhir: 0, chunk: 0 },
     samping: Arena { kursor: 0, ujung: 0, terakhir: 0, chunk: 0 },
     simpanan: 0,
@@ -438,11 +453,56 @@ pub unsafe extern "C" fn jrg_evak_perlu(titik: *const usize, ambang: *const i64)
     n != usize::MAX && (n as i64).saturating_add(jrg_titipan_bita) > *ambang
 }
 
+/// `jrg_evak_perlu` untuk loop yang memboyong `var` modul; `titik[2]` = `jrg_ko_pindah_kali` saat titik diambil. Kalau
+/// korutin lain sempat berjalan, titiknya dimajukan ke posisi saat korutin ini mendapat giliran lagi: isi `var` yang lahir
+/// sebelum itu mungkin masih dipegang korutin lain, yang sesudahnya belum terlihat siapa pun.
+#[no_mangle]
+pub unsafe extern "C" fn jrg_evak_perlu_modul(titik: *mut usize, ambang: *const i64) -> bool {
+    if WIL.aktif != 0 { return false; }
+    let a = &*core::ptr::addr_of!(ARENA);
+    if *titik.add(2) as u64 != jrg_ko_pindah_kali {
+        *titik = POSISI_DATANG.kursor;
+        *titik.add(1) = POSISI_DATANG.chunk;
+        *titik.add(2) = jrg_ko_pindah_kali as usize;
+    }
+    // Titiknya sudah tidak ada di rantai (dipulihkan lebih rendah): mulai lagi dari sini.
+    if byte_sejak(a, *titik, *titik.add(1)) == usize::MAX { jrg_arena_titik(titik); return false; }
+    // Giliran berikutnya milik korutin lain menggugurkan titik ini, jadi selagi ada yang lain sampahnya tidak ditunda.
+    let batas = if jrg_ko_ramai > 0 { jrg_evak_ambang_ramai(*ambang) } else { *ambang };
+    jrg_evak_perlu(titik, &batas)
+}
+
+/// Ambang evakuasi selagi ada goroutine lain: langsung untuk keadaan kecil, 1/64 ambangnya untuk keadaan besar.
+#[no_mangle]
+pub extern "C" fn jrg_evak_ambang_ramai(ambang: i64) -> i64 { if ambang <= 1 << 20 { 0 } else { ambang / 64 } }
+
+#[no_mangle]
+pub unsafe extern "C" fn jrg_wil_aktif() -> bool { (*core::ptr::addr_of!(WIL)).aktif != 0 }
+
+/// Lantai turun ke `titik`: dipakai pelayanan `dok::serve` (`jrg_layan_akhir`), yang sudah tahu bahwa sejak titik itu cuma
+/// korutin handler yang jalan dan tidak ada yang tersisa. Lantai yang memang lebih rendah dibiarkan.
+#[no_mangle]
+pub unsafe extern "C" fn jrg_arena_lantai_ke(titik: *const usize) {
+    let a = &*core::ptr::addr_of!(ARENA);
+    let (k, c) = (*titik, *titik.add(1));
+    let l = &*core::ptr::addr_of!(LANTAI);
+    if l.chunk != 0 && di_atas_titik(l.kursor, a, k, c) { LANTAI = TitikArena { kursor: k, chunk: c }; }
+}
+
+/// Posisi arena kini ke `titik` = `[kursor, chunk]`.
+#[no_mangle]
+pub unsafe extern "C" fn jrg_arena_titik(titik: *mut usize) {
+    let a = &*core::ptr::addr_of!(ARENA);
+    *titik = a.kursor;
+    *titik.add(1) = a.chunk;
+}
+
 /// Fase 1: alokasi berikutnya masuk arena samping (keadaan `ARENA` ditukar).
 #[no_mangle]
 pub unsafe extern "C" fn jrg_evak_mulai(titik: *const usize) {
     let e = &mut *core::ptr::addr_of_mut!(EVAK);
     e.fase = 1;
+    e.jelajah = 0;
     e.gagal = false;
     jrg_titipan_tanda_kosong();
     e.titik_kursor = *titik;
@@ -508,43 +568,51 @@ pub unsafe extern "C" fn jrg_pesan_mulai() {
 /// Akhir salin keluar: arena asal kembali; jawabannya kepala rantai pesan (0 = tak ada penyangga), atau 1 kalau ada yang
 /// tak bisa disalin (lingkungan closure) — rantainya dilepas dan pengirim mengirim nilai aslinya seperti dulu.
 #[no_mangle]
-pub unsafe extern "C" fn jrg_pesan_selesai() -> usize {
+pub unsafe extern "C" fn jrg_pesan_selesai() -> i64 {
     let e = &mut *core::ptr::addr_of_mut!(EVAK);
     let kepala = ARENA.chunk;
     ARENA = PESAN_ASAL;
     e.fase = 0;
     if e.gagal { e.gagal = false; lepas_rantai(kepala); return 1; }
-    kepala
+    kepala as i64
 }
 
 /// Mulai menyalin pesan masuk (`h` dari `jrg_pesan_selesai`, bukan 0/1): ke arena penerima yang sedang jalan.
 #[no_mangle]
-pub unsafe extern "C" fn jrg_pesan_masuk_mulai(h: usize) {
-    PESAN_KEPALA = h;
+pub unsafe extern "C" fn jrg_pesan_masuk_mulai(h: i64) {
+    PESAN_KEPALA = h as usize;
     (*core::ptr::addr_of_mut!(EVAK)).fase = 4;
 }
 
 /// Percobaan kirim yang tak terkirim (`ok` bukan 1): salinan pesannya dilepas.
 #[no_mangle]
-pub unsafe extern "C" fn jrg_pesan_batal(ok: i32, h: usize) {
-    if ok != 1 && h > 1 { lepas_rantai(h); }
+pub unsafe extern "C" fn jrg_pesan_batal(ok: i32, h: i64) {
+    if ok != 1 && h > 1 { lepas_rantai(h as usize); }
 }
 
 /// Pesan selesai dipakai (sudah disalin masuk, atau tak jadi terkirim): rantainya dilepas.
 #[no_mangle]
-pub unsafe extern "C" fn jrg_pesan_lepas(h: usize) {
+pub unsafe extern "C" fn jrg_pesan_lepas(h: i64) {
     (*core::ptr::addr_of_mut!(EVAK)).fase = 0;
     PESAN_KEPALA = 0;
-    if h > 1 { lepas_rantai(h); }
+    if h > 1 { lepas_rantai(h as usize); }
 }
 
 /// Salin `n` bita dari `p` ke arena yang sedang dipakai kalau `p` harus dipindah; selain itu `p` apa adanya.
 #[no_mangle]
 pub unsafe extern "C" fn jrg_evak_salin(p: *const u8, n: i64) -> *const u8 {
-    if n <= 0 || p.is_null() || !perlu_pindah(p as usize) { return p; }
+    if n <= 0 || p.is_null() { return p; }
+    if !perlu_pindah(p as usize) { jrg_evak_catat(n); return p; }
     let baru = jrg_alloc(n, 8);
     core::ptr::copy_nonoverlapping(p, baru, n as usize);
     baru
+}
+
+/// Penyangga `n` bita ditelusuri di tempat (fase 1).
+#[no_mangle]
+pub unsafe extern "C" fn jrg_evak_catat(n: i64) {
+    let e = &mut *core::ptr::addr_of_mut!(EVAK);
+    if e.fase == 1 { e.jelajah = e.jelajah.saturating_add(n.max(0) as usize); }
 }
 
 /// Predikat `jrg_evak_salin` untuk penyangga yang disalin di C (`jrg_evak_dict` di `primitif.c`).
@@ -609,7 +677,7 @@ pub unsafe extern "C" fn jrg_evak_selesai(titik: *const usize, ambang: *mut i64)
     let sisa = byte_sejak(&*core::ptr::addr_of!(ARENA), *titik, *titik.add(1));
     // Titipan yang dibawa pembawa (`jrg_titipan_bita` sesudah pemulihan) ikut, supaya tidak memicu evakuasi tiap putaran.
     let empat = if sisa == usize::MAX { 0 } else { (sisa as i64).saturating_add(jrg_titipan_bita).saturating_mul(4) };
-    *ambang = if empat > (1 << 20) { empat } else { 1 << 20 };
+    *ambang = empat.max(1 << 20).max(e.jelajah as i64);
     e.fase = 0;
 }
 
@@ -810,7 +878,7 @@ unsafe fn ruang_perpanjang(ptr: *const u8, len: usize, tambahan: usize) -> bool 
 }
 
 /// Penyangga teks baru sepanjang `total` yang diawali `awal` bita dari `p0`. Ruang 2× cuma untuk PENGUMPUL: awalan yang
-/// sendiri lahir dari sambungan tercatat (kunci `p0`, ujung sama — petunjuk saja, generasi tak dibutuhkan karena tak ada
+/// sendiri lahir dari sambungan tercatat (kunci `p0`, ujungnya tidak mundur — petunjuk saja, generasi tak dibutuhkan karena tak ada
 /// yang ditulis). Sambungan sekali jalan dicatat tanpa ruang, supaya kalau ia tumbuh lagi polanya dikenali.
 #[no_mangle]
 pub unsafe extern "C" fn jrg_teks_alok(total: i64, p0: *const u8, awal: i64) -> *mut u8 {
@@ -819,7 +887,8 @@ pub unsafe extern "C" fn jrg_teks_alok(total: i64, p0: *const u8, awal: i64) -> 
     let awal = awal.max(0) as usize;
     if awal < RUANG_MIN || !ruang_boleh() { return jrg_alloc(total as i64, 1); }
     let lama = (*core::ptr::addr_of!(RUANG))[ruang_slot(p0 as usize)];
-    let pengumpul = lama.p == p0 as usize && lama.pakai == p0 as usize + awal;
+    // `>=`: `arena_perpanjang` memanjangkan teks di tempat tanpa menyentuh catatannya (`acc + ", "` lalu `+ elemen`, #1540).
+    let pengumpul = lama.p == p0 as usize && p0 as usize + awal >= lama.pakai;
     let kap = if pengumpul && (total as u64) < (isize::MAX as u64) / 2 { total * 2 } else { total };
     let p = jrg_alloc(kap as i64, 1);
     (*core::ptr::addr_of_mut!(RUANG))[ruang_slot(p as usize)] =
@@ -1332,6 +1401,7 @@ struct Panik {
 
 /// Per korutin: badan `tangkap` di dalam `defer` yang sedang membereskan panik lain dulu mengambil pesan panik
 /// pemanggilnya, karena keduanya berbagi satu status (AGI-20261120-08).
+/// Penyangganya di `malloc`: umurnya seumur proses, sedangkan galat bisa lahir di wilayah handler yang lalu dikosongkan.
 static mut PANIK_SEMUA: Vec<(usize, Panik)> = Vec::new();
 /// Situs galat badan Future/Task, dititipkan `mati` ke pengambil hasilnya (yang jalan di korutin lain).
 static mut SITUS_TITIP: i32 = 0;
@@ -1351,7 +1421,7 @@ fn panik_kini() -> &'static mut Panik {
     let semua = unsafe { &mut *core::ptr::addr_of_mut!(PANIK_SEMUA) };
     let i = match semua.iter().position(|(k, _)| *k == id) {
         Some(i) => i,
-        None => { semua.push((id, Panik { sedang: false, pesan: None, ikut: Vec::new(), situs: 0 })); semua.len() - 1 }
+        None => { let _b = BlokMalloc::masuk(); semua.push((id, Panik { sedang: false, pesan: None, ikut: Vec::new(), situs: 0 })); semua.len() - 1 }
     };
     &mut semua[i].1
 }

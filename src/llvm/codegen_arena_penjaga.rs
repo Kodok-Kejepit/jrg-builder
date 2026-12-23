@@ -2,12 +2,13 @@
 // badan yang memanggil lewat NILAI fungsi tidak tahu siapa yang dipanggilnya, jadi tiap fungsi yang pernah jadi nilai
 // dan tiap closure di program harus lolos aturan badan bersih, dan program tidak boleh punya goroutine/channel/tugas.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 use crate::parser::*;
 
 use super::codegen::Codegen;
+use super::types::JrgType;
 
 /// Kunci memo penjaga di `fungsi_bersih_memo` (`\0` tidak bisa ditulis di nama JRG).
 const KUNCI: &str = "\u{0}penjaga-program";
@@ -36,10 +37,22 @@ struct Pindai {
     /// nilai cuma lokal kalau terikat di lingkup yang AKTIF di titik itu (dulu satu himpunan datar — `let f` di blok anak
     /// membuat fungsi `f` di luarnya lolos tanpa diperiksa).
     lingkup: Vec<HashSet<String>>,
+    /// Tiap pengikatan nama di badan ini, sekali per pengikatan (termasuk pengikat berhuruf kapital dan `const`).
+    semua: Vec<String>,
+    /// Nama telanjang bukan-lokal yang DIPANGGIL, dan nama method yang dipanggil.
+    panggil: Vec<String>,
+    metode: Vec<String>,
+    /// Ada bentuk yang pasti mengalokasi: literal larik, templat, sambung teks literal, `str(..)`, bawaan pembuat wadah.
+    alok: bool,
 }
+
+/// Method bawaan yang hasilnya penyangga baru (untuk `Pindai::alok`).
+const METODE_ALOK: &[&str] = &["push", "concat", "insert", "upper", "lower", "repeat", "replace", "split", "join", "map", "filter",
+    "to_string", "chars", "reverse", "sort", "sort_by", "sort_desc", "substr", "trim", "set", "keys", "values"];
 
 impl Pindai {
     fn deklarasi(&mut self, n: &str) {
+        self.semua.push(n.to_string());
         if self.lingkup.is_empty() { self.lingkup.push(HashSet::new()); }
         if let Some(l) = self.lingkup.last_mut() { l.insert(n.to_string()); }
     }
@@ -47,6 +60,9 @@ impl Pindai {
     fn ikat(&mut self, p: &Pattern) {
         let mut n = Vec::new();
         crate::parser::kumpul_nama_pola(p, &mut n);
+        let mut kapital = Vec::new();
+        crate::parser::nama_ekspor_let_else(p, &mut kapital);
+        self.semua.extend(kapital.into_iter().filter(|x| !n.contains(x)));
         for x in n { self.deklarasi(&x); }
     }
 
@@ -70,7 +86,7 @@ impl Pindai {
         match s {
             Stmt::Let(l) => { self.expr(&l.init, false); self.ikat(&l.pattern); }
             Stmt::Var(v) => { if let Some(x) = &v.init { self.expr(x, false); } self.deklarasi(&v.name); }
-            Stmt::Const(c) => self.expr(&c.value, false),
+            Stmt::Const(c) => { self.expr(&c.value, false); self.semua.push(c.name.clone()); }
             Stmt::Expr(e) => self.expr(e, false),
             Stmt::Assign(a) => { for e in a.targets.iter().chain(&a.values) { self.expr(e, false); } }
             Stmt::ShortDecl(d) => { for e in &d.values { self.expr(e, false); } for n in &d.names { self.deklarasi(n); } }
@@ -124,21 +140,34 @@ impl Pindai {
 
     fn expr(&mut self, e: &Expr, dipanggil: bool) {
         match e {
-            Expr::Ident(n, _) => { if !dipanggil && !self.lokal(n) { self.nilai.push(n.clone()); } }
+            Expr::Ident(n, _) => {
+                if !self.lokal(n) { if dipanggil { self.panggil.push(n.clone()) } else { self.nilai.push(n.clone()) } }
+                self.alok |= dipanggil && n == "str";
+            }
             Expr::PathExpr { segments, .. } => {
                 let s = super::infer::tanpa_awalan_bawaan(segments);
                 if s.first().is_some_and(|ns| RUANG_TERLARANG.contains(&ns.as_str())) { self.terlarang = true; }
                 if !dipanggil { self.jalur.push(s.to_vec()); }
+                self.alok |= dipanggil && s.first().is_some_and(|ns| matches!(ns.as_str(), "str" | "arr" | "dict" | "json"));
             }
             Expr::Literal(..) | Expr::Error(_) => {}
             Expr::Unary { expr, .. } | Expr::Cast { expr, .. } | Expr::Propagate { expr, .. } => self.expr(expr, false),
             Expr::Await { .. } | Expr::MakeChan { .. } | Expr::Send { .. } | Expr::Recv { .. } => self.terlarang = true,
-            Expr::Binary { lhs, rhs, .. } => { self.expr(lhs, false); self.expr(rhs, false); }
+            Expr::Binary { lhs, rhs, .. } => {
+                self.alok |= [lhs, rhs].iter().any(|x| matches!(&***x, Expr::Literal(LitKind::Str(_) | LitKind::RawStr(_), _)));
+                self.expr(lhs, false);
+                self.expr(rhs, false);
+            }
             // `x |> f` memanggil `f`, tapi `f` di sana bisa nilai apa pun: dianggap nilai.
             Expr::Pipe { lhs, rhs, .. } => { self.expr(lhs, false); self.expr(rhs, false); }
             Expr::Ternary { cond, then, else_, .. } => { self.expr(cond, false); self.expr(then, false); self.expr(else_, false); }
             Expr::Field { obj, .. } => self.expr(obj, false),
-            Expr::Method { obj, args, .. } => { self.expr(obj, false); for a in args { self.expr(a, false); } }
+            Expr::Method { obj, method, args, .. } => {
+                self.alok |= METODE_ALOK.contains(&method.as_str());
+                self.metode.push(method.clone());
+                self.expr(obj, false);
+                for a in args { self.expr(a, false); }
+            }
             Expr::Index { obj, idx, .. } => { self.expr(obj, false); self.expr(idx, false); }
             Expr::Slice { obj, lo, hi, .. } => {
                 self.expr(obj, false);
@@ -159,8 +188,11 @@ impl Pindai {
                 for f in fields { self.expr(&f.value, false); }
                 if let Some(s) = spread { self.expr(s, false); }
             }
-            Expr::Array { elems, .. } | Expr::Tuple { elems, .. } => { for x in elems { self.expr(x, false); } }
-            Expr::ArrayRepeat { elem, count, .. } => { self.expr(elem, false); self.expr(count, false); }
+            Expr::Array { elems, .. } | Expr::Tuple { elems, .. } => {
+                self.alok |= matches!(e, Expr::Array { .. });
+                for x in elems { self.expr(x, false); }
+            }
+            Expr::ArrayRepeat { elem, count, .. } => { self.alok = true; self.expr(elem, false); self.expr(count, false); }
             Expr::Range { lo, hi, .. } => {
                 if let Some(x) = lo { self.expr(x, false); }
                 if let Some(x) = hi { self.expr(x, false); }
@@ -168,6 +200,7 @@ impl Pindai {
             Expr::Match { scrutinee, arms, .. } => { self.expr(scrutinee, false); for a in arms { self.lengan(a); } }
             Expr::If(i) => self.jika(i),
             Expr::Template { parts, .. } => {
+                self.alok = true;
                 for p in parts { if let TemplatePart::Expr(x) = p { self.expr(x, false); } }
             }
         }
@@ -332,17 +365,137 @@ impl Codegen {
 
     /// Boleh memanggil lewat nilai fungsi di badan yang dipulihkan? Sekali per program.
     pub(crate) fn penjaga_program(&mut self) -> bool {
-        if let Some(&b) = self.fungsi_bersih_memo.get(KUNCI) { return b; }
+        if let Some(&b) = self.fungsi_bersih_memo.get(KUNCI) {
+            if self.fungsi_tulis_modul.contains(KUNCI) { self.tulis_modul = true; }
+            return b;
+        }
         // Dianggap benar selama dihitung (fungsi yang sedang diperiksa memanggil lewat nilai fungsi juga); kalau
         // akhirnya salah, memo fungsi yang mungkin bersandar padanya dibuang.
         self.fungsi_bersih_memo.insert(KUNCI.to_string(), true);
+        let modul_pemanggil = std::mem::take(&mut self.tulis_modul);
         let ok = self.hitung_penjaga();
-        if !ok { self.fungsi_bersih_memo.clear(); }
+        // Ada nilai fungsi yang menulis `var` modul: tiap panggilan lewat nilai fungsi mungkin menulisnya.
+        if self.tulis_modul { self.fungsi_tulis_modul.insert(KUNCI.to_string()); }
+        if !ok || self.tulis_modul { self.fungsi_bersih_memo.clear(); }
+        self.tulis_modul |= modul_pemanggil;
         self.fungsi_bersih_memo.insert(KUNCI.to_string(), ok);
         ok
     }
 
+    /// Nama yang diikat sebuah badan dan tipenya: bertipe cuma kalau SEMUA pengikatannya beranotasi tipe yang sama, selain
+    /// itu `None` (tidak diketahui). Tanpa ini nama yang dibayangi dibaca bertipe lokal luar atau `var` modul yang kebetulan
+    /// senama, method tipe yang SALAH yang diperiksa, dan loop yang menyimpan teksnya dipulihkan (#1541).
+    fn nama_terikat(p: &Pindai, anotasi: Vec<(String, Option<JrgType>)>) -> HashMap<String, Option<JrgType>> {
+        let mut hasil: HashMap<String, Option<JrgType>> = HashMap::new();
+        for n in &p.semua {
+            if hasil.contains_key(n) { continue; }
+            let ikat = p.semua.iter().filter(|x| *x == n).count();
+            let mut tipe = anotasi.iter().filter(|(x, _)| x == n).map(|(_, t)| t.clone());
+            let ty = match tipe.next().flatten() {
+                Some(t) if t != JrgType::Any && anotasi.iter().filter(|(x, _)| x == n).count() == ikat
+                    && tipe.all(|x| x.as_ref() == Some(&t)) => Some(t),
+                _ => None,
+            };
+            hasil.insert(n.clone(), ty);
+        }
+        hasil
+    }
+
+    pub(crate) fn nama_badan_blok(&self, b: &Block) -> HashMap<String, Option<JrgType>> {
+        let mut p = Pindai::default();
+        p.blok(b);
+        let mut a = Vec::new();
+        self.anotasi_lokal(b, &mut a);
+        Self::nama_terikat(&p, a)
+    }
+
+    fn anotasi_param(&self, params: &[FnParam], keluar: &mut Vec<(String, Option<JrgType>)>) {
+        for p in params {
+            if let Some(n) = super::codegen::pattern_simple_name(&p.pattern) {
+                let ty = if p.is_variadic { None } else { self.tipe_dari_anotasi(&p.ty, &Default::default()) };
+                keluar.push((n, ty));
+            }
+        }
+    }
+
+    /// Parameter dan lokal sebuah fungsi. Fungsi generik: tak satu pun bertipe (`T` bisa senama dengan sebuah struct).
+    pub(crate) fn nama_badan_fungsi(&self, f: &FnDecl) -> HashMap<String, Option<JrgType>> {
+        let mut a = Vec::new();
+        if f.generics.params.is_empty() {
+            self.anotasi_param(&f.params, &mut a);
+            if let FnBody::Block(b) = &*f.body { self.anotasi_lokal(b, &mut a); }
+        }
+        let mut r = Self::nama_terikat(&Self::pindai_fungsi(f), a);
+        r.insert("self".to_string(), None);
+        r
+    }
+
+    /// Closure. `tangkapan`: nama bebasnya milik fungsi yang tidak sedang diturunkan, jadi tipenya tidak diketahui.
+    pub(crate) fn nama_badan_closure(&self, params: &[FnParam], body: &Expr, tangkapan: bool) -> HashMap<String, Option<JrgType>> {
+        let mut p = Pindai::default();
+        p.dalam(|t| { for x in params { t.ikat(&x.pattern); } t.expr(body, false); });
+        let mut a = Vec::new();
+        self.anotasi_param(params, &mut a);
+        if let Expr::Block(b) = body { self.anotasi_lokal(b, &mut a); }
+        let mut r = Self::nama_terikat(&p, a);
+        if tangkapan { for n in &p.nilai { r.entry(n.clone()).or_insert(None); } }
+        r
+    }
+
+    /// Penebak tipe dengan nama badan yang sedang diperiksa di atas lokal yang sudah ada. Ekspresi yang menyebut nama badan
+    /// bertipe tak diketahui (atau berbeda dari lokal luar senama: `x` bisa dibaca sebelum dibayangi) tidak ditebak.
+    pub(crate) fn peek_badan(&mut self, e: &Expr) -> Option<JrgType> {
+        if self.tipe_lokal_badan.is_empty() { return self.peek_expr_type(e); }
+        let mut p = Pindai::default();
+        p.expr(e, false);
+        let mut lingkup = HashMap::new();
+        for n in p.nilai.iter().chain(&p.panggil) {
+            let Some(t) = self.tipe_lokal_badan.get(n) else { continue };
+            let t = t.clone()?;
+            if self.lookup_local(n).is_some_and(|(_, l)| l != t) { return None; }
+            lingkup.insert(n.clone(), ("%badan".to_string(), t));
+        }
+        self.locals.push(lingkup);
+        let r = self.peek_expr_type(e);
+        self.locals.pop();
+        r
+    }
+
+    /// Badan ini PASTI mengalokasi, langsung atau lewat fungsi milik program yang dipanggilnya? Salah menjawab "tidak" aman.
+    pub(crate) fn pasti_mengalokasi(&self, b: &Block) -> bool {
+        let mut p = Pindai::default();
+        p.blok(b);
+        let mut antre = vec![(self.unit_kini, p)];
+        let mut sudah: HashSet<String> = HashSet::new();
+        while let Some((u, p)) = antre.pop() {
+            if p.alok { return true; }
+            for n in &p.panggil {
+                let k = super::modul::kunci(u, n);
+                if let Some(f) = self.tables.functions.get(&k) {
+                    if sudah.insert(k) { antre.push((u, Self::pindai_fungsi(f))); }
+                }
+            }
+            for (t, m) in &self.tables.impls {
+                for n in &p.metode {
+                    let Some(f) = m.get(n) else { continue };
+                    if sudah.insert(format!("{}::{}", t, n)) {
+                        antre.push((self.tables.unit_tipe.get(super::generik::dasar(t)).copied().unwrap_or(0), Self::pindai_fungsi(f)));
+                    }
+                }
+            }
+        }
+        false
+    }
+
     fn hitung_penjaga(&mut self) -> bool {
+        // Lokal fungsi yang kebetulan sedang diturunkan bukan lokal closure yang diperiksa di sini.
+        let lokal = std::mem::replace(&mut self.locals, vec![HashMap::new()]);
+        let r = self.hitung_penjaga_inti();
+        self.locals = lokal;
+        r
+    }
+
+    fn hitung_penjaga_inti(&mut self) -> bool {
         // Method default trait tidak terlihat dari sini: program bertrait tidak dijaga.
         if !self.tables.traits.is_empty() { super::codegen_arena::catat_pulih(|| "penjaga: program bertrait".into()); return false; }
         let lapis = self.unit_lapis;
@@ -438,6 +591,10 @@ impl Codegen {
         let mut t = Tulisan::baru(params);
         t.expr(body);
         if t.luar { return false; }
-        self.expr_bersih(body)
+        let nama = self.nama_badan_closure(params, body, true);
+        let lama = std::mem::replace(&mut self.tipe_lokal_badan, nama);
+        let r = self.expr_bersih(body);
+        self.tipe_lokal_badan = lama;
+        r
     }
 }
