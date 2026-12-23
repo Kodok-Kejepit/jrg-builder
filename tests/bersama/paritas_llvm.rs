@@ -8750,6 +8750,8 @@ pub fn main() {
     let r = tangkap(|| { luar.lock()
         return panik("mati selagi memegang") })
     match r { Ok(_) => wok("ok"), Err(g) => wok(g.pesan) }
+    // `tangkap` jalan di goroutine yang sama: kuncinya masih dipegang di sini.
+    luar.unlock()
     luar.lock()
     wok("terkunci lagi", n)
     luar.unlock()
