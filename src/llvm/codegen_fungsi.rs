@@ -80,7 +80,7 @@ impl Codegen {
         // sebuah lokal akan tumbuh pada saat ia dideklarasikan, bukan
         // sesudah penugasan yang menumbuhkannya terlihat.
         let benih = if decl.name == "$closure" { self.benih_closure(&self.benih_lokal) } else { Default::default() };
-        let tumbuh = self.lokal_yang_tumbuh(decl, subst, benih);
+        let tumbuh = self.lokal_yang_tumbuh(decl, subst, benih.clone());
         let tumbuh_lama = std::mem::replace(&mut self.lokal_tumbuh, tumbuh);
         // Dihitung SEBELUM badannya diturunkan, karena `alloca` sebuah lokal
         // dibuat jauh sebelum ekspresi closure yang menangkapnya dijumpai.
@@ -121,7 +121,10 @@ impl Codegen {
             for (n, t) in super::infer::dict_kosong_yang_diisi(self, b, subst) {
                 self.lokal_tumbuh.entry(n).or_insert(t);
             }
-            self.tandai_lokal_berganti(b, subst, &lokal_param);
+            // Closure yang sedang diduga: tangkapannya ikut dikenal, seperti di `pancarkan_closure`.
+            let mut dikenal = benih;
+            dikenal.extend(lokal_param.iter().map(|(n, t)| (n.clone(), t.clone())));
+            self.tandai_lokal_berganti(b, subst, &dikenal);
         }
         let arg_lama = std::mem::replace(&mut self.tipe_argumen, arg_kini);
         let paruh_lama = std::mem::replace(&mut self.paruh_result, paruh_kini);
