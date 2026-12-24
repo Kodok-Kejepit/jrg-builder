@@ -288,7 +288,7 @@ impl Codegen {
         let ty = JrgType::Slice(Box::new(elem.clone()));
         if lewat_dict {
             // Isi berjenis lain lewat jalur biasa. Bentuk `=` membaca nilainya dulu: kunci yang hilang gagal di sana.
-            let isi = match (&tambahan, self.peek_expr_type(kanan)) {
+            let isi = match (&tambahan, self.tipe_tanpa_kode(kanan)) {
                 (Tambahan::Elemen(_), Some(t)) => t,
                 (Tambahan::Koleksi(_), Some(JrgType::Array(_, 0))) => elem.clone(),
                 (Tambahan::Koleksi(_), Some(JrgType::Array(e, _) | JrgType::Slice(e))) => *e,
