@@ -1,0 +1,129 @@
+package std_trie
+
+// `trie` — peta kata → nilai yang bisa ditanya per AWALAN: pelengkapan otomatis, kamus, pemecah token.
+// Simpul disimpan sebagai larik sejajar (anak, akhir, nilai) di dalam satu nilai; simpul 0 adalah akar.
+// Nilai, bukan pegangan: `t = t.pasang("kata", 1)` menjawab trie baru dan memindah `t`.
+
+pub struct Trie {
+    anak: array,
+    akhir: array,
+    nilai: array,
+    pub jumlah: int,
+}
+
+/// Trie kosong.
+pub fn baru() {
+    return Trie { anak: [dict {}], akhir: [false], nilai: [()], jumlah: 0 }
+}
+
+/// Trie dari pasangan `[(kata, nilai), ..]`.
+pub fn dari(pasangan) {
+    var t = baru()
+    for _, p in pasangan { t = t.pasang(p.0, p.1) }
+    return t
+}
+
+fn _teks(siapa, s) {
+    if typeof(s) != "string" { panik(siapa + ": kata harus teks, dapat `" + typeof(s) + "`") }
+}
+
+impl Trie {
+    /// Simpul untuk `s`, atau `None` kalau jalurnya tidak ada.
+    fn _cari(self, s) {
+        var k = 0
+        for _, c in s {
+            let h = str(c)
+            if !dict::has(self.anak[k], h) { return None }
+            k = self.anak[k][h]
+        }
+        return Some(k)
+    }
+
+    /// Pasang `kata → nilai`; kata yang sudah ada diganti nilainya.
+    pub fn pasang(self, kata, nilai) {
+        _teks("trie.pasang", kata)
+        var k = 0
+        for _, c in kata {
+            let h = str(c)
+            if dict::has(self.anak[k], h) {
+                k = self.anak[k][h]
+            } else {
+                let baru_k = len(self.akhir)
+                self.anak[k][h] = baru_k
+                self.anak = self.anak + [dict {}]
+                self.akhir = self.akhir + [false]
+                self.nilai = self.nilai + [()]
+                k = baru_k
+            }
+        }
+        if !self.akhir[k] { self.jumlah = self.jumlah + 1 }
+        self.akhir[k] = true
+        self.nilai[k] = nilai
+        return self
+    }
+
+    /// Apakah `kata` tersimpan utuh (bukan cuma awalan).
+    pub fn ada(self, kata) {
+        _teks("trie.ada", kata)
+        let k = self._cari(kata)
+        return k.is_some() && self.akhir[k.unwrap()]
+    }
+
+    /// Nilai untuk `kata`, `None` kalau kata itu tidak ada.
+    pub fn ambil(self, kata) {
+        _teks("trie.ambil", kata)
+        let k = self._cari(kata)
+        if k.is_some() && self.akhir[k.unwrap()] { return Some(self.nilai[k.unwrap()]) }
+        return None
+    }
+
+    /// Buang `kata`; kata yang tidak ada gagal keras (cek dulu dengan `.ada`). Simpulnya tidak dirapikan.
+    pub fn hapus(self, kata) {
+        _teks("trie.hapus", kata)
+        let k = self._cari(kata)
+        if k.is_none() || !self.akhir[k.unwrap()] {
+            panik("trie.hapus: kata `" + kata + "` tidak ada — tidak ada yang dibuang")
+        }
+        self.akhir[k.unwrap()] = false
+        self.nilai[k.unwrap()] = ()
+        self.jumlah = self.jumlah - 1
+        return self
+    }
+
+    fn _kumpul(self, k, awal, hasil0) {
+        var hasil = hasil0
+        if self.akhir[k] { hasil = hasil + [awal] }
+        for _, h in arr::sort(dict::keys(self.anak[k])) {
+            hasil = self._kumpul(self.anak[k][h], awal + h, hasil)
+        }
+        return hasil
+    }
+
+    /// Semua kata berawalan `p`, urut abjad (urutan karakter). `awalan("")` adalah semua kata.
+    pub fn awalan(self, p) {
+        _teks("trie.awalan", p)
+        let k = self._cari(p)
+        if k.is_none() { return [] }
+        return self._kumpul(k.unwrap(), p, [])
+    }
+
+    /// Semua kata, urut abjad.
+    pub fn kata(self) { return self.awalan("") }
+
+    /// Kata TERPANJANG di trie yang menjadi awalan `s` (pemecah token rakus), `None` kalau tidak ada.
+    pub fn awalan_terpanjang(self, s) {
+        _teks("trie.awalan_terpanjang", s)
+        var k = 0
+        var dibaca = ""
+        var terbaik = None
+        if self.akhir[0] { terbaik = Some("") }
+        for _, c in s {
+            let h = str(c)
+            if !dict::has(self.anak[k], h) { return terbaik }
+            k = self.anak[k][h]
+            dibaca = dibaca + h
+            if self.akhir[k] { terbaik = Some(dibaca) }
+        }
+        return terbaik
+    }
+}

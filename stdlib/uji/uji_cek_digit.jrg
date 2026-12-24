@@ -1,0 +1,50 @@
+package main
+import "std/cek_digit"
+
+fn salah(r) { return r.unwrap_err() }
+
+fn test_luhn() {
+    assert_eq(cek_digit::luhn("79927398713"), Ok("79927398713"))
+    assert_eq(cek_digit::luhn("4111 1111 1111 1111"), Ok("4111111111111111"))
+    assert_eq(cek_digit::luhn("490154203237518"), Ok("490154203237518"))
+    assert_eq(salah(cek_digit::luhn("79927398710")), "digit kontrol Luhn salah (harusnya 3)")
+    assert(str::contains(salah(cek_digit::luhn("4111.1111")), "`.` bukan digit"))
+    assert(str::contains(salah(cek_digit::luhn("0")), "2 digit"))
+    assert_eq(salah(cek_digit::luhn("")), "nomor Luhn kosong")
+    assert_eq(cek_digit::luhn_hitung("7992739871"), 3)
+    assert_eq(cek_digit::luhn_hitung("411111111111111"), 1)
+    assert(tangkap(|| cek_digit::luhn_hitung("12a")).is_err())
+}
+
+fn test_gtin() {
+    assert_eq(cek_digit::gtin("4006381333931"), Ok("4006381333931"))
+    assert_eq(cek_digit::gtin("036000291452"), Ok("036000291452"))
+    assert_eq(cek_digit::gtin("7351 3537"), Ok("73513537"))
+    assert_eq(cek_digit::gtin("10012345678902"), Ok("10012345678902"))
+    assert_eq(salah(cek_digit::gtin("4006381333932")), "digit kontrol GTIN salah (harusnya 1)")
+    assert(str::contains(salah(cek_digit::gtin("12345")), "8, 12, 13 atau 14"))
+}
+
+fn test_isbn() {
+    assert_eq(cek_digit::isbn("978-0-306-40615-7"), Ok("9780306406157"))
+    assert_eq(cek_digit::isbn("0-306-40615-2"), Ok("9780306406157"))
+    assert_eq(cek_digit::isbn("0-8044-2957-x"), Ok("9780804429573"))
+    assert_eq(salah(cek_digit::isbn("0-306-40615-3")), "digit kontrol ISBN-10 salah (harusnya 2)")
+    assert_eq(salah(cek_digit::isbn("978-0-306-40615-8")), "digit kontrol ISBN-13 salah (harusnya 7)")
+    assert(str::contains(salah(cek_digit::isbn("4006381333931")), "978 atau 979"))
+    assert(str::contains(salah(cek_digit::isbn("0-306-4061X-2")), "bukan digit"))
+    assert(str::contains(salah(cek_digit::isbn("12345")), "10 atau 13"))
+    assert_eq(cek_digit::isbn10("978-0-8044-2957-3"), Some("080442957X"))
+    assert_eq(cek_digit::isbn10("9780306406157"), Some("0306406152"))
+    assert_eq(cek_digit::isbn10("979-10-90636-07-1"), None)
+    assert(tangkap(|| cek_digit::isbn10("123")).is_err())
+}
+
+fn test_issn() {
+    assert_eq(cek_digit::issn("0378-5955"), Ok("0378-5955"))
+    assert_eq(cek_digit::issn("20493630"), Ok("2049-3630"))
+    assert_eq(cek_digit::issn("0000-006x"), Ok("0000-006X"))
+    assert_eq(cek_digit::issn("0317-8471"), Ok("0317-8471"))
+    assert_eq(salah(cek_digit::issn("0378-5954")), "digit kontrol ISSN salah (harusnya 5)")
+    assert(tangkap(|| cek_digit::issn(378)).is_err())
+}

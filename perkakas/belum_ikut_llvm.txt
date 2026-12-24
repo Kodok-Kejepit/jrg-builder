@@ -1,0 +1,3 @@
+# LLVM ACUAN (arahan pemilik 2026-12-15): modul `std/` dibuat supaya jalan di `--emit-llvm` dulu; interpreter dan VM
+# mengikuti. Berkas uji yang di LLVM lulus tapi di mesin lain beda/gagal dicatat di sini: <modul> <interp|vm|interp,vm>
+# <catatan>. Dibaca sapu_penuh.sh dan `uji_modul_std_lulus_di_dua_mesin`; mengaudit diri (yang sudah ikut = BASI).

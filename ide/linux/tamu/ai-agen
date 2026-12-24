@@ -1,0 +1,55 @@
+#!/bin/sh
+# ai-agen pasang <id> | ada <id>: agen AI berbasis npm untuk JRG IDE (Claude Code, Codex, Gemini CLI, OpenCode, 9router).
+# Claude Code butuh Node 22+, sedangkan nodejs Ubuntu 24.04 cuma 18 dan Debian 13 cuma 20: Node 22 LTS resmi dari
+# nodejs.org dipasang ke /opt/node22 (sidiknya dipatok). Paket npm dipasang ke /usr/local, jadi perintahnya di PATH.
+set -eu
+NODE_V=v22.23.4
+SIDIK_arm64=6287aa46b6c375d816e63ae66d024fbbfd70404825aabdfdf898a970871d2f4b
+SIDIK_x64=1805bcd35e6815559bd2eb97db438d3fdb0eb3a5e6a977b7c1badca76337e9ce
+
+paket() {
+    case $1 in
+        claude) echo "@anthropic-ai/claude-code claude" ;;
+        codex) echo "@openai/codex codex" ;;
+        gemini) echo "@google/gemini-cli gemini" ;;
+        opencode) echo "opencode-ai opencode" ;;
+        9router) echo "9router 9router" ;;
+        *) return 1 ;;
+    esac
+}
+node_cukup() {
+    v=$(node -v 2>/dev/null | sed 's/^v//; s/\..*//')
+    [ -n "$v" ] && [ "$v" -ge 22 ] 2>/dev/null
+}
+pasang_node() {
+    case $(uname -m) in aarch64|arm64) a=arm64 ;; x86_64|amd64) a=x64 ;; *) echo "ai-agen: arsitektur $(uname -m) tidak didukung Node" >&2; exit 1 ;; esac
+    eval "sidik=\$SIDIK_$a"
+    if ! command -v curl >/dev/null 2>&1 || ! command -v xz >/dev/null 2>&1; then
+        echo "ai: memasang curl dan xz"
+        /usr/local/bin/pkg install -y curl xz-utils ca-certificates
+    fi
+    echo "ai: mengunduh Node $NODE_V ($a, ±30 MB)"
+    t=$(mktemp -d)
+    curl -fSL --retry 3 -o "$t/node.tar.xz" "https://nodejs.org/dist/$NODE_V/node-$NODE_V-linux-$a.tar.xz"
+    s=$(sha256sum "$t/node.tar.xz" | cut -d' ' -f1)
+    [ "$s" = "$sidik" ] || { rm -rf "$t"; echo "ai-agen: sidik Node tidak cocok ($s)" >&2; exit 1; }
+    rm -rf /opt/node22 && mkdir -p /opt/node22
+    tar -xJf "$t/node.tar.xz" -C /opt/node22 --strip-components=1 --no-same-owner
+    rm -rf "$t"
+    for b in node npm npx corepack; do ln -sf "/opt/node22/bin/$b" "/usr/local/bin/$b"; done
+    echo "ai: $(node -v) siap"
+}
+
+[ $# -eq 2 ] || { echo "pakai: ai-agen pasang|ada <claude|codex|gemini|opencode|9router>" >&2; exit 2; }
+p=$(paket "$2") || { echo "ai-agen: agen tidak dikenal: $2" >&2; exit 2; }
+pkt=${p% *}; cmd=${p#* }
+case $1 in
+    ada) command -v "$cmd" >/dev/null 2>&1 && echo ada || { echo belum; exit 1; } ;;
+    pasang)
+        node_cukup || pasang_node
+        echo "ai: npm install -g $pkt"
+        npm install -g --prefix /usr/local --no-fund --no-audit "$pkt"
+        command -v "$cmd" >/dev/null 2>&1 || { echo "ai-agen: $cmd tidak ada sesudah dipasang" >&2; exit 1; }
+        echo "JRG-AGEN-SIAP $cmd" ;;
+    *) echo "pakai: ai-agen pasang|ada <agen>" >&2; exit 2 ;;
+esac

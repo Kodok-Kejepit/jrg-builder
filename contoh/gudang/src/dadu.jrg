@@ -1,0 +1,12 @@
+/// Bilangan acak berbenih (LCG 31 bit), supaya tiap jalan dan tiap mesin menjawab sama.
+
+pub struct Dadu { pub benih: int }
+
+impl Dadu {
+    pub fn lempar(self, batas: int) -> (Dadu, int) {
+        self.benih = (self.benih * 1103515245 + 12345) % 2147483648
+        return (self, (self.benih >> 8) % batas)
+    }
+}
+
+pub fn baru(benih: int) -> Dadu { return Dadu { benih: benih } }

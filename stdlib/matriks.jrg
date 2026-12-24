@@ -1,0 +1,284 @@
+package std_matriks
+
+// `matriks` — matriks kecil dalam JRG murni, untuk yang tidak butuh `wokwok::`.
+// Elemen tetap jenisnya: matriks bulat dijumlah/dikali sebagai bulat, dan determinannya TEPAT (Bareiss).
+// Invers dan `selesaikan` bekerja dalam pecahan, dan matriks singular dijawab `Err`, bukan angka raksasa.
+
+/// Matriks `baris × kolom`; `isi[i][j]` elemen baris i kolom j.
+pub struct Matriks {
+    pub baris: int,
+    pub kolom: int,
+    pub isi: array,
+}
+
+fn _angka(x) {
+    let t = typeof(x)
+    return t == "int" || t == "float"
+}
+
+/// Dari larik baris: `matriks::dari([[1, 2], [3, 4]])`. Baris harus sama panjang, elemen angka.
+pub fn dari(rows) {
+    if typeof(rows) != "array" || len(rows) == 0 {
+        panik("matriks::dari: butuh larik baris yang tidak kosong")
+    }
+    let n = len(rows[0])
+    if n == 0 { panik("matriks::dari: baris ke-0 kosong") }
+    for i, r in rows {
+        if typeof(r) != "array" { panik("matriks::dari: baris ke-" + str(i) + " bukan larik") }
+        if len(r) != n {
+            panik("matriks::dari: baris ke-" + str(i) + " berisi " + str(len(r)) + " elemen, baris ke-0 " + str(n))
+        }
+        for j, x in r {
+            if !_angka(x) {
+                panik("matriks::dari: elemen [" + str(i) + "][" + str(j) + "] bukan angka (`" + typeof(x) + "`)")
+            }
+            if x != x { panik("matriks::dari: elemen [" + str(i) + "][" + str(j) + "] NaN") }
+        }
+    }
+    return Matriks { baris: len(rows), kolom: n, isi: rows }
+}
+
+/// Matriks nol bulat `m × n`.
+pub fn nol(m, n) {
+    if m < 1 || n < 1 { panik("matriks::nol: ukuran harus paling sedikit 1×1, dapat " + str(m) + "×" + str(n)) }
+    return Matriks { baris: m, kolom: n, isi: arr::fill(arr::fill(0, n), m) }
+}
+
+/// Matriks identitas bulat `n × n`.
+pub fn identitas(n) {
+    var m = nol(n, n)
+    for _, i in 0..n { m.isi[i][i] = 1 }
+    return m
+}
+
+fn _ukuran_sama(siapa, a, b) {
+    if a.baris != b.baris || a.kolom != b.kolom {
+        panik(siapa + ": ukuran beda (" + str(a.baris) + "×" + str(a.kolom) + " lawan "
+              + str(b.baris) + "×" + str(b.kolom) + ")")
+    }
+}
+
+fn _persegi(siapa, a) {
+    if a.baris != a.kolom {
+        panik(siapa + ": butuh matriks persegi, ini " + str(a.baris) + "×" + str(a.kolom))
+    }
+}
+
+fn _mutlak(x) {
+    if x < 0 { return -x }
+    return x
+}
+
+impl Matriks {
+    /// Elemen baris `i` kolom `j` (aturan indeks larik: negatif dari belakang, di luar batas gagal).
+    pub fn ambil(self, i, j) { return self.isi[i][j] }
+
+    /// Salinan dengan elemen `[i][j]` diganti `v`.
+    pub fn ubah(self, i, j, v) {
+        if !_angka(v) { panik("matriks.ubah: nilai harus angka, dapat `" + typeof(v) + "`") }
+        var m = self
+        m.isi[i][j] = v
+        return m
+    }
+
+    /// Baris ke-`i` sebagai larik.
+    pub fn ambil_baris(self, i) { return self.isi[i] }
+
+    /// Kolom ke-`j` sebagai larik.
+    pub fn ambil_kolom(self, j) { return arr::map(self.isi, |r| r[j]) }
+
+    /// Isi matriks sebagai larik baris.
+    pub fn larik(self) { return self.isi }
+
+    /// Transpos `n × m`.
+    pub fn transpos(self) {
+        var t = []
+        for _, j in 0..self.kolom { t = t + [self.ambil_kolom(j)] }
+        return Matriks { baris: self.kolom, kolom: self.baris, isi: t }
+    }
+
+    /// Jumlah elemen demi elemen; ukuran beda gagal keras.
+    pub fn tambah(self, b) {
+        _ukuran_sama("matriks.tambah", self, b)
+        var m = self
+        for _, i in 0..self.baris {
+            for _, j in 0..self.kolom { m.isi[i][j] = self.isi[i][j] + b.isi[i][j] }
+        }
+        return m
+    }
+
+    /// Selisih elemen demi elemen; ukuran beda gagal keras.
+    pub fn kurang(self, b) {
+        _ukuran_sama("matriks.kurang", self, b)
+        var m = self
+        for _, i in 0..self.baris {
+            for _, j in 0..self.kolom { m.isi[i][j] = self.isi[i][j] - b.isi[i][j] }
+        }
+        return m
+    }
+
+    /// Kali skalar.
+    pub fn skala(self, k) {
+        if !_angka(k) { panik("matriks.skala: pengali harus angka, dapat `" + typeof(k) + "`") }
+        return Matriks { baris: self.baris, kolom: self.kolom, isi: arr::map(self.isi, |r| arr::map(r, |x| x * k)) }
+    }
+
+    /// Hasil kali matriks `self · b`; kolom `self` harus sama dengan baris `b`.
+    pub fn kali(self, b) {
+        if self.kolom != b.baris {
+            panik("matriks.kali: " + str(self.baris) + "×" + str(self.kolom) + " tidak bisa dikali "
+                  + str(b.baris) + "×" + str(b.kolom) + " (kolom kiri harus sama dengan baris kanan)")
+        }
+        var hasil = []
+        for _, i in 0..self.baris {
+            var r = []
+            for _, j in 0..b.kolom {
+                var s = self.isi[i][0] * b.isi[0][j]
+                for _, k in 1..self.kolom { s = s + self.isi[i][k] * b.isi[k][j] }
+                r = r + [s]
+            }
+            hasil = hasil + [r]
+        }
+        return Matriks { baris: self.baris, kolom: b.kolom, isi: hasil }
+    }
+
+    /// Ukuran dan isi sama persis.
+    pub fn sama(self, b) { return self.baris == b.baris && self.kolom == b.kolom && self.isi == b.isi }
+
+    /// Determinan. Matriks yang semua elemennya bulat dihitung TEPAT (Bareiss, pembagian selalu habis);
+    /// selain itu eliminasi Gauss berpivot dalam pecahan.
+    pub fn det(self) {
+        _persegi("matriks.det", self)
+        var bulat = true
+        for _, r in self.isi {
+            for _, x in r { if typeof(x) != "int" { bulat = false } }
+        }
+        if bulat { return _det_bareiss(self) }
+        return _det_pecahan(self)
+    }
+
+    /// Invers sebagai `Result`: matriks singular menjawab `Err`. Hasilnya pecahan.
+    pub fn invers(self) {
+        _persegi("matriks.invers", self)
+        let n = self.baris
+        var a = []
+        for _, i in 0..n {
+            var r = arr::map(self.isi[i], |x| x as float)
+            for _, j in 0..n {
+                if i == j { r = r + [1.0] } else { r = r + [0.0] }
+            }
+            a = a + [r]
+        }
+        let h = _gauss_jordan(a, n)
+        if h.is_err() { return h }
+        let e = h.unwrap()
+        return Ok(Matriks { baris: n, kolom: n, isi: arr::map(e, |r| r[n:2 * n]) })
+    }
+
+    /// Selesaikan `self · x = b` (`b` larik sepanjang jumlah baris). `Err` kalau singular.
+    pub fn selesaikan(self, b) {
+        _persegi("matriks.selesaikan", self)
+        let n = self.baris
+        if typeof(b) != "array" || len(b) != n {
+            panik("matriks.selesaikan: ruas kanan harus larik " + str(n) + " angka")
+        }
+        var a = []
+        for _, i in 0..n {
+            if !_angka(b[i]) { panik("matriks.selesaikan: ruas kanan ke-" + str(i) + " bukan angka") }
+            a = a + [arr::map(self.isi[i], |x| x as float) + [b[i] as float]]
+        }
+        let h = _gauss_jordan(a, n)
+        if h.is_err() { return h }
+        return Ok(arr::map(h.unwrap(), |r| r[n]))
+    }
+
+    /// Baris-baris berkurung, kolom rata kanan.
+    pub fn to_string(self) -> string {
+        return str::join(arr::map(self.isi, |r| str(r)), "\n")
+    }
+}
+
+fn _det_bareiss(m) {
+    let n = m.baris
+    var a = m.isi
+    var tanda = 1
+    var sebelum = 1
+    for _, k in 0..(n - 1) {
+        if a[k][k] == 0 {
+            var p = k + 1
+            while p < n && a[p][k] == 0 { p = p + 1 }
+            if p == n { return 0 }
+            let tmp = a[k]
+            a[k] = a[p]
+            a[p] = tmp
+            tanda = -tanda
+        }
+        for _, i in (k + 1)..n {
+            for _, j in (k + 1)..n {
+                a[i][j] = (a[i][j] * a[k][k] - a[i][k] * a[k][j]) / sebelum
+            }
+        }
+        sebelum = a[k][k]
+    }
+    return tanda * a[n - 1][n - 1]
+}
+
+fn _det_pecahan(m) {
+    let n = m.baris
+    var a = arr::map(m.isi, |r| arr::map(r, |x| x as float))
+    var d = 1.0
+    for _, k in 0..n {
+        var p = k
+        for _, i in (k + 1)..n {
+            if _mutlak(a[i][k]) > _mutlak(a[p][k]) { p = i }
+        }
+        if a[p][k] == 0.0 { return 0.0 }
+        if p != k {
+            let tmp = a[k]
+            a[k] = a[p]
+            a[p] = tmp
+            d = -d
+        }
+        d = d * a[k][k]
+        for _, i in (k + 1)..n {
+            let f = a[i][k] / a[k][k]
+            for _, j in k..n { a[i][j] = a[i][j] - f * a[k][j] }
+        }
+    }
+    return d
+}
+
+/// Eliminasi Gauss-Jordan berpivot atas `n` kolom pertama larik pecahan `a`.
+/// Pivot yang mutlaknya ≤ 1e-12 kali elemen terbesar dianggap nol: matriks singular → `Err`.
+fn _gauss_jordan(a0, n) {
+    var a = a0
+    var terbesar = 0.0
+    for _, i in 0..n {
+        for _, j in 0..n { terbesar = math::max(terbesar, _mutlak(a[i][j])) }
+    }
+    let batas = 1e-12 * terbesar
+    let lebar = len(a[0])
+    for _, k in 0..n {
+        var p = k
+        for _, i in (k + 1)..n {
+            if _mutlak(a[i][k]) > _mutlak(a[p][k]) { p = i }
+        }
+        if _mutlak(a[p][k]) <= batas { return Err("matriks singular (kolom " + str(k) + " tidak punya pivot)") }
+        if p != k {
+            let tmp = a[k]
+            a[k] = a[p]
+            a[p] = tmp
+        }
+        let piv = a[k][k]
+        for _, j in 0..lebar { a[k][j] = a[k][j] / piv }
+        for _, i in 0..n {
+            if i != k {
+                let f = a[i][k]
+                if f != 0.0 {
+                    for _, j in 0..lebar { a[i][j] = a[i][j] - f * a[k][j] }
+                }
+            }
+        }
+    }
+    return Ok(a)
+}

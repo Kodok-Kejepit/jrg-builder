@@ -1,0 +1,119 @@
+package std_acak
+
+// `acak` — bilangan acak BERBENIH: benih yang sama memberi urutan yang sama di tiga mesin dan di tiap jalan.
+// Mesinnya xoshiro128** (kata 32 bit); tiap hasil antara di bawah 2^63, jadi `int` 64 bit LLVM cukup.
+// Bukan untuk kriptografi: kunci dan token pakai `crypto::random_hex`.
+
+const _M32 = 4294967295
+const _2P32 = 4294967296
+
+/// a * b mod 2^32 untuk a, b < 2^32, dipecah 16 bit supaya hasil antaranya tidak melewati 2^48.
+fn _kali32(a, b) {
+    let rendah = a * (b & 65535)
+    let tinggi = ((a * (b >> 16)) & 65535) << 16
+    return (rendah + tinggi) & _M32
+}
+
+fn _putar(x, k) { return ((x << k) & _M32) | (x >> (32 - k)) }
+
+fn _aduk(h0) {
+    var h = h0 & _M32
+    h = h ^ (h >> 16)
+    h = _kali32(h, 2246822507)
+    h = h ^ (h >> 13)
+    h = _kali32(h, 3266489909)
+    return h ^ (h >> 16)
+}
+
+/// Keadaan pembangkit. Nilainya disalin seperti nilai lain, jadi tiap method mengembalikan keadaan BARU:
+/// `g, x = g.bulat(1, 6)`.
+pub struct Acak {
+    s0: int,
+    s1: int,
+    s2: int,
+    s3: int,
+}
+
+/// Pembangkit dari benih bulat (64 bit bawahnya yang dipakai).
+pub fn baru(benih) {
+    if typeof(benih) != "int" {
+        panik("acak::baru: benih harus bilangan bulat, dapat `" + typeof(benih) + "`")
+    }
+    let lo = benih & _M32
+    let hi = (benih >> 32) & _M32
+    var s = [_aduk(lo ^ 2654435769), _aduk(hi ^ 1013904242), _aduk(lo ^ 3144134277), _aduk(hi ^ 2773480762)]
+    if s[0] == 0 && s[1] == 0 && s[2] == 0 && s[3] == 0 { s[0] = 1 }
+    return Acak { s0: s[0], s1: s[1], s2: s[2], s3: s[3] }
+}
+
+impl Acak {
+    /// Bilangan 0 sampai 2^32 - 1.
+    pub fn u32(self) {
+        let hasil = _kali32(_putar(_kali32(self.s1, 5), 7), 9)
+        let t = (self.s1 << 9) & _M32
+        var s0 = self.s0
+        var s1 = self.s1
+        var s2 = self.s2 ^ s0
+        var s3 = self.s3 ^ s1
+        s1 = s1 ^ s2
+        s0 = s0 ^ s3
+        s2 = s2 ^ t
+        s3 = _putar(s3, 11)
+        return Acak { s0: s0, s1: s1, s2: s2, s3: s3 }, hasil
+    }
+
+    /// Bulat `lo` sampai `hi` (keduanya ikut), tanpa condong: hasil di ekor yang tidak rata ditolak dan diulang.
+    pub fn bulat(self, lo, hi) {
+        if typeof(lo) != "int" || typeof(hi) != "int" {
+            panik("acak.bulat: batasnya harus bilangan bulat, dapat `" + typeof(lo) + "` dan `" + typeof(hi) + "`")
+        }
+        let n = hi - lo + 1
+        if n <= 0 { panik("acak.bulat: rentang kosong, " + str(lo) + " lebih dari " + str(hi)) }
+        if n > _2P32 { panik("acak.bulat: rentang " + str(n) + " melewati 2^32") }
+        let batas = _2P32 - (_2P32 % n)
+        var g = self
+        var u = 0
+        while true {
+            g, u = g.u32()
+            if u < batas { return g, lo + u % n }
+        }
+    }
+
+    /// Pecahan di [0, 1) dengan 53 bit acak, sama persis di tiga mesin.
+    pub fn pecahan(self) {
+        g1, a := self.u32()
+        g2, b := g1.u32()
+        let m = (a >> 5) * 67108864 + (b >> 6)
+        return g2, (m as float) / 9007199254740992.0
+    }
+
+    /// `true` dengan peluang `p` (0 sampai 1).
+    pub fn peluang(self, p) {
+        if p < 0 || p > 1 { panik("acak.peluang: peluang harus 0 sampai 1, dapat " + str(p)) }
+        g, x := self.pecahan()
+        return g, x < p
+    }
+
+    /// Satu elemen larik yang tidak kosong.
+    pub fn pilih(self, xs) {
+        if len(xs) == 0 { panik("acak.pilih: larik kosong, tidak ada yang bisa dipilih") }
+        g, i := self.bulat(0, len(xs) - 1)
+        return g, xs[i]
+    }
+
+    /// Salinan larik dengan urutan diacak (Fisher–Yates).
+    pub fn kocok(self, xs) {
+        var g = self
+        var a = xs
+        var i = len(a) - 1
+        var j = 0
+        while i > 0 {
+            g, j = g.bulat(0, i)
+            let tmp = a[i]
+            a[i] = a[j]
+            a[j] = tmp
+            i = i - 1
+        }
+        return g, a
+    }
+}

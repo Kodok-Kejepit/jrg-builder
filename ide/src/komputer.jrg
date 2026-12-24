@@ -1,0 +1,89 @@
+package komputer
+
+// JRG IDE++ di Linux, macOS, dan Windows (ide/README.md, "Di komputer"): rumah berkas, shell, dan jendela peramban.
+import "kunci"
+
+pub fn windows() { return env::os() == "windows" }
+pub fn macos() { return env::os() == "macos" }
+
+/// Dimulai pembuka `komputer/` (bukan APK, bukan `jrgm run`).
+pub fn aktif() { return env::get("JRG_IDE_KOMPUTER").unwrap_or("") == "1" }
+
+/// Jalur dengan `/`: Windows menyambung dengan `\`, sedangkan nama berkas di halaman selalu ber-`/`.
+pub fn miring(p) { return windows() $ str::replace(p, "\\", "/") : p }
+
+/// Jalur mutlak menurut OS ini: `/x`, dan `C:\x` atau `C:/x` di Windows.
+pub fn mutlak(p) { return str::starts_with(p, "/") || (windows() && str::contains(p, ":")) }
+
+/// Folder-folder di PATH.
+pub fn folder_path() {
+    return arr::filter(str::split(env::get("PATH").unwrap_or("/usr/bin:/bin"), windows() $ ";" : ":"), |d| d != "")
+}
+
+/// Windows: HOME = folder pemakai, dan perkakas Unix (sh, grep, find) dari Git for Windows masuk PATH.
+pub fn siapkan() {
+    if !windows() { return }
+    if env::get("HOME").unwrap_or("") == "" { env::set("HOME", env::get("USERPROFILE").unwrap_or(fs::temp_dir())) }
+    var git = []
+    for _, k in ["ProgramFiles", "ProgramW6432", "LOCALAPPDATA"] {
+        let d = env::get(k).unwrap_or("")
+        if d != "" { git = git + [fs::join(d, "Git"), fs::join(d, "Programs/Git")] }
+    }
+    for _, g in git {
+        if !fs::is_file(fs::join(g, "usr/bin/sh.exe")) { continue }
+        // Di belakang PATH: `find` dan `sort` milik Windows dipakai program lain, jadi yang di sini dipanggil lewat `unix()`.
+        env::set("PATH", env::get("PATH").unwrap_or("") + ";" + fs::join(g, "usr\\bin") + ";" + fs::join(g, "cmd"))
+        env::set("JRG_IDE_UNIX", fs::join(g, "usr\\bin"))
+        return
+    }
+}
+
+/// Perkakas Unix `nama`: di Windows yang dari Git, karena `find.exe` bawaannya program lain; "" kalau tidak ada.
+pub fn unix(nama) {
+    if !windows() { return nama }
+    let d = env::get("JRG_IDE_UNIX").unwrap_or("")
+    let f = fs::join(d, nama + ".exe")
+    return d != "" && fs::is_file(f) $ f : ""
+}
+
+/// [program, argumen] pembuka jendela, dicoba berurutan. Peramban keluarga Chromium membukanya tanpa bilah alamat.
+fn calon_jendela(u) {
+    let paksa = env::get("JRG_IDE_PERAMBAN").unwrap_or("")
+    if paksa != "" { return [[paksa, [u]]] }
+    if windows() {
+        var d = []
+        for _, k in ["ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"] {
+            let akar = env::get(k).unwrap_or("")
+            if akar == "" { continue }
+            for _, p in ["Microsoft\\Edge\\Application\\msedge.exe", "Google\\Chrome\\Application\\chrome.exe"] {
+                if fs::is_file(fs::join(akar, p)) { d = d + [[fs::join(akar, p), ["--app=" + u]]] }
+            }
+        }
+        return d + [["rundll32.exe", ["url.dll,FileProtocolHandler", u]]]
+    }
+    if macos() {
+        var d = []
+        for _, a in ["Google Chrome", "Microsoft Edge", "Chromium", "Brave Browser"] {
+            if fs::is_dir("/Applications/" + a + ".app") { d = d + [["open", ["-na", a, "--args", "--app=" + u]]] }
+        }
+        return d + [["open", [u]]]
+    }
+    var d = []
+    for _, p in ["chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "microsoft-edge", "brave-browser"] {
+        if proses::ada(p) { d = d + [[p, ["--app=" + u]]] }
+    }
+    return d + [["xdg-open", [u]]]
+}
+
+/// Buka jendela IDE. Alamatnya membawa tiket sekali pakai, bukan kuncinya: argumen proses terlihat pemakai lain.
+pub fn buka_jendela(port) {
+    let u = "http://127.0.0.1:" + str(port) + "/masuk?t=" + kunci::tiket()
+    for _, c in calon_jendela(u) {
+        match proses::mulai(c[0], c[1], {"kelompok": true}) {
+            Ok(n) => { return true }
+            Err(e) => {}
+        }
+    }
+    wok("Tidak ada peramban yang bisa dibuka sendiri. Buka alamat ini (sekali pakai): " + u)
+    return false
+}

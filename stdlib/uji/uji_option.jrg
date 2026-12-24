@@ -1,0 +1,40 @@
+package main
+import "std/option"
+
+fn test_bentuk_dasar() {
+    assert_eq(option::unwrap_or_else(Some(1), || 9), 1)
+    assert_eq(option::unwrap_or_else(None, || 9), 9)
+    assert_eq(option::map_or(Some(2), 0, |x| x * 10), 20)
+    assert_eq(option::map_or(None, 0, |x| x * 10), 0)
+    assert_eq(option::filter(Some(4), |x| x % 2 == 0), Some(4))
+    assert_eq(option::filter(Some(3), |x| x % 2 == 0), None)
+    assert_eq(option::ok_or(Some(1), "kosong"), Ok(1))
+    assert_eq(option::ok_or(None, "kosong"), Err("kosong"))
+    assert_eq(option::or_else(None, || Some(5)), Some(5))
+    assert_eq(option::or_else(Some(1), || Some(5)), Some(1))
+    assert_eq(option::zip(Some(1), Some("a")), Some((1, "a")))
+    assert_eq(option::zip(Some(1), None), None)
+    assert(option::contains(Some(3), 3))
+    assert(!option::contains(None, 3))
+    assert_eq(option::to_array(Some(1)), [1])
+    assert_eq(option::to_array(None), [])
+    assert_eq(option::flatten_all([Some(1), None, Some(3)]), [1, 3])
+}
+
+fn test_flatten_cuma_satu_lapis() {
+    assert_eq(option::flatten(Some(Some(5))), Some(5))
+    assert_eq(option::flatten(Some(None)), None)
+    assert_eq(option::flatten(None), None)
+    assert(tangkap(|| option::flatten(Some(5))).is_err())
+}
+
+fn test_or_else_malas() {
+    var dipanggil = 0
+    let r = option::or_else(Some(1), || { dipanggil += 1; Some(2) })
+    assert_eq(r, Some(1))
+    assert_eq(dipanggil, 0)
+}
+
+fn test_bukan_fungsi_ditolak() {
+    assert(tangkap(|| option::map_or(Some(1), 0, 5)).is_err())
+}

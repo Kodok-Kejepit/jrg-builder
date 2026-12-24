@@ -1,0 +1,29 @@
+package main
+import "std/result"
+
+fn test_bentuk_dasar() {
+    assert_eq(result::unwrap_or_else(Ok(1), |e| 0), 1)
+    assert_eq(result::unwrap_or_else(Err("x"), |e| len(e)), 1)
+    assert_eq(result::or_else(Err("x"), |e| Ok(e + "!")), Ok("x!"))
+    assert_eq(result::or_else(Ok(2), |e| Ok(0)), Ok(2))
+    assert_eq(result::map_or(Ok(3), 0, |x| x * 2), 6)
+    assert_eq(result::map_or(Err("x"), 0, |x| x * 2), 0)
+    assert_eq(result::fold(Ok(3), |v| "ok " + str(v), |e| "err " + e), "ok 3")
+    assert_eq(result::fold(Err("x"), |v| "ok " + str(v), |e| "err " + e), "err x")
+    assert(result::contains(Ok(1), 1))
+    assert(!result::contains(Err(1), 1))
+}
+
+fn test_kumpul_dan_pisah() {
+    assert_eq(result::all([Ok(1), Ok(2)]), Ok([1, 2]))
+    assert_eq(result::all([Ok(1), Err("b"), Err("c")]), Err("b"))
+    assert_eq(result::all([]), Ok([]))
+    assert_eq(result::partition([Ok(1), Err("a"), Ok(2)]), ([1, 2], ["a"]))
+}
+
+fn test_flatten_cuma_satu_lapis() {
+    assert_eq(result::flatten(Ok(Ok(5))), Ok(5))
+    assert_eq(result::flatten(Ok(Err("d"))), Err("d"))
+    assert_eq(result::flatten(Err("l")), Err("l"))
+    assert(tangkap(|| result::flatten(Ok(5))).is_err())
+}

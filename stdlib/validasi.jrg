@@ -1,0 +1,168 @@
+package std_validasi
+
+// `validasi` — memeriksa BENTUK email, URL, nomor telepon Indonesia, NIK dan NPWP.
+// Tiap fungsi menjawab `Ok(bentuk_baku)` atau `Err(alasan)`; alasannya menyebut bagian yang salah.
+// Yang diperiksa cuma bentuk: NIK yang lolos belum tentu terdaftar, email yang lolos belum tentu bisa dikirimi.
+
+fn _angka(c) { return c >= '0' && c <= '9' }
+fn _huruf(c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') }
+
+fn _teks(siapa, s) {
+    if typeof(s) != "string" {
+        panik(siapa + ": butuh teks, dapat `" + typeof(s) + "`")
+    }
+}
+
+fn _semua_angka(s) {
+    for _, c in s {
+        if !_angka(c) { return false }
+    }
+    return true
+}
+
+/// Satu label domain: 1–63 huruf/angka/`-`, tidak diawali atau diakhiri `-`.
+fn _label_sah(l) {
+    if len(l) == 0 { return Err("ada label kosong (titik dobel atau di tepi)") }
+    if len(l) > 63 { return Err("label `" + l + "` lebih dari 63 karakter") }
+    if str::starts_with(l, "-") || str::ends_with(l, "-") {
+        return Err("label `" + l + "` diawali atau diakhiri `-`")
+    }
+    for _, c in l {
+        if !(_huruf(c) || _angka(c) || c == '-') {
+            return Err("label `" + l + "` memuat `" + str(c) + "` (cuma huruf ASCII, angka, `-`)")
+        }
+    }
+    return Ok(l)
+}
+
+fn _domain_sah(d) {
+    if len(d) > 253 { return Err("domain lebih dari 253 karakter") }
+    let label = str::split(d, ".")
+    if len(label) < 2 { return Err("domain `" + d + "` tanpa titik (butuh mis. `contoh.id`)") }
+    for _, l in label {
+        let r = _label_sah(l)
+        if r.is_err() { return r }
+    }
+    let tld = label[len(label) - 1]
+    if len(tld) < 2 { return Err("akhiran domain `" + tld + "` kurang dari 2 huruf") }
+    for _, c in tld {
+        if !_huruf(c) { return Err("akhiran domain `" + tld + "` harus huruf saja") }
+    }
+    return Ok(str::lower(d))
+}
+
+const _LOKAL_LAIN = "!#$%&'*+/=?^_`{|}~-."
+
+/// Email bentuk umum (`nama@domain.tld`, tanpa kutip dan tanpa IP literal). Domain dikecilkan, bagian lokal tidak.
+pub fn email(s) {
+    _teks("validasi::email", s)
+    if len(s) > 254 { return Err("email lebih dari 254 karakter") }
+    let bagian = str::split(s, "@")
+    if len(bagian) != 2 { return Err("email harus punya tepat satu `@`, ada " + str(len(bagian) - 1)) }
+    let lokal = bagian[0]
+    if len(lokal) == 0 { return Err("bagian sebelum `@` kosong") }
+    if len(lokal) > 64 { return Err("bagian sebelum `@` lebih dari 64 karakter") }
+    if str::starts_with(lokal, ".") || str::ends_with(lokal, ".") || str::contains(lokal, "..") {
+        return Err("bagian sebelum `@` tidak boleh diawali/diakhiri `.` atau memuat `..`")
+    }
+    for _, c in lokal {
+        if !(_huruf(c) || _angka(c) || str::contains(_LOKAL_LAIN, str(c))) {
+            return Err("bagian sebelum `@` memuat `" + str(c) + "`")
+        }
+    }
+    let d = _domain_sah(bagian[1])
+    if d.is_err() { return d }
+    return Ok(lokal + "@" + d.unwrap())
+}
+
+/// URL lewat `url::parse`, skemanya harus salah satu dari `skema` dan host tidak kosong. Menjawab dict uraiannya.
+pub fn url(s, skema = ["http", "https"]) {
+    _teks("validasi::url", s)
+    let r = url::parse(s)
+    if r.is_err() { return r }
+    let u = r.unwrap()
+    if !arr::contains(skema, u["skema"]) {
+        return Err("skema `" + u["skema"] + "` tidak diizinkan (yang boleh: " + str::join(skema, ", ") + ")")
+    }
+    if !dict::has(u, "host") || u["host"] == "" { return Err("URL tanpa host") }
+    return Ok(u)
+}
+
+/// Nomor telepon Indonesia (`0812-3456-7890`, `+62 812 3456 7890`, `(021) 555 1234`) ke bentuk `+62…`.
+/// Pemisah yang diterima: spasi, `-`, `.`, dan kurung di sekitar kode wilayah.
+pub fn telepon(s) {
+    _teks("validasi::telepon", s)
+    var d = ""
+    var i = 0
+    for _, c in s {
+        if _angka(c) { d = d + str(c) }
+        else if c == '+' && i == 0 { d = d + "+" }
+        else if !(c == ' ' || c == '-' || c == '.' || c == '(' || c == ')') {
+            return Err("nomor memuat `" + str(c) + "`")
+        }
+        i = i + 1
+    }
+    var nsn = ""
+    if str::starts_with(d, "+62") { nsn = d[3:len(d)] }
+    else if str::starts_with(d, "62") { nsn = d[2:len(d)] }
+    else if str::starts_with(d, "0") { nsn = d[1:len(d)] }
+    else if str::starts_with(d, "+") { return Err("kode negara bukan +62") }
+    else { return Err("nomor harus diawali 0, 62 atau +62") }
+    if str::starts_with(nsn, "0") { return Err("sesudah kode negara tidak boleh ada 0 lagi") }
+    if len(nsn) < 8 || len(nsn) > 12 {
+        return Err("panjang nomor tanpa awalan " + str(len(nsn)) + " angka (yang sah 8 sampai 12)")
+    }
+    return Ok("+62" + nsn)
+}
+
+/// NIK: 16 angka, kode provinsi 11–94, tanggal lahir (perempuan +40 di harinya), bulan 01–12, nomor urut bukan 0000.
+/// Menjawab `dict { provinsi, kabupaten, kecamatan, hari, bulan, tahun2, kelamin, urut }`.
+pub fn nik(s) {
+    _teks("validasi::nik", s)
+    if len(s) != 16 { return Err("NIK harus 16 angka, ini " + str(len(s)) + " karakter") }
+    if !_semua_angka(s) { return Err("NIK cuma boleh angka") }
+    let prov = int(s[0:2])
+    if prov < 11 || prov > 94 { return Err("kode provinsi `" + s[0:2] + "` di luar 11–94") }
+    var hari = int(s[6:8])
+    var kelamin = "L"
+    if hari > 40 {
+        hari = hari - 40
+        kelamin = "P"
+    }
+    if hari < 1 || hari > 31 { return Err("tanggal lahir `" + s[6:8] + "` tidak sah (01–31, perempuan 41–71)") }
+    let bulan = int(s[8:10])
+    if bulan < 1 || bulan > 12 { return Err("bulan lahir `" + s[8:10] + "` tidak sah (01–12)") }
+    if s[12:16] == "0000" { return Err("nomor urut `0000` tidak sah") }
+    return Ok(dict { provinsi: s[0:2], kabupaten: s[2:4], kecamatan: s[4:6], hari: hari, bulan: bulan,
+                     tahun2: s[10:12], kelamin: kelamin, urut: s[12:16] })
+}
+
+/// NPWP: 15 angka (lama, boleh berbentuk `12.345.678.9-012.345`) atau 16 angka (NIK sebagai NPWP).
+/// Menjawab angkanya saja. Tanda baca cuma diterima di posisi bentuk bakunya.
+pub fn npwp(s) {
+    _teks("validasi::npwp", s)
+    var d = s
+    if len(s) == 20 {
+        let pola = "XX.XXX.XXX.X-XXX.XXX"
+        var i = 0
+        d = ""
+        for _, c in s {
+            let p = pola[i]
+            if p == 'X' {
+                if !_angka(c) { return Err("NPWP memuat `" + str(c) + "` di posisi angka " + str(i + 1)) }
+                d = d + str(c)
+            } else if c != p {
+                return Err("NPWP berbentuk `" + pola + "`, posisi " + str(i + 1) + " harus `" + str(p) + "`")
+            }
+            i = i + 1
+        }
+    } else if !_semua_angka(s) {
+        return Err("NPWP harus 15/16 angka, atau berbentuk `XX.XXX.XXX.X-XXX.XXX`")
+    }
+    if len(d) != 15 && len(d) != 16 { return Err("NPWP harus 15 atau 16 angka, ini " + str(len(d))) }
+    if len(d) == 16 {
+        let r = nik(d)
+        if r.is_err() { return Err("NPWP 16 angka adalah NIK: " + r.unwrap_err()) }
+    }
+    return Ok(d)
+}

@@ -1,0 +1,140 @@
+package std_rentang
+
+// `rentang` — rentang bilangan bulat setengah terbuka `[awal, akhir)` dan himpunan rentang yang dinormalkan
+// (terurut, tidak tumpang-tindih, tidak bersebelahan). Setengah terbuka supaya `[0, 5) + [5, 9)` = `[0, 9)` tanpa ±1.
+
+/// Rentang `[awal, akhir)`; buat lewat `baru` supaya `awal <= akhir` terjamin.
+pub struct Rentang {
+    pub awal: int,
+    pub akhir: int,
+}
+
+/// Himpunan rentang dalam bentuk baku: `isi` terurut, tiap rentang tidak kosong, tidak bersentuhan satu sama lain.
+pub struct Himpunan {
+    pub isi: []Rentang,
+}
+
+/// Rentang `[awal, akhir)`; `awal > akhir` gagal keras, `awal == akhir` rentang kosong.
+pub fn baru(awal: int, akhir: int) -> Rentang {
+    if awal > akhir { panik("rentang::baru: awal " + str(awal) + " lebih besar dari akhir " + str(akhir)) }
+    return Rentang { awal: awal, akhir: akhir }
+}
+
+impl Rentang {
+    /// Banyak bilangan di dalamnya.
+    pub fn panjang(self) -> int { return self.akhir - self.awal }
+
+    /// Apakah tidak memuat apa pun.
+    pub fn kosong(self) -> bool { return self.awal == self.akhir }
+
+    /// Apakah `x` di dalamnya (`awal <= x < akhir`).
+    pub fn memuat(self, x: int) -> bool { return x >= self.awal && x < self.akhir }
+
+    /// Teks `[awal, akhir)`.
+    pub fn to_string(self) -> string { return "[" + str(self.awal) + ", " + str(self.akhir) + ")" }
+}
+
+fn _urut(xs: []Rentang) -> []Rentang {
+    return arr::sort_by(xs, |a: Rentang, b: Rentang| a.awal != b.awal $ a.awal - b.awal : a.akhir - b.akhir)
+}
+
+fn _normal(xs: []Rentang) -> Himpunan {
+    var hasil: []Rentang = []
+    for _, r in _urut(xs) {
+        if r.awal == r.akhir { continue }
+        let n = len(hasil)
+        if n > 0 && r.awal <= hasil[n - 1].akhir {
+            if r.akhir > hasil[n - 1].akhir { hasil[n - 1] = Rentang { awal: hasil[n - 1].awal, akhir: r.akhir } }
+        } else {
+            hasil = hasil + [r]
+        }
+    }
+    return Himpunan { isi: hasil }
+}
+
+/// Himpunan dari daftar rentang apa pun: diurutkan, yang tumpang-tindih atau bersebelahan digabung, yang kosong dibuang.
+pub fn himpunan(daftar: []Rentang) -> Himpunan { return _normal(daftar) }
+
+/// Himpunan kosong.
+pub fn kosong() -> Himpunan {
+    let isi: []Rentang = []
+    return Himpunan { isi: isi }
+}
+
+impl Himpunan {
+    /// Gabungan (`a ∪ b`).
+    pub fn gabung(self, b: Himpunan) -> Himpunan { return _normal(self.isi + b.isi) }
+
+    /// Irisan (`a ∩ b`), lewat dua penunjuk — linear dalam jumlah rentang.
+    pub fn irisan(self, b: Himpunan) -> Himpunan {
+        var hasil: []Rentang = []
+        var i = 0
+        var j = 0
+        while i < len(self.isi) && j < len(b.isi) {
+            let x = self.isi[i]
+            let y = b.isi[j]
+            let a = math::max(x.awal, y.awal)
+            let z = math::min(x.akhir, y.akhir)
+            if a < z { hasil = hasil + [Rentang { awal: a, akhir: z }] }
+            if x.akhir < y.akhir { i = i + 1 } else { j = j + 1 }
+        }
+        return Himpunan { isi: hasil }
+    }
+
+    /// Selisih (`a \ b`): bagian `a` yang tidak ada di `b`.
+    pub fn kurang(self, b: Himpunan) -> Himpunan {
+        var hasil: []Rentang = []
+        var j = 0
+        for _, x in self.isi {
+            var mulai = x.awal
+            while j < len(b.isi) && b.isi[j].akhir <= mulai { j = j + 1 }
+            var k = j
+            while k < len(b.isi) && b.isi[k].awal < x.akhir {
+                if b.isi[k].awal > mulai { hasil = hasil + [Rentang { awal: mulai, akhir: b.isi[k].awal }] }
+                if b.isi[k].akhir > mulai { mulai = b.isi[k].akhir }
+                k = k + 1
+            }
+            if mulai < x.akhir { hasil = hasil + [Rentang { awal: mulai, akhir: x.akhir }] }
+        }
+        return Himpunan { isi: hasil }
+    }
+
+    /// Apakah `x` di salah satu rentangnya (pencarian biner).
+    pub fn memuat(self, x: int) -> bool {
+        var lo = 0
+        var hi = len(self.isi)
+        while lo < hi {
+            let m = (lo + hi) / 2
+            if self.isi[m].akhir <= x { lo = m + 1 } else { hi = m }
+        }
+        return lo < len(self.isi) && self.isi[lo].awal <= x
+    }
+
+    /// Jumlah seluruh bilangan di dalamnya.
+    pub fn total(self) -> int {
+        var n = 0
+        for _, r in self.isi { n = n + r.akhir - r.awal }
+        return n
+    }
+
+    /// Celah di antara rentang-rentangnya (komplemen di dalam `[awal pertama, akhir terakhir)`).
+    pub fn celah(self) -> Himpunan {
+        var hasil: []Rentang = []
+        var k = 1
+        while k < len(self.isi) {
+            hasil = hasil + [Rentang { awal: self.isi[k - 1].akhir, akhir: self.isi[k].awal }]
+            k = k + 1
+        }
+        return Himpunan { isi: hasil }
+    }
+
+    /// Kait `==`: rentang yang sama persis (bentuk baku, jadi sama arti = sama isi).
+    pub fn eq(self, b: Himpunan) -> bool { return self.isi == b.isi }
+
+    /// Teks `{[0, 3), [5, 9)}`.
+    pub fn to_string(self) -> string {
+        var bagian: []string = []
+        for _, r in self.isi { bagian = bagian + [r.to_string()] }
+        return "{" + str::join(bagian, ", ") + "}"
+    }
+}

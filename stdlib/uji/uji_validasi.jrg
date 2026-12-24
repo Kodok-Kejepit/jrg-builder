@@ -1,0 +1,67 @@
+package main
+import "std/validasi"
+
+fn galat(r) { return r.unwrap_err() }
+
+fn test_email() {
+    assert_eq(validasi::email("Budi.S@Contoh.CO.id").unwrap(), "Budi.S@contoh.co.id")
+    assert_eq(validasi::email("a+tag@x.io").unwrap(), "a+tag@x.io")
+    assert(str::contains(galat(validasi::email("tanpa-at")), "tepat satu `@`"))
+    assert(str::contains(galat(validasi::email("a@b@c.id")), "ada 2"))
+    assert(str::contains(galat(validasi::email("@x.id")), "kosong"))
+    assert(str::contains(galat(validasi::email("a..b@x.id")), "`..`"))
+    assert(str::contains(galat(validasi::email("a b@x.id")), "memuat ` `"))
+    assert(str::contains(galat(validasi::email("a@localhost")), "tanpa titik"))
+    assert(str::contains(galat(validasi::email("a@x..id")), "label kosong"))
+    assert(str::contains(galat(validasi::email("a@-x.id")), "diawali atau diakhiri `-`"))
+    assert(str::contains(galat(validasi::email("a@x.i")), "kurang dari 2"))
+    assert(str::contains(galat(validasi::email("a@x.c0m")), "huruf saja"))
+    assert(tangkap(|| validasi::email(5)).is_err())
+}
+
+fn test_url() {
+    assert_eq(validasi::url("https://jrg-lang.org/a").unwrap()["host"], "jrg-lang.org")
+    assert(str::contains(galat(validasi::url("ftp://x.id/")), "skema `ftp`"))
+    assert(validasi::url("ftp://x.id/", ["ftp"]).is_ok())
+    assert(validasi::url("https://a b.id").is_err())
+}
+
+fn test_telepon() {
+    assert_eq(validasi::telepon("0812-3456-7890").unwrap(), "+6281234567890")
+    assert_eq(validasi::telepon("+62 812 3456 7890").unwrap(), "+6281234567890")
+    assert_eq(validasi::telepon("6281234567890").unwrap(), "+6281234567890")
+    assert_eq(validasi::telepon("(021) 555 1234").unwrap(), "+62215551234")
+    assert(str::contains(galat(validasi::telepon("+1 555 1234")), "+62"))
+    assert(str::contains(galat(validasi::telepon("812345678")), "diawali 0"))
+    assert(str::contains(galat(validasi::telepon("+62 0812 345 678")), "0 lagi"))
+    assert(str::contains(galat(validasi::telepon("0812")), "8 sampai 12"))
+    assert(str::contains(galat(validasi::telepon("0812-34x6-7890")), "memuat `x`"))
+    assert(str::contains(galat(validasi::telepon("0812+3456")), "memuat `+`"))
+}
+
+fn test_nik() {
+    let l = validasi::nik("3171011708450001").unwrap()
+    assert_eq(l["provinsi"], "31")
+    assert_eq(l["hari"], 17)
+    assert_eq(l["bulan"], 8)
+    assert_eq(l["kelamin"], "L")
+    assert_eq(validasi::nik("3171015708450002").unwrap()["kelamin"], "P")
+    assert_eq(validasi::nik("3171015708450002").unwrap()["hari"], 17)
+    assert(str::contains(galat(validasi::nik("317101170845")), "16 angka"))
+    assert(str::contains(galat(validasi::nik("317101170845000x")), "cuma boleh angka"))
+    assert(str::contains(galat(validasi::nik("0171011708450001")), "provinsi"))
+    assert(str::contains(galat(validasi::nik("3171013508450001")), "tanggal lahir"))
+    assert(str::contains(galat(validasi::nik("3171011713450001")), "bulan lahir"))
+    assert(str::contains(galat(validasi::nik("3171011708450000")), "0000"))
+}
+
+fn test_npwp() {
+    assert_eq(validasi::npwp("12.345.678.9-012.345").unwrap(), "123456789012345")
+    assert_eq(validasi::npwp("123456789012345").unwrap(), "123456789012345")
+    assert_eq(validasi::npwp("3171011708450001").unwrap(), "3171011708450001")
+    assert(str::contains(galat(validasi::npwp("12.345.678.9.012.345")), "posisi 13"))
+    assert(str::contains(galat(validasi::npwp("12.345.678.9-012.34x")), "posisi angka 20"))
+    assert(str::contains(galat(validasi::npwp("1234")), "15 atau 16"))
+    assert(str::contains(galat(validasi::npwp("12-345")), "15/16 angka"))
+    assert(str::contains(galat(validasi::npwp("0071011708450001")), "adalah NIK"))
+}

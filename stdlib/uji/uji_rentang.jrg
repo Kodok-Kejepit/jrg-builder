@@ -1,0 +1,45 @@
+package main
+import "std/rentang"
+
+fn r(a: int, b: int) -> rentang::Rentang { return rentang::baru(a, b) }
+
+fn h(xs: []rentang::Rentang) -> rentang::Himpunan { return rentang::himpunan(xs) }
+
+fn test_rentang() {
+    let x = r(2, 7)
+    assert_eq(x.panjang(), 5)
+    assert(x.memuat(2))
+    assert(!x.memuat(7))
+    assert(r(3, 3).kosong())
+    assert_eq(x.to_string(), "[2, 7)")
+    assert(str::contains(tangkap(|| rentang::baru(5, 1)).unwrap_err().pesan, "lebih besar"))
+}
+
+fn test_normal() {
+    let a = h([r(5, 9), r(0, 3), r(2, 4), r(9, 10), r(20, 20)])
+    assert_eq(a.to_string(), "{[0, 4), [5, 10)}")
+    assert_eq(a.total(), 9)
+    assert_eq(rentang::kosong().to_string(), "{}")
+    assert_eq(h([r(0, 10), r(2, 3)]).to_string(), "{[0, 10)}")
+}
+
+fn test_operasi() {
+    let a = h([r(0, 10), r(20, 30)])
+    let b = h([r(5, 25), r(28, 40)])
+    assert_eq(a.gabung(b).to_string(), "{[0, 40)}")
+    assert_eq(a.irisan(b).to_string(), "{[5, 10), [20, 25), [28, 30)}")
+    assert_eq(a.kurang(b).to_string(), "{[0, 5), [25, 28)}")
+    assert_eq(b.kurang(a).to_string(), "{[10, 20), [30, 40)}")
+    assert_eq(a.celah().to_string(), "{[10, 20)}")
+    assert_eq(a.kurang(a).to_string(), "{}")
+    assert_eq(a.irisan(rentang::kosong()).to_string(), "{}")
+    assert(a == h([r(20, 30), r(0, 5), r(5, 10)]))
+    assert(a != b)
+}
+
+fn test_memuat() {
+    let a = h([r(0, 3), r(10, 12), r(-8, -5)])
+    for _, x in [-8, -6, 0, 2, 10, 11] { assert(a.memuat(x)) }
+    for _, x in [-9, -5, 3, 9, 12, 100] { assert(!a.memuat(x)) }
+    assert(!rentang::kosong().memuat(0))
+}

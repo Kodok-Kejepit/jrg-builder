@@ -1,0 +1,25 @@
+package std_relatif
+
+// `relatif` — selisih waktu sebagai teks Indonesia: "baru saja", "5 menit lalu", "2 jam lagi", "3 tahun lalu".
+// Dibulatkan ke BAWAH di satuan terbesar yang muat, jadi "1 jam lalu" tidak pernah berarti 59 menit.
+
+/// Ambang "baru saja"/"sebentar lagi", dalam detik.
+pub const SEKARANG = 10
+
+const _SATUAN = ["tahun", "bulan", "minggu", "hari", "jam", "menit", "detik"]
+const _DETIK = [31536000, 2592000, 604800, 86400, 3600, 60, 1]
+
+/// Teks untuk selisih `detik` = SASARAN − SEKARANG: negatif = lampau ("5 menit lalu"), positif = mendatang
+/// ("5 menit lagi"), `|detik| < SEKARANG` = "baru saja" / "sebentar lagi". Tahun = 365 hari, bulan = 30 hari.
+pub fn teks(detik: int) -> string {
+    let lampau = detik < 0
+    // Tanpa `-detik`: bilangan 64 bit terkecil tidak punya lawan, jadi pembanding dan bagi dikerjakan di sisi tandanya.
+    if detik > -SEKARANG && detik < SEKARANG { return lampau || detik == 0 $ "baru saja" : "sebentar lagi" }
+    var k = 0
+    while (lampau && detik > -_DETIK[k]) || (!lampau && detik < _DETIK[k]) { k = k + 1 }
+    let jumlah = lampau $ -(detik / _DETIK[k]) : detik / _DETIK[k]
+    return str(jumlah) + " " + _SATUAN[k] + (lampau $ " lalu" : " lagi")
+}
+
+/// Teks untuk cap waktu unix `sasaran` dilihat dari cap waktu `kini` (keduanya detik).
+pub fn antara(sasaran: int, kini: int) -> string { return teks(sasaran - kini) }

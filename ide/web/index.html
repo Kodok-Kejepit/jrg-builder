@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="id" data-mode="dark" data-tema="mint" data-varian="">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#1A1E24">
+<title>JRG IDE</title>
+<link rel="icon" href="/web/aset/logo.png">
+<link rel="preload" href="/web/aset/huruf/jetbrains-mono-400-600-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/web/aset/huruf/plus-jakarta-sans-400-800-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/web/aset/huruf/chakra-petch-600-latin.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+/* Layar pembuka (JRG IDE / JRG IDE++, dari data-varian yang ditulis pelayan): di sini, bukan di berkas CSS,
+   supaya tampil di gambar pertama. Cuma opacity, transform dan clip-path yang bergerak. */
+#pembuka { position: fixed; inset: 0; z-index: 2147483000; background: #000; overflow: hidden; display: flex; align-items: center;
+  justify-content: center; contain: strict; transition: opacity .6s cubic-bezier(.4, 0, .2, 1), visibility 0s .62s; }
+#pembuka.keluar { opacity: 0; visibility: hidden; pointer-events: none; }
+#pembuka .pb-isi { position: relative; width: min(96vw, 720px); aspect-ratio: 1296 / 990; transition: transform .7s cubic-bezier(.2, .8, .2, 1); }
+#pembuka.keluar .pb-isi { transform: scale(1.07); }
+#pembuka .pb-latar, #pembuka .pb-teks, #pembuka .pb-kilau { position: absolute; inset: 0; background: center / 100% 100% no-repeat; }
+#pembuka .pb-latar { background-image: url(/web/aset/pembuka-ide-latar.jpg); opacity: 0; transform: scale(1.14);
+  animation: pb-latar 2s cubic-bezier(.2, .7, .2, 1) forwards; }
+#pembuka .pb-teks { background-image: url(/web/aset/pembuka-ide-teks.png); clip-path: inset(0 100% 0 0);
+  animation: pb-teks .9s cubic-bezier(.65, 0, .25, 1) .25s forwards; }
+#pembuka .pb-kilau { -webkit-mask: url(/web/aset/pembuka-ide-teks.png) center / 100% 100% no-repeat; mask: url(/web/aset/pembuka-ide-teks.png) center / 100% 100% no-repeat;
+  background: linear-gradient(105deg, transparent 42%, rgba(150, 215, 255, .95) 49%, #fff 50%, rgba(190, 150, 255, .95) 51%, transparent 58%) 120% 0 / 300% 100% no-repeat;
+  animation: pb-kilau 1.1s cubic-bezier(.4, 0, .2, 1) 1.05s forwards; }
+#pembuka .pb-sinar { position: absolute; left: 4%; right: 4%; top: 49%; height: 2px; border-radius: 2px; transform: scaleX(0); opacity: 0;
+  background: radial-gradient(closest-side, #fff, rgba(120, 180, 255, .9) 35%, rgba(150, 90, 255, .5) 70%, transparent);
+  box-shadow: 0 0 18px 2px rgba(110, 140, 255, .55); animation: pb-sinar 1.3s cubic-bezier(.2, .8, .2, 1) .1s forwards; }
+#pembuka .pb-debu { position: absolute; left: 0; top: 0; width: 2px; height: 2px; border-radius: 50%; opacity: 0;
+  animation: pb-debu 2.8s ease-in-out .3s infinite alternate; }
+#pembuka .pb-debu.b { width: 1px; height: 1px; animation-delay: 1.1s; animation-duration: 2.2s; }
+#pembuka .pb-bawah { position: absolute; left: 0; right: 0; bottom: calc(9vh + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column;
+  align-items: center; gap: 12px; opacity: 0; animation: pb-muncul .7s ease-out .55s forwards; }
+#pembuka .pb-jalur { position: relative; width: 132px; height: 2px; border-radius: 2px; overflow: hidden; background: rgba(255, 255, 255, .08); }
+#pembuka .pb-jalur i { position: absolute; top: 0; bottom: 0; width: 45%; border-radius: 2px; background: linear-gradient(90deg, transparent, #3ca8ff, #8b4dff, transparent);
+  animation: pb-jalur 1.25s cubic-bezier(.45, 0, .55, 1) infinite; }
+#pembuka .pb-moto { font: 600 12px/1 'Chakra Petch', system-ui, sans-serif; letter-spacing: .32em; text-transform: uppercase; color: rgba(200, 212, 255, .62); padding-left: .32em; }
+#pembuka .pb-moto::before { content: 'Tulis · Jalankan · Bungkus'; }
+[data-varian="terminal"] #pembuka .pb-latar { background-image: url(/web/aset/pembuka-plus-latar.jpg); }
+[data-varian="terminal"] #pembuka .pb-teks { background-image: url(/web/aset/pembuka-plus-teks.png); }
+[data-varian="terminal"] #pembuka .pb-kilau { -webkit-mask-image: url(/web/aset/pembuka-plus-teks.png); mask-image: url(/web/aset/pembuka-plus-teks.png); }
+[data-varian="terminal"] #pembuka .pb-moto::before { content: 'Terminal · Linux · Native'; }
+/* JRG IDE++: prompt diketik, garis cahaya melesat dari tengah, kilat dan gelombang, kabut terbuka melingkar, tulisan
+   tersambung dari dua warna yang bergeser (glitch), lalu kilau. Menutup seperti layar CRT dimatikan. */
+#pembuka .pb-plus { display: none; }
+[data-varian="terminal"] #pembuka .pb-plus { display: block; }
+[data-varian="terminal"] #pembuka { clip-path: inset(0 0 0 0); }
+[data-varian="terminal"] #pembuka.keluar { opacity: 1; clip-path: inset(50% 0 50% 0); transition: clip-path .5s cubic-bezier(.7, 0, .3, 1), visibility 0s .52s; }
+[data-varian="terminal"] #pembuka.keluar .pb-isi { transform: scale(1.18, .6); transition-duration: .5s; }
+[data-varian="terminal"] #pembuka .pb-latar { mix-blend-mode: screen; opacity: 1; transform: scale(1.35); clip-path: circle(0% at 50% 50%);
+  animation: pb2-latar 1.7s cubic-bezier(.16, 1, .3, 1) .95s forwards; }
+[data-varian="terminal"] #pembuka .pb-teks { clip-path: none; opacity: 0; animation: pb2-teks .75s 1.2s forwards; }
+[data-varian="terminal"] #pembuka .pb-kilau { animation-delay: 2s; }
+[data-varian="terminal"] #pembuka .pb-sinar { animation-delay: 1.05s; }
+[data-varian="terminal"] #pembuka .pb-bawah { animation-delay: 1.6s; }
+#pembuka .pb-prompt { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); white-space: nowrap;
+  font: 500 15px/1 'JetBrains Mono', ui-monospace, monospace; color: #9fe3ff; text-shadow: 0 0 12px rgba(80, 180, 255, .7);
+  animation: pb2-prompt-pergi .3s cubic-bezier(.5, 0, .9, .5) .68s forwards; }
+#pembuka .pb-prompt b { font-weight: 500; color: #b48cff; }
+#pembuka .pb-prompt span { display: inline-block; overflow: hidden; vertical-align: bottom; width: 0; animation: pb2-ketik .45s steps(9, end) .1s forwards; }
+#pembuka .pb-prompt::after { content: ''; display: inline-block; width: .6em; height: 1.05em; margin-left: 2px; vertical-align: -.15em;
+  background: #9fe3ff; box-shadow: 0 0 10px #4fb4ff; animation: pb2-kedip .5s steps(1) infinite; }
+#pembuka .pb-warp { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
+#pembuka .pb-warp i { position: absolute; left: 0; top: -1px; width: var(--l, 30vmin); height: 2px; transform-origin: 0 50%; opacity: 0;
+  background: linear-gradient(90deg, transparent, var(--w, rgba(120, 190, 255, .9)), #fff); border-radius: 2px;
+  animation: pb2-warp .75s cubic-bezier(.55, 0, .9, .45) calc(.7s + var(--d, 0s)) forwards; }
+#pembuka .pb-kilat { position: absolute; inset: 0; opacity: 0; mix-blend-mode: screen; background: radial-gradient(circle at 50% 50%, rgba(235, 240, 255, .95), rgba(110, 120, 255, .35) 35%, transparent 70%);
+  animation: pb2-kilat .7s ease-out 1.08s forwards; }
+#pembuka .pb-gelombang { position: absolute; left: 50%; top: 50%; width: 40vmin; height: 40vmin; margin: -20vmin 0 0 -20vmin; border-radius: 50%;
+  border: 2px solid rgba(165, 180, 255, .95); box-shadow: 0 0 34px rgba(110, 120, 255, .8), inset 0 0 30px rgba(140, 90, 255, .6); opacity: 0; transform: scale(0);
+  animation: pb2-gel 1s cubic-bezier(.1, .8, .2, 1) 1.1s forwards; }
+#pembuka .pb-gelombang.b { border-color: rgba(80, 200, 255, .8); animation-delay: 1.25s; animation-duration: 1.2s; }
+#pembuka .pb-g { position: absolute; inset: 0; opacity: 0; mix-blend-mode: screen;
+  -webkit-mask: url(/web/aset/pembuka-plus-teks.png) center / 100% 100% no-repeat; mask: url(/web/aset/pembuka-plus-teks.png) center / 100% 100% no-repeat; }
+#pembuka .pb-g.c { background: #19e3ff; animation: pb2-g-c .8s cubic-bezier(.2, .8, .2, 1) 1.17s forwards; }
+#pembuka .pb-g.m { background: #ff3df2; animation: pb2-g-m .8s cubic-bezier(.2, .8, .2, 1) 1.17s forwards; }
+#pembuka .pb-garis { position: absolute; inset: 0; pointer-events: none; opacity: 0; animation: pb-muncul .6s ease-out 1.35s forwards;
+  background: repeating-linear-gradient(0deg, rgba(150, 190, 255, .045) 0 1px, transparent 1px 3px); }
+#pembuka .pb-garis::after { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 18vh; transform: translateY(-20vh);
+  background: linear-gradient(transparent, rgba(120, 170, 255, .07), transparent); animation: pb2-pindai 2.6s linear 1.2s infinite; }
+@keyframes pb2-ketik { to { width: 9ch; } }
+@keyframes pb2-kedip { 50% { opacity: 0; } }
+@keyframes pb2-prompt-pergi { to { opacity: 0; transform: translate(-50%, -50%) scale(.6); } }
+@keyframes pb2-warp { 0% { opacity: 0; transform: rotate(var(--a)) translateX(1vmin) scaleX(.04); } 30% { opacity: 1; }
+  100% { opacity: 0; transform: rotate(var(--a)) translateX(78vmin) scaleX(1); } }
+@keyframes pb2-kilat { 0% { opacity: 0; } 12% { opacity: .85; } 100% { opacity: 0; } }
+@keyframes pb2-gel { 0% { opacity: 1; transform: scale(0); } 100% { opacity: 0; transform: scale(3.4); } }
+@keyframes pb2-latar { to { transform: scale(1); clip-path: circle(80% at 50% 50%); } }
+@keyframes pb2-teks {
+  0% { opacity: 0; } 8% { opacity: .9; clip-path: inset(32% 0 41% 0); transform: translateX(-9px); }
+  16% { opacity: .2; clip-path: inset(62% 0 8% 0); transform: translateX(7px); } 26% { opacity: 1; clip-path: inset(0 0 56% 0); transform: translateX(-4px); }
+  36% { opacity: .5; clip-path: inset(44% 0 0 0); transform: translateX(3px); } 48% { opacity: 1; clip-path: inset(0 0 0 0); transform: none; }
+  100% { opacity: 1; clip-path: inset(0 0 0 0); transform: none; } }
+[data-varian="terminal"] #pembuka .pb-teks { animation-timing-function: steps(1, end); }
+@keyframes pb2-g-c { 0% { opacity: 0; transform: translate(-22px, 3px); } 15% { opacity: .95; } 70% { opacity: .6; transform: translate(-2px, 0); } 100% { opacity: 0; transform: none; } }
+@keyframes pb2-g-m { 0% { opacity: 0; transform: translate(22px, -3px); } 15% { opacity: .95; } 70% { opacity: .6; transform: translate(2px, 0); } 100% { opacity: 0; transform: none; } }
+@keyframes pb2-pindai { to { transform: translateY(105vh); } }
+/* Muat ulang dalam satu sesi: logonya langsung utuh, cuma pudar singkat. */
+html #pembuka.cepat .pb-latar, html #pembuka.cepat .pb-teks { animation: none; opacity: 1; transform: none; clip-path: none; }
+html #pembuka.cepat .pb-kilau, html #pembuka.cepat .pb-sinar, html #pembuka.cepat .pb-debu, html #pembuka.cepat .pb-bawah, html #pembuka.cepat .pb-plus { display: none; }
+@keyframes pb-latar { 0% { opacity: 0; transform: scale(1.14); } 45% { opacity: 1; } 100% { opacity: 1; transform: scale(1); } }
+@keyframes pb-teks { to { clip-path: inset(0 0 0 0); } }
+@keyframes pb-kilau { to { background-position: -20% 0; } }
+@keyframes pb-sinar { 0% { transform: scaleX(0); opacity: 0; } 35% { opacity: 1; } 100% { transform: scaleX(1); opacity: .28; } }
+@keyframes pb-debu { from { opacity: .15; transform: translateY(0); } to { opacity: .9; transform: translateY(-1.2vh); } }
+@keyframes pb-muncul { to { opacity: 1; } }
+@keyframes pb-jalur { from { transform: translateX(-110%); } to { transform: translateX(260%); } }
+.app.masuk { animation: app-masuk .7s cubic-bezier(.2, .8, .2, 1); }
+@keyframes app-masuk { from { opacity: 0; transform: scale(.985); } }
+@media (prefers-reduced-motion: reduce) {
+  #pembuka *, .app.masuk { animation: none !important; }
+  html #pembuka .pb-latar, html #pembuka .pb-teks, html #pembuka .pb-bawah { opacity: 1; transform: none; clip-path: none; }
+  html #pembuka .pb-kilau, html #pembuka .pb-sinar, html #pembuka .pb-debu, html #pembuka .pb-plus { display: none; }
+  html #pembuka.keluar { clip-path: none; opacity: 0; }
+}
+</style>
+<link rel="stylesheet" href="/web/css/token.css">
+<link rel="stylesheet" href="/web/css/penyunting.css">
+<link rel="stylesheet" href="/web/css/ide.css">
+<link rel="stylesheet" href="/web/css/terminal.css">
+</head>
+<body>
+<div id="pembuka" aria-hidden="true"><div class="pb-warp pb-plus"></div>
+<div class="pb-isi"><div class="pb-latar"></div><div class="pb-sinar"></div><div class="pb-g c pb-plus"></div><div class="pb-g m pb-plus"></div><div class="pb-teks"></div><div class="pb-kilau"></div></div>
+<div class="pb-kilat pb-plus"></div><i class="pb-gelombang pb-plus"></i><i class="pb-gelombang b pb-plus"></i><div class="pb-prompt pb-plus"><b>~$</b> <span>jrg ide++</span></div>
+<i class="pb-debu"></i><i class="pb-debu b"></i><div class="pb-garis pb-plus"></div><div class="pb-bawah"><div class="pb-jalur"><i></i></div><span class="pb-moto"></span></div></div>
+<script>
+/* Layar pembuka: tutup sesudah IDE siap (JRGPembuka.selesai dari ide.js) dan animasinya cukup terlihat;
+   paling lama 8 detik, supaya galat apa pun tidak mengurung halaman di baliknya. */
+(function () {
+  var el = document.getElementById('pembuka'), mulai = Date.now(), atur = {}, cepat = false, siap = false, habis = false;
+  try { atur = JSON.parse(localStorage.getItem('jrgide.atur') || '{}'); } catch (e) { /* bawaan */ }
+  try { cepat = sessionStorage.getItem('jrgide.pembuka') === '1'; sessionStorage.setItem('jrgide.pembuka', '1'); } catch (e) { /* tanpa sesi */ }
+  if (atur.pembuka === false) { el.remove(); window.JRGPembuka = { selesai: function () {} }; return; }
+  if (cepat) el.classList.add('cepat');
+  var debu = function (n, warna) {
+    var b = [];
+    for (var i = 0; i < n; i++) b.push((Math.random() * 100).toFixed(1) + 'vw ' + (Math.random() * 100).toFixed(1) + 'vh 0 ' + (Math.random() < .3 ? '.5px ' : '0 ') + warna[i % warna.length]);
+    return b.join(',');
+  };
+  var d = el.querySelectorAll('.pb-debu');
+  d[0].style.boxShadow = debu(22, ['rgba(140,190,255,.8)', 'rgba(180,140,255,.75)', 'rgba(255,255,255,.7)']);
+  d[1].style.boxShadow = debu(30, ['rgba(160,200,255,.6)', 'rgba(200,160,255,.55)']);
+  var plus = document.documentElement.getAttribute('data-varian') === 'terminal';
+  if (plus && !cepat) {
+    var w = '', warna = ['rgba(120,190,255,.95)', 'rgba(170,130,255,.95)', 'rgba(90,230,255,.9)'];
+    for (var j = 0; j < 34; j++) w += '<i style="--a:' + (j * 360 / 34 + Math.random() * 8).toFixed(1) + 'deg;--d:' + (Math.random() * .22).toFixed(2) + 's;--l:' +
+      (14 + Math.random() * 26).toFixed(0) + 'vmin;--w:' + warna[j % 3] + '"></i>';
+    el.querySelector('.pb-warp').innerHTML = w;
+  }
+  var MIN = cepat ? 300 : matchMedia('(prefers-reduced-motion: reduce)').matches ? 600 : plus ? 2700 : 1900;
+  function tutup() {
+    if (habis) return;
+    habis = true;
+    el.classList.add('keluar');
+    var app = document.getElementById('app');
+    if (app && !cepat) app.classList.add('masuk');
+    setTimeout(function () { el.remove(); if (app) app.classList.remove('masuk'); }, 900);
+  }
+  function coba() { if (siap && Date.now() - mulai >= MIN) tutup(); else if (siap) setTimeout(coba, MIN - (Date.now() - mulai)); }
+  window.JRGPembuka = { selesai: function () { siap = true; coba(); } };
+  setTimeout(tutup, 8000);
+})();
+</script>
+<div class="app" id="app"></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="/web/js/dasar.js"></script>
+<script src="/web/js/ikon_berkas.js"></script>
+<script src="/web/js/sorot.js"></script>
+<script src="/web/js/penyunting.js"></script>
+<script src="/web/js/saran.js"></script>
+<script src="/web/js/kode.js"></script>
+<script src="/web/js/berkas.js"></script>
+<script src="/web/js/latar.js"></script>
+<script src="/web/js/logo.js"></script>
+<script src="/web/js/paket.js"></script>
+<script src="/web/js/konsol.js"></script>
+<script src="/web/js/vt.js"></script>
+<script src="/web/js/terminal.js"></script>
+<script src="/web/js/apk.js"></script>
+<script src="/web/js/bungkus.js"></script>
+<script src="/web/js/git.js"></script>
+<script src="/web/js/ai.js"></script>
+<script src="/web/js/ajakan.js"></script>
+<script src="/web/js/ide.js"></script>
+</body>
+</html>

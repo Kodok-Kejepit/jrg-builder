@@ -1,0 +1,63 @@
+/// Laporan: tabel, CSV bolak-balik, JSON bolak-balik, dan ringkasan yang dihitung pekerja lewat channel.
+import "model"
+import "gudang"
+import "std/csv"
+
+pub fn tabel(g: gudang::Gudang, banyak: int) -> string {
+    let urut = g.barang.sort_by(|a: model::Barang, b: model::Barang| if a.terjual != b.terjual { b.terjual - a.terjual } else if a.kode < b.kode { -1 } else { 1 })
+    var baris: []string = []
+    for i in 0..math::min(banyak, len(urut)) {
+        let b = urut[i]
+        baris = baris.push(str::pad_right(b.kode, 6) + str::pad_right(b.nama, 16) + str::pad_left(str(b.stok), 7) + str::pad_left(str(b.terjual), 8))
+    }
+    return str::join(baris, "\n")
+}
+
+pub fn ke_csv(g: gudang::Gudang) -> string {
+    var baris: []string = ["kode,nama,stok"]
+    for _, b in g.barang { baris = baris.push(«${b.kode},"${b.nama}",${b.stok}») }
+    return str::join(baris, "\n")
+}
+
+/// Jumlah stok yang dibaca kembali dari CSV.
+pub fn stok_csv(teks: string) -> int {
+    var n = 0
+    for i, r in csv::parse(teks) { if i > 0 { n += int(r[2]) } }
+    return n
+}
+
+/// Jumlah nilai barang yang dibaca kembali dari JSON.
+pub fn nilai_json(g: gudang::Gudang) -> int {
+    var n = 0
+    let isi = json::parse(json::stringify(g.barang))
+    for _, b in isi { n += int(b["stok"]) * int(b["harga"]) }
+    return n
+}
+
+fn sidik(teks: string) -> int {
+    var h = 5381
+    for _, c in str::bytes(teks) { h = (h * 33 + int(c)) % 1000000007 }
+    return h
+}
+
+/// Sidik tiap barang dihitung `pekerja` goroutine; urutan datangnya tidak memengaruhi jumlahnya.
+pub fn sidik_paralel(g: gudang::Gudang, pekerja: int) -> int {
+    let kerja = make_chan(string, 8)
+    let hasil = make_chan(int, 8)
+    for _ in 0..pekerja {
+        spawn {
+            var n = 0
+            while true {
+                let t = <-kerja
+                if t == "" { break }
+                n = (n + sidik(t)) % 1000000007
+            }
+            hasil <- n
+        }
+    }
+    for _, b in g.barang { kerja <- «${b.kode}:${b.stok}:${b.terjual}:${b.harga}» }
+    for _ in 0..pekerja { kerja <- "" }
+    var jumlah = 0
+    for _ in 0..pekerja { jumlah = (jumlah + <-hasil) % 1000000007 }
+    return jumlah
+}

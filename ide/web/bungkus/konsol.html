@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#14171C">
+<title>Konsol</title>
+<!-- Layar program konsol di aplikasi buatan "Bungkus APK" JRG IDE (web/bungkus/pelayan.jrg). -->
+<style>
+  :root { color-scheme: dark; --bg: #14171C; --bg2: #1C2027; --ink: #E6EAF0; --ink2: #8A94A3; --aksen: #8DE0A8; --garis: #2A2F38; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.4 system-ui, sans-serif; }
+  body { display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 8px; padding: calc(8px + env(safe-area-inset-top)) 10px 8px 14px; background: var(--bg2); border-bottom: 1px solid var(--garis); }
+  header b { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; }
+  header button { height: 34px; padding: 0 14px; border: 1px solid var(--garis); border-radius: 17px; background: transparent; color: var(--ink); font: 600 13px system-ui; }
+  #layar { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 10px 12px; font: 14px/1.45 ui-monospace, "JetBrains Mono", monospace; white-space: pre-wrap; word-break: break-word; }
+  #status { padding: 6px 12px; color: var(--ink2); font-size: 13px; }
+  form { display: flex; gap: 8px; padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); background: var(--bg2); border-top: 1px solid var(--garis); }
+  input { flex: 1; min-width: 0; height: 42px; padding: 0 12px; border: 1px solid var(--garis); border-radius: 10px; background: var(--bg); color: var(--ink); font: 15px ui-monospace, monospace; }
+  input:focus { outline: none; border-color: var(--aksen); }
+  form button { height: 42px; padding: 0 18px; border: 0; border-radius: 10px; background: var(--aksen); color: #10251A; font: 700 14px system-ui; }
+  .g { color: #FF8B97; }
+  .f1 { color: #FF6B7A; } .f2 { color: #8DE0A8; } .f3 { color: #F3CF7A; } .f4 { color: #7CB3F0; } .f5 { color: #D3A1F0; } .f6 { color: #74D6DC; } .f7 { color: #C9D1DB; } .f0 { color: #6B7480; }
+  .t { font-weight: 700; }
+</style>
+</head>
+<body>
+<header><b id="judul">Konsol</b><button id="ulang">Ulang</button><button id="henti">Hentikan</button></header>
+<pre id="layar"></pre>
+<div id="status"></div>
+<form id="f"><input id="masuk" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Ketik masukan, lalu Enter"><button>Kirim</button></form>
+<script>
+(function () {
+  'use strict';
+  var layar = document.getElementById('layar'), status = document.getElementById('status'), masuk = document.getElementById('masuk');
+  var id = -1, gaya = '', nomor = 0;
+  function kirim(url, data) {
+    return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data || {}) })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.galat || r.status); return j; }); });
+  }
+  function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+  /* Warna ANSI dasar (SGR); urutan escape lain dibuang supaya tidak tampil sebagai sampah. */
+  function tulis(t, kelas) {
+    var bawah = layar.scrollHeight - layar.scrollTop - layar.clientHeight < 40, h = '';
+    t.split(/(\x1b\[[0-9;?]*[A-Za-z])/).forEach(function (b) {
+      var m = /^\x1b\[([0-9;]*)([A-Za-z])$/.exec(b);
+      if (m) {
+        if (m[2] === 'J' && /2|3/.test(m[1])) { layar.innerHTML = ''; h = ''; }
+        if (m[2] !== 'm') return;
+        (m[1] || '0').split(';').forEach(function (k) {
+          k = +k;
+          if (k === 0) gaya = '';
+          else if (k === 1) gaya += ' t';
+          else if (k >= 30 && k <= 37) gaya = gaya.replace(/ f\d/, '') + ' f' + (k - 30);
+          else if (k >= 90 && k <= 97) gaya = gaya.replace(/ f\d/, '') + ' f' + (k - 90) + ' t';
+        });
+        return;
+      }
+      if (b.charAt(0) === '\x1b') return;
+      b = b.replace(/\r\n/g, '\n').replace(/\r/g, '');
+      if (b) h += (gaya || kelas) ? '<span class="' + (gaya + ' ' + (kelas || '')).trim() + '">' + esc(b) + '</span>' : esc(b);
+    });
+    layar.insertAdjacentHTML('beforeend', h);
+    if (bawah) layar.scrollTop = layar.scrollHeight;
+  }
+  /* Jeda membesar selagi program diam (menunggu masukan), kembali cepat begitu ada keluaran;
+     aplikasi yang tidak terlihat bertanya jauh lebih jarang. */
+  var putaran = 0;
+  function segera() { if (id >= 0) baca(nomor, 50, ++putaran); }
+  function baca(n, jeda, p) {
+    if (n !== nomor || p !== putaran) return;
+    kirim('/baca', { id: id }).then(function (b) {
+      if (b.keluaran) tulis(b.keluaran);
+      if (b.galat) tulis(b.galat, 'g');
+      if (b.selesai) { status.textContent = 'Program selesai (kode ' + b.kode + '). Ketuk Ulang untuk menjalankan lagi.'; id = -1; return; }
+      var j = (b.keluaran || b.galat) ? 50 : Math.min((jeda || 50) * 1.5, document.hidden ? 3000 : 500);
+      setTimeout(function () { baca(n, j, p); }, j);
+    }, function (e) { status.textContent = 'Tidak bisa membaca keluaran: ' + e.message; });
+  }
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) segera(); });
+  function mulai() {
+    layar.innerHTML = ''; gaya = ''; status.textContent = '';
+    var n = ++nomor;
+    kirim('/mulai').then(function (d) { if (n === nomor) { id = d.id; segera(); } }, function (e) { status.textContent = 'Program tidak bisa dimulai: ' + e.message; });
+  }
+  document.getElementById('f').onsubmit = function (e) {
+    e.preventDefault();
+    if (id < 0) return;
+    var t = masuk.value;
+    masuk.value = '';
+    tulis(t + '\n', 'f2');
+    kirim('/tulis', { id: id, teks: t + '\n' }).then(segera, function (x) { status.textContent = x.message; });
+  };
+  document.getElementById('ulang').onclick = mulai;
+  document.getElementById('henti').onclick = function () { if (id >= 0) kirim('/henti', { id: id }); };
+  fetch('/bungkus.json').then(function (r) { return r.json(); }).then(function (a) {
+    if (a.judul) { document.getElementById('judul').textContent = a.judul; document.title = a.judul; }
+  }).catch(function () {});
+  mulai();
+})();
+</script>
+</body>
+</html>

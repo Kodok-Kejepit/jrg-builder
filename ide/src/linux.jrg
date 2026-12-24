@@ -1,0 +1,731 @@
+// JRG IDE — Linux (Ubuntu) di dalam proot, untuk versi Terminal. Mesinnya dari Woksole (pemilik proyek):
+// proot dan loader-nya ikut di APK (`ide/linux/proot/`), rootfs Ubuntu diunduh sekali lalu dibongkar
+// `libjrglinux_exe.so` (`ide/linux/jrglinux.c`). Rancangannya: ide/README.md, "Linux".
+package linux
+
+// Rilis yang diterima, terbaru dulu. Sidiknya DIPATOK di sini: unduhannya lewat http polos.
+const RILIS = [
+    {"versi": "24.04.5", "arm64": "a91d5a93010193712d346d761372b7c9db6dfcf093893161c64ca107f05914f2",
+     "amd64": "e77b6f10c2590cef872b33ee9f635a0e3fd1f57fb074c0e52b5c7f56147a0c86"},
+    {"versi": "24.04.4", "arm64": "04207713ece899c3740823d33690441ad3a7f0ded1101aca744e2b0f37ac7ff2",
+     "amd64": "c1e67ef7b17a6300e136118bd1dc04725009cb376c1aad10abcf8cd453628d58"},
+    {"versi": "24.04.3", "arm64": "7b2dced6dd56ad5e4a813fa25c8de307b655fdabc6ea9213175a92c48dabb048",
+     "amd64": "6bc2cde3930ad088b3bb46fa45279e96d25bc3810f209850ecbe4722711874f9"},
+]
+const URL_RILIS = "http://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/"
+// Debian 13 slim: rootfs image Docker resmi (debuerreotype), dipatok ke commit dan sidiknya. Cuma ada lewat HTTPS, yang
+// tidak bisa dilakukan pembantu (`jrglinux.c`); halaman yang mengunduhnya (`/api/linux/arsip`, `/api/linux/unggah`).
+const URL_DEBIAN = "https://raw.githubusercontent.com/debuerreotype/docker-debian-artifacts/"
+const RILIS_DEBIAN = [
+    {"versi": "13 (trixie)", "kode": "trixie",
+     "arm64": "2b70e040f7d132c8d366ee0223462552686510fb372ea5a83822973c30f19e36", "url_arm64": URL_DEBIAN + "e36653f9967231373aeba7cff2102fd004ac4f4a/trixie/slim/oci/blobs/rootfs.tar.gz",
+     "amd64": "6fc242d221a673263eabd14a9ad9584d3177c96e5cb504c891497338e2f912f5", "url_amd64": URL_DEBIAN + "69faaf492e77aff83e4c7fc401017c9d25ecde24/trixie/slim/oci/blobs/rootfs.tar.gz"},
+]
+/// OS yang bisa dipasang; urutannya juga urutan bawaan kalau pemakai belum memilih.
+const OS = {"ubuntu": {"nama": "Ubuntu", "rilis": RILIS, "lewat_halaman": false},
+            "debian": {"nama": "Debian", "rilis": RILIS_DEBIAN, "lewat_halaman": true}}
+const URUTAN_OS = ["ubuntu", "debian"]
+pub fn os_sah(os) { return arr::contains(URUTAN_OS, os) }
+// Naikkan kalau isi berkas tamu di bawah berubah.
+const KONFIG = 1
+
+let KEADAAN = ptr::new({"tahap": "", "proses": -1, "pesan": "", "dapat": 0, "total": 0, "calon": 0, "seccomp": true, "log": "", "native": false, "android": false, "os": "ubuntu"})
+let KUNCI = Mutex::new()
+
+fn env_atau(nama, cadangan) { return env::get(nama).unwrap_or(cadangan) }
+
+/// Bilangan bulat dari teks angka; `cadangan` kalau bukan.
+fn angka(s, cadangan) {
+    let t = str::trim(s)
+    if t == "" || str::len(t) > 18 { return cadangan }
+    for _, c in t { if !str::contains("0123456789", str(c)) { return cadangan } }
+    return str::to_int(t)
+}
+
+/// Folder mesin: rootfs, metadata, pengganti /proc, folder sementara proot, unduhan.
+pub fn dasar() {
+    let d = fs::join(env_atau("HOME", fs::temp_dir()), "jrg-linux")
+    if !fs::exists(d) { let _ = fs::mkdir(d) }
+    return d
+}
+/// Tiap OS di foldernya sendiri (`jrg-linux/ubuntu`, `jrg-linux/debian`); Ubuntu di tempat lamanya.
+fn folder_os(os) { return fs::join(dasar(), os) }
+pub fn rootfs_os(os) { return fs::join(folder_os(os), "rootfs") }
+fn meta_berkas(os) { return fs::join(folder_os(os), "meta.json") }
+/// Skrip host yang menjalankan perintah di dalam satu OS (sesi terminal yang memilih OS-nya).
+pub fn masuk_os(os) { return fs::join(dasar(), "bin/masuk-" + os) }
+/// OS bawaan: yang dipakai Jalankan, git, cargo, Native, dan sesi terminal Linux tanpa pilihan.
+pub fn bawaan() {
+    let t = str::trim(fs::try_read(fs::join(dasar(), "bawaan")).unwrap_or(""))
+    if os_sah(t) && terpasang_os(t) { return t }
+    for _, o in URUTAN_OS { if terpasang_os(o) { return o } }
+    return "ubuntu"
+}
+pub fn atur_bawaan(os) {
+    if !os_sah(os) || !terpasang_os(os) { return Err("OS itu belum terpasang") }
+    fs::write(fs::join(dasar(), "bawaan"), os)
+    return Ok(true)
+}
+pub fn rootfs() { return rootfs_os(bawaan()) }
+/// Satu berkas yang sama di semua OS terpasang (pengaturan penyedia AI); `isi` "" menghapusnya.
+pub fn tulis_semua_os(jalur, isi, mode) {
+    for _, o in URUTAN_OS {
+        if !terpasang_os(o) { continue }
+        let f = fs::join(rootfs_os(o), jalur)
+        if isi == "" { let _ = fs::delete(f); continue }
+        if !fs::exists(fs::dirname(f)) { let _ = proses::keluaran("mkdir", ["-p", fs::dirname(f)], {"batas_ms": 5000}) }
+        fs::write(f, isi)
+        fs::chmod(f, mode)
+    }
+}
+/// Skrip host yang menjalankan perintah di dalam Linux bawaan (`linux`, penjalan bahasa, sesi terminal).
+pub fn masuk() { return fs::join(dasar(), "bin/masuk") }
+
+fn di_pustaka(nama) {
+    let p = env_atau("JRG_PUSTAKA", "")
+    return p != "" && fs::exists(fs::join(p, nama)) $ fs::join(p, nama) : ""
+}
+/// proot: dari APK (`libproot.so`), atau `JRG_IDE_PROOT` (laptop, uji).
+fn proot() {
+    let apk = di_pustaka("libproot.so")
+    return apk != "" $ apk : env_atau("JRG_IDE_PROOT", "")
+}
+fn android() { return di_pustaka("libproot.so") != "" }
+fn pembantu() {
+    let apk = di_pustaka("libjrglinux_exe.so")
+    return apk != "" $ apk : env_atau("JRG_IDE_JRGLINUX", "")
+}
+
+// Jawaban yang tidak berubah selama pelayan hidup (arsitektur, zona waktu): proses luar cuma sekali.
+let INGAT = ptr::new(dict::new())
+fn ingat(k, f) {
+    match dict::get(ptr::get(INGAT), k) {
+        Some(v) => { return v }
+        None => {
+            let v = f()
+            let _ = ptr::update(INGAT, |d| dict::set(d, k, v))
+            return v
+        }
+    }
+}
+
+/// Nama arsitektur menurut Ubuntu; "" kalau tidak didukung.
+fn arsitektur() { return ingat("arsitektur", || arsitektur_baca()) }
+fn arsitektur_baca() {
+    let m = match proses::keluaran("uname", ["-m"], {"batas_ms": 5000}) { Ok(h) => str::trim(h.keluaran), Err(e) => "" }
+    if m == "aarch64" || m == "arm64" { return "arm64" }
+    if m == "x86_64" || m == "amd64" { return "amd64" }
+    return ""
+}
+
+fn meta() { return meta_os(bawaan()) }
+fn meta_os(os) {
+    match fs::try_read(meta_berkas(os)) {
+        Ok(t) => { return str::starts_with(t, "{") $ json::parse(t) : dict::new() }
+        Err(e) => { return dict::new() }
+    }
+}
+/// Mesinnya ada (versi Terminal, atau laptop dengan JRG_IDE_PROOT).
+pub fn bisa() { return proot() != "" && pembantu() != "" && arsitektur() != "" }
+pub fn terpasang() { return terpasang_os(bawaan()) }
+pub fn terpasang_os(os) { return fs::exists(fs::join(rootfs_os(os), "usr/bin/env")) && fs::exists(meta_berkas(os)) }
+
+/// Ringkasan untuk halaman (`/api/info`, `/api/linux`).
+pub fn info() {
+    let k = ptr::get(KEADAAN)
+    let m = meta()
+    let bw = bawaan()
+    var daftar = []
+    for _, o in URUTAN_OS {
+        let mo = meta_os(o)
+        daftar = daftar + [{"id": o, "nama": OS[o]["nama"], "terpasang": terpasang_os(o), "versi": dict::get(mo, "versi").unwrap_or(""),
+                            "rilis": OS[o]["rilis"][0]["versi"], "arsip": fs::basename(arsip(o, OS[o]["rilis"][0])), "lewat_halaman": OS[o]["lewat_halaman"]}]
+    }
+    return {"bisa": bisa(), "terpasang": terpasang(), "os": daftar, "bawaan": bw, "nama": OS[bw]["nama"], "os_pasang": k["os"],
+            "versi": dict::get(m, "versi").unwrap_or(""), "seccomp": dict::get(m, "seccomp").unwrap_or(true),
+            "arsip": fs::basename(arsip("ubuntu", RILIS[0])),
+            "tahap": k["tahap"], "pesan": k["pesan"], "dapat": k["dapat"], "total": k["total"], "log": k["log"],
+            "sumber": fs::is_file(arsip_sumber()), "clang": program(["clang"]) != "", "native": k["native"],
+            "android": android_siap(), "pasang_android": k["android"]}
+}
+
+fn kutip(s) { return "'" + str::replace(s, "'", "'\\''") + "'" }
+
+/// Sumber bahasa JRG yang ikut di APK Terminal (bangun_apk.sh), dan jalurnya di dalam Linux (`jrg-sumber`).
+pub fn arsip_sumber() { return fs::join(fs::cwd(), "linux/jrg-lang.tar.gz") }
+const SUMBER_TAMU = "/usr/local/share/jrg-ide/jrg-lang.tar.gz"
+
+/// Bongkar sumber JRG ke folder berkas IDE (`jrg-lang/`), dari tombol di Lainnya > Linux.
+pub fn bongkar_sumber(akar) {
+    if !fs::is_file(arsip_sumber()) { return Err("sumber JRG tidak ikut di versi ini") }
+    let ke = fs::join(akar, "jrg-lang")
+    if fs::exists(ke) { return Err("berkas/jrg-lang sudah ada; hapus atau ganti namanya dulu") }
+    let h = proses::keluaran(pembantu(), ["tarik", arsip_sumber(), akar], {"batas_ms": 300000})?
+    if !h.sukses { return Err(str::trim(h.galat)) }
+    return Ok("jrg-lang")
+}
+
+/// Akar berkas pemakai seperti yang dilihat shell (`pwd -P`): di Android folder data punya dua nama.
+fn kanonik(p) {
+    match proses::keluaran("sh", ["-c", "pwd -P"], {"dir": p, "batas_ms": 5000}) {
+        Ok(h) => { return h.sukses $ str::trim(h.keluaran) : p }
+        Err(e) => { return p }
+    }
+}
+
+/// Isi pengganti berkas /proc yang dilarang dibaca aplikasi sejak Android 8 (SELinux). Yang bisa dibaca
+/// tidak diganti. Nilainya statis tapi masuk akal; `uptime`/`btime` dari jam nyala sebenarnya.
+fn proc_palsu() {
+    var hasil = []
+    let d = fs::join(dasar(), "proc")
+    let nyala = match fs::try_read("/proc/uptime") { Ok(t) => angka(str::split(str::trim(t), ".")[0], 1000), Err(e) => 1000 }
+    let cpu = 8
+    var baris_cpu = ""
+    for i in 0..cpu { baris_cpu = baris_cpu + "cpu" + str(i) + " 1957 0 2877 93280 262 342 254 0 0 0\n" }
+    let isi = {
+        "loadavg": "0.12 0.07 0.02 2/165 765\n",
+        "uptime": str(nyala) + ".00 " + str(nyala * 4) + ".00\n",
+        "version": "Linux version 4.14 (jrg-ide@android) #1 SMP PREEMPT\n",
+        "stat": "cpu  15656 0 23016 746240 2096 2736 2032 0 0 0\n" + baris_cpu + "intr 63361 0\nctxt 38014093\nbtime " +
+                str(time::now_ms() / 1000 - nyala) + "\nprocesses 26442\nprocs_running 1\nprocs_blocked 0\nsoftirq 75663 0 5903 6 25375 10774 0 243 11685 0 21677\n",
+        "vmstat": "nr_free_pages 136977\nnr_inactive_anon 11\nnr_active_anon 4386\nnr_inactive_file 8618\nnr_active_file 14453\npgpgin 199652\npgpgout 37456\npswpin 0\npswpout 0\npgfault 360588\npgmajfault 1072\n",
+    }
+    for nama, teks in isi {
+        if fs::try_read(fs::join("/proc", nama)).is_ok() { continue }
+        let f = fs::join(d, nama)
+        if !fs::exists(d) { let _ = fs::mkdir(d) }
+        fs::write(f, teks)
+        hasil = hasil + [[f, "/proc/" + nama]]
+    }
+    return hasil
+}
+
+/// Zona waktu tamu dalam bentuk POSIX (`<+0700>-07:00`), dipahami glibc tanpa paket tzdata.
+fn zona() { return ingat("zona", || zona_baca()) }
+fn zona_baca() {
+    let z = match proses::keluaran("date", ["+%z"], {"batas_ms": 5000}) { Ok(h) => str::trim(h.keluaran), Err(e) => "" }
+    if str::len(z) != 5 { return "UTC0" }
+    let tanda = str::slice(z, 0, 1) == "-" $ "+" : "-"
+    return "<" + z + ">" + tanda + str::slice(z, 1, 3) + ":" + str::slice(z, 3, 5)
+}
+
+/// Pasangan `-b` proot: perangkat, /proc pengganti, folder berkas IDE (di jalur yang SAMA, jadi jalur
+/// berkas berlaku di dua sisi), pustaka APK (jrgc), penyimpanan HP, dan alat Android.
+fn ikatan(os, akar, lain) {
+    let r = rootfs_os(os)
+    var b = ["/dev", "/proc", "/sys", "/proc/self/fd:/dev/fd", "/dev/urandom:/dev/random", fs::join(r, "tmp") + ":/dev/shm"]
+    for _, p in proc_palsu() { b = b + [p[0] + ":" + p[1]] }
+    b = b + [akar]
+    for _, x in lain { if x != "" && fs::exists(x) { b = b + [x] } }
+    let pustaka = env_atau("JRG_PUSTAKA", "")
+    if pustaka != "" { b = b + [pustaka] }
+    if fs::is_file(arsip_sumber()) { b = b + [arsip_sumber() + ":" + SUMBER_TAMU] }
+    if android() {
+        // Selalu diikat: izin yang diberikan sesudah sesi dibuka (setup-storage) langsung berlaku di sesi itu.
+        b = b + ["/sdcard", "/storage"]
+        for _, d in ["/system", "/apex", "/vendor", "/linkerconfig"] { if fs::is_dir(d) { b = b + [d] } }
+    }
+    return b
+}
+
+/// Lingkungan di dalam tamu (`env -i`): tidak ada yang bocor dari Android.
+fn env_tamu(os, akar) {
+    let shell = fs::exists(fs::join(rootfs_os(os), "bin/bash")) $ "/bin/bash" : "/bin/sh"
+    var e = ["HOME=/root", "USER=root", "LOGNAME=root", "SHELL=" + shell, "COLORTERM=truecolor", "LANG=C.UTF-8",
+             "PATH=/root/.local/bin:/root/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/go/bin:/root/go/bin", "TMPDIR=/tmp", "TZ=" + zona(),
+             "JRG_IDE=1", "JRG_IDE_BERKAS=" + akar, "PYTHONUNBUFFERED=1"]
+    if android() { e = e + ["ANDROID_ROOT=/system", "ANDROID_DATA=/data"] }
+    let pustaka = env_atau("JRG_PUSTAKA", "")
+    if pustaka != "" { e = e + ["JRG_PUSTAKA=" + pustaka] }
+    return e
+}
+
+/// Tulis skrip `masuk`: `masuk` saja membuka bash login, `masuk prog arg...` menjalankan satu perintah.
+/// Folder kerjanya ikut kalau ada di dalam folder berkas IDE; selain itu /root.
+fn tulis_masuk(os, akar, lain) {
+    let m = meta_os(os)
+    let p = proot()
+    let pustaka = env_atau("JRG_PUSTAKA", "")
+    var t = "#!" + (fs::exists("/system/bin/sh") $ "/system/bin/sh" : "/bin/sh") + "\n# Ditulis JRG IDE (src/linux.jrg); ditimpa tiap sesi.\n"
+    t = t + "export PROOT_TMP_DIR=" + kutip(fs::join(dasar(), "tmp")) + "\n"
+    if android() {
+        // Pengganti hard link (link2symlink) disimpan di satu folder, bukan di samping berkasnya: kalau tidak,
+        // `rm -rf` folder yang salah satu hard link-nya di luar folder itu gagal ("Directory not empty")
+        // dan isi pasangannya ikut hilang.
+        t = t + "export PROOT_L2S_DIR=" + kutip(fs::join(rootfs_os(os), ".l2s")) + "\n"
+        t = t + "export PROOT_LOADER=" + kutip(fs::join(pustaka, "libproot-loader.so")) + "\n"
+        if fs::exists(fs::join(pustaka, "libproot-loader32.so")) { t = t + "export PROOT_LOADER_32=" + kutip(fs::join(pustaka, "libproot-loader32.so")) + "\n" }
+    }
+    let seccomp = dict::get(m, "seccomp").unwrap_or(true) $ "1" : "0"
+    t = t + "[ \"${JRG_LINUX_SECCOMP:-" + seccomp + "}\" = 0 ] && export PROOT_NO_SECCOMP=1\n"
+    t = t + "w=$(pwd -P 2>/dev/null); case \"$w/\" in " + kutip(akar + "/") + "*) ;; *) w=/root;; esac\n"
+    // Folder berkas tampil sebagai ~/berkas (tautan ke folder yang sama): PWD logis membuat `pwd` menjawab /root/berkas/...
+    // dan `cd ..` naik ke /root, bukan ke /data/user/0/... milik Android yang terlarang.
+    t = t + "l=$w; case \"$w/\" in " + kutip(akar + "/") + "*) l=/root/berkas${w#" + kutip(akar) + "};; esac\n"
+    // /dev/stdin dan kawannya cuma untuk terminal: pipa (tombol Jalankan) tidak bisa diikat proot.
+    t = t + "t=; for p in 0:stdin 1:stdout 2:stderr; do [ -t ${p%%:*} ] && t=\"$t -b /proc/self/fd/${p%%:*}:/dev/${p#*:}\"; done\n"
+    t = t + "[ $# -gt 0 ] || set -- " + (fs::exists(fs::join(rootfs_os(os), "bin/bash")) $ "/bin/bash --login" : "/bin/sh -l") + "\n"
+    // Bendera termux/proot yang tidak ada di proot biasa (laptop): IPC SysV, memfd lewat ashmem, ukuran symlink, port rendah.
+    // Hard link dilarang untuk aplikasi Android (link2symlink); di Linux biasa boleh, dan link2symlink proot
+    // biasa rusak (dpkg gagal menulis status-old).
+    var bendera = ["--kill-on-exit", "--root-id"]
+    if android() { bendera = bendera + ["--link2symlink", "--sysvipc", "--ashmem-memfd", "-L", "-H", "-p"] }
+    t = t + "exec " + kutip(p)
+    for _, x in bendera { t = t + " " + x }
+    t = t + " $t -r " + kutip(rootfs_os(os))
+    for _, x in ikatan(os, akar, lain) { t = t + " -b " + kutip(x) }
+    t = t + " -w \"$w\" /usr/bin/env -i"
+    for _, x in env_tamu(os, akar) { t = t + " " + kutip(x) }
+    t = t + " \"TERM=${TERM:-dumb}\" \"JRG_LINUX_LOGIN=${JRG_LINUX_LOGIN:-}\" \"JRG_STDOUT=${JRG_STDOUT:-}\" \"JRG_BAHASA=${JRG_BAHASA:-}\" \"PWD=$l\" \"$@\"\n"
+    let f = masuk_os(os)
+    if !fs::exists(fs::dirname(f)) { let _ = fs::mkdir(fs::dirname(f)) }
+    fs::write(f, t)
+    fs::chmod(f, 493)
+}
+
+fn tulis_tamu(os, jalur, isi, mode) {
+    let f = fs::join(rootfs_os(os), jalur)
+    if !fs::exists(fs::dirname(f)) { let _ = fs::mkdir(fs::dirname(f)) }
+    if fs::is_symlink(f) { let _ = fs::delete(f) }
+    fs::write(f, isi)
+    fs::chmod(f, mode)
+}
+
+/// Grup tambahan proses aplikasi Android (inet, sdcard_rw, ...): tanpa entri, `id` mengeluh.
+fn grup_android(os) {
+    let g = fs::join(rootfs_os(os), "etc/group")
+    if !fs::is_file(g) { return }
+    let status = fs::try_read("/proc/self/status").unwrap_or("")
+    var ada = []
+    for _, b in str::split(fs::read(g), "\n") {
+        let k = str::split(b, ":")
+        if len(k) > 2 { ada = ada + [k[2]] }
+    }
+    var tambah = ""
+    for _, b in str::split(status, "\n") {
+        if !str::starts_with(b, "Groups:") { continue }
+        for _, n in str::split(str::trim(str::slice(b, 7, str::len(b))), " ") {
+            let x = str::trim(n)
+            if x != "" && x != "0" && !arr::contains(ada, x) && angka(x, -1) > 0 { tambah = tambah + "aid_" + x + ":x:" + x + ":root\n"; ada = ada + [x] }
+        }
+    }
+    if tambah != "" { let _ = fs::append(g, tambah) }
+}
+
+/// Blok ~/.bashrc milik IDE: prompt, warna, dan OSC 7 (folder kerja) yang dibaca terminal IDE.
+fn bashrc(os) {
+    let f = fs::join(rootfs_os(os), "root/.bashrc")
+    let awal = "# >>> jrg-ide >>>"
+    let akhir = "# <<< jrg-ide <<<"
+    var lama = fs::try_read(f).unwrap_or("")
+    let i = str::find(lama, awal)
+    let j = str::find(lama, akhir)
+    match i {
+        Some(a) => { match j { Some(b) => { lama = str::slice(lama, 0, a) + str::slice(lama, b + str::len(akhir), str::len(lama)) }, None => {} } }
+        None => {}
+    }
+    var blok = awal + "\n# Dikelola JRG IDE dan diperbarui sendiri; tulis ubahanmu di luar blok ini.\n"
+    // Folder berkas IDE tampil `berkas/...` di prompt: jalurnya di Android panjang (/data/user/0/...).
+    blok = blok + "_jrg_pwd() { case \"$PWD\" in \"$JRG_IDE_BERKAS\") echo '~/berkas';; \"$JRG_IDE_BERKAS\"/*) echo \"~/berkas${PWD#\"$JRG_IDE_BERKAS\"}\";; \"$HOME\") echo '~';; \"$HOME\"/*) echo \"~${PWD#\"$HOME\"}\";; *) echo \"$PWD\";; esac; }\n"
+    blok = blok + "PS1='\\[\\e[1;32m\\]\\u@\\h\\[\\e[0m\\]:\\[\\e[1;34m\\]$(_jrg_pwd)\\[\\e[0m\\]\\$ '\n"
+    blok = blok + "alias ls='ls --color=auto' ll='ls -alF' la='ls -A' l='ls -CF' grep='grep --color=auto' cls=clear\n"
+    blok = blok + "HISTCONTROL=ignoreboth HISTSIZE=5000 HISTFILESIZE=10000\n"
+    blok = blok + "[ -f /usr/share/bash-completion/bash_completion ] && . /usr/share/bash-completion/bash_completion\n"
+    blok = blok + "PROMPT_COMMAND='printf \"\\033]7;%s\\007\" \"$PWD\"'\n" + akhir + "\n"
+    if !fs::exists(fs::dirname(f)) { let _ = fs::mkdir(fs::dirname(f)) }
+    fs::write(f, str::trim_end(lama) + "\n\n" + blok)
+}
+
+/// Berkas milik IDE di dalam rootfs. Ditulis tiap sesi: jalur pustaka APK berganti tiap pembaruan aplikasi.
+fn atur_tamu(os, akar) {
+    let r = rootfs_os(os)
+    tulis_tamu(os, "etc/hosts", "127.0.0.1 localhost\n::1 localhost ip6-localhost ip6-loopback\n", 420)
+    tulis_tamu(os, "etc/resolv.conf", "# Ditulis JRG IDE.\nnameserver 1.1.1.1\nnameserver 8.8.8.8\n", 420)
+    tulis_tamu(os, "usr/local/bin/pkg", fs::read("linux/tamu/pkg"), 493)
+    let simpan = fs::read("linux/tamu/setup-storage")
+    for _, n in ["setup-storage", "ubuntu-setup-storage", "termux-setup-storage"] { tulis_tamu(os, "usr/local/bin/" + n, simpan, 493) }
+    let profil = str::replace(str::replace(str::replace(fs::read("linux/tamu/profil.sh"), "@DISTRO@", OS[os]["nama"] + " " + dict::get(meta_os(os), "versi").unwrap_or("")),
+                                           "@ARSITEKTUR@", arsitektur()), "@AKAR@", akar)
+    tulis_tamu(os, "etc/profile.d/jrg-ide.sh", profil, 420)
+    tulis_tamu(os, "etc/apt/apt.conf.d/99jrg-ide", "// Dikelola JRG IDE: sandbox _apt tidak bermakna di proot; tanpa recommends supaya hemat ruang.\nAPT::Sandbox::User \"root\";\nAcquire::Languages \"none\";\nAcquire::Retries \"3\";\nAPT::Install-Recommends \"false\";\nAPT::Install-Suggests \"false\";\n", 420)
+    // Tanpa fsync per berkas: di flash HP itu yang membuat dpkg lambat; rename tetap atomik.
+    tulis_tamu(os, "etc/dpkg/dpkg.cfg.d/99jrg-ide", "force-unsafe-io\n", 420)
+    // jrgc milik APK (bionic) ikut bisa dipakai dari dalam Linux; /system dan /apex terikat untuk linker-nya.
+    let jrgc = env_atau("JRG_JRGC", "")
+    if jrgc != "" && str::starts_with(jrgc, "/") {
+        // Mesin Native: clang Ubuntu + runtime glibc (siapkan_jrgrt); tanpa runtime bawaan APK, sumbernya
+        // dibongkar dari arsip sumber JRG dan dibangun cargo Ubuntu saat pertama dipakai.
+        let rt = "/" + JRGRT_TAMU
+        var j = "#!/bin/sh\nexport JRGC_RUNTIME_DIR=\"${JRGC_RUNTIME_DIR:-" + rt + "}\"\n"
+        j = j + "case \" $* \" in *\" --emit-llvm\"*) [ -f \"$JRGC_RUNTIME_DIR/Cargo.toml\" ] || [ ! -f " + SUMBER_TAMU + " ] || { mkdir -p \"$JRGC_RUNTIME_DIR\" && tar -xzf " + SUMBER_TAMU + " -C \"$JRGC_RUNTIME_DIR\" --strip-components=2 --no-same-owner jrg-lang/runtime; };; esac\n"
+        tulis_tamu(os, "usr/local/bin/jrgc", j + "exec " + kutip(jrgc) + " \"$@\"\n", 493)
+        siapkan_jrgrt(os)
+        tulis_tamu(os, "usr/local/bin/jrgm", "#!/bin/sh\nexec " + kutip(jrgc) + " --jrgm \"$@\"\n", 493)
+    }
+    // `masuk` di dalam tamu cuma meneruskan, jadi baris "Jalankan di terminal" sama di dua shell.
+    for _, mk in [masuk(), masuk_os(os)] { tulis_tamu(os, str::slice(mk, 1, str::len(mk)), "#!/bin/sh\n[ $# -gt 0 ] || { echo 'sudah di dalam Linux'; exit 0; }\nexec \"$@\"\n", 493) }
+    tulis_tamu(os, "usr/local/bin/sudo", fs::read("linux/tamu/sudo"), 493)
+    tulis_tamu(os, "usr/local/bin/jrg-sumber", fs::read("linux/tamu/jrg-sumber"), 493)
+    for _, n in ["siapkan-android", "bangun-android", "ai-agen"] { tulis_tamu(os, "usr/local/bin/" + n, fs::read("linux/tamu/" + n), 493) }
+    // ~/berkas: folder berkas IDE dari rumah Linux, seperti ~/storage di Termux.
+    let rumah = fs::join(r, "root/berkas")
+    if !fs::exists(rumah) && !fs::is_symlink(rumah) { let _ = proses::jalankan("ln", ["-s", akar, rumah]) }
+    let _ = fs::mkdir(fs::join(r, ".l2s"))
+    let tmp = fs::join(r, "tmp")
+    if !fs::exists(tmp) { let _ = fs::mkdir(tmp) }
+    fs::chmod(tmp, 1023)
+    let _ = fs::mkdir(fs::join(r, "var/lib/jrg-ide"))
+    let _ = fs::mkdir(fs::join(dasar(), "tmp"))
+    bashrc(os)
+    if dict::get(meta_os(os), "grup").unwrap_or(false) != true {
+        grup_android(os)
+        simpan_meta(os, "grup", true)
+    }
+}
+
+const JRGRT_TAMU = "var/lib/jrg-ide/jrgrt"
+/// Runtime Native glibc dari APK (`linux/jrgrt/libjrgrt.a`, dibangun bangun_apk.sh). Penanda sumber ditulis
+/// lebih dulu dan pustakanya sesudahnya, jadi jrgc menganggapnya segar dan tidak memanggil cargo.
+fn siapkan_jrgrt(os) {
+    let asal = "linux/jrgrt/libjrgrt.a"
+    if !fs::is_file(asal) || arsitektur() != "arm64" { return }
+    let d = fs::join(rootfs_os(os), JRGRT_TAMU)
+    let lib = fs::join(d, "target/release/libjrgrt.a")
+    let tanda = fs::join(d, "dari-apk")
+    if fs::is_file(lib) && fs::try_read(tanda).unwrap_or("") == str(fs::size(asal)) { return }
+    let _ = fs::mkdir(fs::join(d, "src"))
+    let _ = fs::mkdir(fs::dirname(lib))
+    fs::write(fs::join(d, "Cargo.toml"), "# Runtime jrgrt bawaan JRG IDE (dibangun sebelum dikemas); bukan sumber.\n[package]\nname = \"jrgrt\"\nversion = \"0.0.0\"\n")
+    fs::write(fs::join(d, "Cargo.lock"), "")
+    fs::write(fs::join(d, "src/lib.rs"), "")
+    if fs::copy(asal, lib) { fs::write(tanda, str(fs::size(asal))) }
+}
+
+fn simpan_meta(os, k, v) {
+    var m = meta_os(os)
+    m[k] = v
+    fs::write(meta_berkas(os), json::stringify(m))
+}
+
+/// Siapkan sesi: berkas tamu dan skrip `masuk` diperbarui. `akar` folder berkas IDE, `lain` folder lain
+/// yang ikut terlihat dari dalam (folder shell IDE, paket).
+pub fn siapkan(akar, lain) {
+    let os = bawaan()
+    let m = siapkan_os(os, akar, lain)?
+    // `masuk` (tanpa nama OS) = OS bawaan: dipakai penjalan bahasa, git, cargo, Native.
+    if !fs::copy(m, masuk()) { return Err("skrip masuk tidak bisa ditulis") }
+    fs::chmod(masuk(), 493)
+    return Ok(masuk())
+}
+/// Siapkan satu OS: berkas tamunya dan `masuk-<os>`. Sesi terminal yang memilih OS memakai skrip itu.
+pub fn siapkan_os(os, akar, lain) {
+    if !os_sah(os) { return Err("OS tidak dikenal: " + os) }
+    if !terpasang_os(os) { return Err(OS[os]["nama"] + " belum dipasang (Lainnya > Linux)") }
+    let a = kanonik(akar)
+    atur_tamu(os, a)
+    tulis_masuk(os, a, lain)
+    return Ok(masuk_os(os))
+}
+
+/// Program tamu pertama dari `calon` yang ada di rootfs; "" kalau tidak ada atau Linux belum dipasang.
+pub fn program(calon) {
+    if !terpasang() { return "" }
+    for _, c in calon {
+        for _, d in ["usr/local/bin", "usr/bin"] { if fs::exists(fs::join(fs::join(rootfs(), d), c)) { return c } }
+    }
+    return ""
+}
+
+// ---------- pemasangan: tahap demi tahap, dimajukan tiap kali halaman bertanya ----------
+
+fn ubah(f) { let _ = ptr::update(KEADAAN, f) }
+fn tahap(t, pesan) {
+    ubah(|k| { var x = k; x["tahap"] = t; x["pesan"] = pesan; return x })
+}
+fn gagal(pesan) {
+    ubah(|k| { var x = k; x["tahap"] = "gagal"; x["pesan"] = pesan; x["proses"] = -1; return x })
+}
+fn jalan(argumen, env) {
+    match proses::mulai(pembantu(), argumen, {"kelompok": true, "env": env}) {
+        Ok(n) => { ubah(|k| { var x = k; x["proses"] = n; x["log"] = ""; return x }); return true }
+        Err(e) => { gagal("pemasang tidak bisa dimulai: " + e); return false }
+    }
+}
+fn arsip(os, r) {
+    let nama = os == "debian" $ "debian-" + r["kode"] + "-slim-" + arsitektur() + ".tar.gz" : "ubuntu-base-" + r["versi"] + "-base-" + arsitektur() + ".tar.gz"
+    return fs::join(fs::join(dasar(), "unduh"), nama)
+}
+/// Arsip yang harus diunduh halaman (OS tanpa sumber HTTP): alamat, sidik, dan jalur tempat ia ditaruh.
+pub fn info_arsip(os) {
+    if !os_sah(os) { return Err("OS tidak dikenal") }
+    let r = OS[os]["rilis"][0]
+    let a = arsitektur()
+    if a == "" { return Err("arsitektur perangkat ini tidak didukung") }
+    return Ok({"url": dict::get(r, "url_" + a).unwrap_or(""), "sha256": r[a], "nama": fs::basename(arsip(os, r)), "ada": fs::is_file(arsip(os, r))})
+}
+/// Satu potong arsip unduhan halaman, ditambahkan ke berkasnya (`awal`: mulai dari kosong). Sidiknya diperiksa
+/// pemasang sebelum dibongkar, jadi potongan yang rusak tidak pernah terpasang.
+pub fn tulis_arsip(os, isi_b64, awal) {
+    if !os_sah(os) || !OS[os]["lewat_halaman"] { return Err("OS ini diunduh pemasang sendiri") }
+    let f = arsip(os, OS[os]["rilis"][0])
+    let _ = fs::mkdir(fs::dirname(f))
+    let bagian = f + ".bagian"
+    if awal { let _ = fs::delete(bagian) }
+    let n = fs::append_base64(bagian, isi_b64)?
+    return Ok(n)
+}
+pub fn arsip_selesai(os) {
+    if !os_sah(os) { return Err("OS tidak dikenal") }
+    let f = arsip(os, OS[os]["rilis"][0])
+    if !fs::rename(f + ".bagian", f) { return Err("arsip tidak bisa disimpan") }
+    return Ok(true)
+}
+
+/// Mulai memasang (atau mengulang yang gagal). `cari` berisi folder tempat arsip yang sudah diunduh
+/// sendiri boleh ditemukan (mis. folder berkas IDE): tanpa internet pun bisa.
+pub fn pasang(cari) { return pasang_os("ubuntu", cari) }
+pub fn pasang_os(os, cari) {
+    if !os_sah(os) { return Err("OS tidak dikenal: " + os) }
+    return mutex::with_lock(KUNCI, || {
+        let k = ptr::get(KEADAAN)
+        if k["tahap"] != "" && k["tahap"] != "gagal" && k["tahap"] != "siap" { return Err("pemasangan sedang berjalan") }
+        if proot() == "" || pembantu() == "" { return Err("mesin Linux cuma ada di JRG IDE++") }
+        let a = arsitektur()
+        if a == "" { return Err("arsitektur perangkat ini tidak didukung " + OS[os]["nama"]) }
+        let _ = fs::mkdir(fs::join(dasar(), "unduh"))
+        ptr::set(KEADAAN, {"tahap": "", "proses": -1, "pesan": "", "dapat": 0, "total": 0, "calon": 0, "seccomp": true, "log": "", "native": false, "android": false, "os": os})
+        // Arsip yang sudah ada (unduhan sebelumnya, unduhan halaman, atau ditaruh pemakai) diperiksa dulu sidiknya.
+        for i, r in OS[os]["rilis"] {
+            let nama = fs::basename(arsip(os, r))
+            for _, d in cari {
+                let f = fs::join(d, nama)
+                if fs::is_file(f) && !fs::exists(arsip(os, r)) { let _ = fs::copy(f, arsip(os, r)) }
+            }
+            if fs::is_file(arsip(os, r)) {
+                ubah(|k| { var x = k; x["calon"] = i; return x })
+                tahap("periksa", "Memeriksa sidik " + nama)
+                let _ = jalan(["sha256", arsip(os, r)], dict::new())
+                return Ok(true)
+            }
+        }
+        if OS[os]["lewat_halaman"] { ptr::set(KEADAAN, {"tahap": "", "proses": -1, "pesan": "", "dapat": 0, "total": 0, "calon": 0, "seccomp": true, "log": "", "native": false, "android": false, "os": os}); return Err("unduh-halaman") }
+        mulai_unduh(0)
+        return Ok(true)
+    })
+}
+
+/// Mesin Native dalam satu ketukan: Ubuntu dipasang dulu kalau belum, lalu clang (tahap "clang").
+pub fn pasang_native(akar, lain, cari) {
+    if !terpasang() {
+        let _ = pasang(cari)?
+        ubah(|k| { var x = k; x["native"] = true; return x })
+        return Ok(true)
+    }
+    return mutex::with_lock(KUNCI, || {
+        let k = ptr::get(KEADAAN)
+        if k["tahap"] != "" && k["tahap"] != "gagal" && k["tahap"] != "siap" { return Err("pemasangan sedang berjalan") }
+        ubah(|x| { var y = x; y["native"] = true; y["dapat"] = 0; y["total"] = 0; return y })
+        mulai_clang(akar, lain)
+        return Ok(true)
+    })
+}
+
+// libc6-dev untuk crt1.o dan header: clang Ubuntu tidak selalu menariknya, padahal penautan Native butuh.
+const PASANG_CLANG = "export DEBIAN_FRONTEND=noninteractive; /usr/local/bin/pkg update || echo \"index belum lengkap, tetap mencoba\" >&2; apt-get install -y clang libc6-dev"
+fn mulai_clang(akar, lain) {
+    tahap("clang", "Memasang clang di Ubuntu (sekali saja)")
+    match siapkan(akar, lain) {
+        Ok(m) => {
+            match proses::mulai(m, ["/bin/sh", "-c", PASANG_CLANG], {"kelompok": true}) {
+                Ok(n) => { ubah(|x| { var y = x; y["proses"] = n; y["log"] = ""; return y }) }
+                Err(e) => { gagal("pemasang clang tidak bisa dimulai: " + e) }
+            }
+        }
+        Err(e) => { gagal(e) }
+    }
+}
+
+// ---------- proyek Android (Gradle; Kotlin/Java + XML): linux/tamu/siapkan-android dan bangun-android ----------
+
+const SDK_ANDROID = "opt/android-sdk"
+/// Alat Android sudah disiapkan di dalam Ubuntu (JDK, aapt2 arm64, lisensi, Gradle untuk HP).
+pub fn android_siap() { return terpasang() && fs::is_file(fs::join(rootfs(), SDK_ANDROID + "/.jrg-siap")) }
+
+/// Siapkan alat Android dalam satu ketukan: Ubuntu dipasang dulu kalau belum (tahap "android" sesudah uji).
+pub fn pasang_android(akar, lain, cari) {
+    if !terpasang() {
+        let _ = pasang(cari)?
+        ubah(|k| { var x = k; x["android"] = true; return x })
+        return Ok(true)
+    }
+    return mutex::with_lock(KUNCI, || {
+        let k = ptr::get(KEADAAN)
+        if k["tahap"] != "" && k["tahap"] != "gagal" && k["tahap"] != "siap" { return Err("pemasangan sedang berjalan") }
+        ubah(|x| { var y = x; y["android"] = true; y["dapat"] = 0; y["total"] = 0; return y })
+        mulai_android(akar, lain)
+        return Ok(true)
+    })
+}
+fn mulai_android(akar, lain) {
+    tahap("android", "Menyiapkan alat Android: JDK 17 dan aapt2 (sekali saja, ±300 MB)")
+    match siapkan(akar, lain) {
+        Ok(m) => {
+            match proses::mulai(m, ["/bin/sh", "-c", "exec /usr/local/bin/siapkan-android 2>&1"], {"kelompok": true}) {
+                Ok(n) => { ubah(|x| { var y = x; y["proses"] = n; y["log"] = ""; return y }) }
+                Err(e) => { gagal("penyiap alat Android tidak bisa dimulai: " + e) }
+            }
+        }
+        Err(e) => { gagal(e) }
+    }
+}
+
+/// Mulai membangun proyek Android di folder `dir` (relatif ke folder berkas) dan menyalin APK-nya ke `keluar`;
+/// keluarannya dibaca lewat `/api/baca`. Jalurnya kanonik: folder berkas terikat di jalur itu di dalam Linux.
+pub fn bangun_android(akar, lain, dir, mode, keluar, modul) {
+    if !android_siap() { return Err("alat Android belum disiapkan") }
+    let m = siapkan(akar, lain)?
+    let a = kanonik(akar)
+    let d = fs::join(a, dir)
+    return proses::mulai(m, ["/bin/sh", "-c", "exec /usr/local/bin/bangun-android \"$@\" 2>&1", "bangun-android", d, mode, fs::join(a, keluar), modul],
+                         {"kelompok": true, "dir": fs::join(akar, dir)})
+}
+
+fn mulai_unduh(i) {
+    let r = RILIS[i]
+    ubah(|k| { var x = k; x["calon"] = i; x["dapat"] = 0; x["total"] = 0; return x })
+    tahap("unduh", "Mengunduh Ubuntu " + r["versi"])
+    let url = env_atau("JRG_IDE_LINUX_URL", URL_RILIS) + fs::basename(arsip("ubuntu", r))
+    let _ = jalan(["unduh", url, arsip("ubuntu", r)], dict::new())
+}
+
+/// Batalkan pemasangan yang sedang berjalan.
+pub fn batal() {
+    return mutex::with_lock(KUNCI, || {
+        let k = ptr::get(KEADAAN)
+        if k["proses"] >= 0 { let _ = proses::hentikan(k["proses"]) }
+        gagal("dibatalkan")
+        return Ok(true)
+    })
+}
+
+/// Hapus Linux beserta semua isinya (paket yang dipasang ikut hilang).
+pub fn hapus(os) {
+    if !os_sah(os) { return Err("OS tidak dikenal") }
+    let k = ptr::get(KEADAAN)
+    if k["tahap"] != "" && k["tahap"] != "gagal" && k["tahap"] != "siap" { return Err("tunggu pemasangan selesai atau batalkan dulu") }
+    let d = folder_os(os)
+    if !fs::exists(d) { return Ok(true) }
+    let h = proses::keluaran(pembantu(), ["hapus", d], {"batas_ms": 600000})?
+    let _ = fs::delete(masuk_os(os))
+    ptr::set(KEADAAN, {"tahap": "", "proses": -1, "pesan": "", "dapat": 0, "total": 0, "calon": 0, "seccomp": true, "log": "", "native": false, "android": false, "os": os})
+    if fs::exists(d) { return Err("sebagian berkas tidak bisa dihapus: " + h.galat) }
+    return Ok(true)
+}
+
+/// Majukan pemasangan selagi halaman bertanya; jawabannya `info()`.
+pub fn maju(akar, lain) {
+    mutex::with_lock(KUNCI, || { langkah(akar, lain); return nil })
+    return info()
+}
+
+fn langkah(akar, lain) {
+    let k = ptr::get(KEADAAN)
+    if k["proses"] < 0 {
+        // Tahap berjalan tanpa proses (pelayan sempat galat di tengah): jangan menggantung selamanya.
+        if k["tahap"] != "" && k["tahap"] != "gagal" && k["tahap"] != "siap" { gagal("pemasangan terhenti; coba lagi") }
+        return
+    }
+    let b = match proses::baca(k["proses"]) { Ok(x) => x, Err(e) => { gagal(e); return } }
+    var log = k["log"] + b.keluaran
+    if str::len(log) > 4000 { log = str::slice(log, str::len(log) - 4000, str::len(log)) }
+    // Baris kemajuan pembantu: "unduh <dapat> <total>", "tarik <dibaca> <total>".
+    let baris = arr::filter(str::split(log, "\n"), |x| str::starts_with(x, k["tahap"] + " "))
+    if len(baris) > 0 {
+        let p = str::split(baris[len(baris) - 1], " ")
+        if len(p) == 3 { ubah(|x| { var y = x; y["dapat"] = angka(p[1], 0); y["total"] = angka(p[2], 0); return y }) }
+    }
+    ubah(|x| { var y = x; y["log"] = log; return y })
+    if !b.selesai { return }
+    ubah(|x| { var y = x; y["proses"] = -1; return y })
+    let galat = str::trim(b.galat)
+    let os = dict::get(k, "os").unwrap_or("ubuntu")
+    let r = OS[os]["rilis"][k["calon"]]
+    let t = k["tahap"]
+    if t == "unduh" {
+        if !b.sukses {
+            // Rilis yang sudah ditarik dari server (404): coba yang lebih lama.
+            if os == "ubuntu" && str::contains(galat, "HTTP 404") && k["calon"] + 1 < len(RILIS) { mulai_unduh(k["calon"] + 1); return }
+            gagal(galat == "" $ "unduhan gagal" : galat)
+            return
+        }
+        tahap("periksa", "Memeriksa sidik unduhan")
+        let _ = jalan(["sha256", arsip(os, r)], dict::new())
+    } else if t == "periksa" {
+        let sidik = str::trim(log)
+        if !b.sukses || sidik != r[arsitektur()] {
+            let _ = fs::delete(arsip(os, r))
+            gagal(b.sukses $ "sidik arsip tidak cocok (unduhan rusak atau bukan arsip resmi); coba lagi" : galat)
+            return
+        }
+        let sebagian = fs::join(folder_os(os), "rootfs.sebagian")
+        let _ = fs::mkdir(folder_os(os))
+        ubah(|x| { var y = x; y["dapat"] = 0; y["total"] = 0; return y })
+        tahap("tarik", "Membongkar " + OS[os]["nama"] + " " + r["versi"])
+        if fs::exists(sebagian) { let _ = proses::keluaran(pembantu(), ["hapus", sebagian], {"batas_ms": 600000}) }
+        let _ = jalan(["tarik", arsip(os, r), sebagian], dict::new())
+    } else if t == "tarik" {
+        if !b.sukses { gagal(galat == "" $ "arsip tidak bisa dibongkar" : galat); return }
+        let sebagian = fs::join(folder_os(os), "rootfs.sebagian")
+        if fs::exists(rootfs_os(os)) { let _ = proses::keluaran(pembantu(), ["hapus", rootfs_os(os)], {"batas_ms": 600000}) }
+        if !fs::rename(sebagian, rootfs_os(os)) { gagal("rootfs tidak bisa dipindah ke tempatnya"); return }
+        fs::write(meta_berkas(os), json::stringify({"versi": r["versi"], "sha256": r[arsitektur()], "dipasang": time::now_ms(), "konfig": KONFIG, "seccomp": true}))
+        let _ = fs::delete(arsip(os, r))
+        uji(os, akar, lain, true)
+    } else if t == "uji" {
+        // Akselerasi seccomp proot gagal di sebagian kernel: diulang tanpa itu sebelum menyerah.
+        if b.sukses && str::contains(log, "42") {
+            simpan_meta(os, "seccomp", k["seccomp"])
+            // OS pertama yang terpasang jadi bawaan; OS kedua tidak menggeser pilihan pemakai.
+            if !fs::exists(fs::join(dasar(), "bawaan")) { fs::write(fs::join(dasar(), "bawaan"), os) }
+            // `masuk` (OS bawaan) langsung ditulis: tanpa itu penjalan bahasa di Linux baru muncul sesudah IDE dibuka ulang.
+            if os == bawaan() { let _ = siapkan(akar, lain) }
+            if k["native"] { mulai_clang(akar, lain); return }
+            if k["android"] { mulai_android(akar, lain); return }
+            tahap("siap", OS[os]["nama"] + " " + r["versi"] + " siap" + (k["seccomp"] $ "" : " (mode kompatibel)"))
+        } else if k["seccomp"] {
+            uji(os, akar, lain, false)
+        } else {
+            gagal("proot tidak bisa berjalan di perangkat ini: " + str::trim(log + "\n" + galat))
+        }
+    } else if t == "android" {
+        if b.sukses && android_siap() {
+            ubah(|x| { var y = x; y["android"] = false; return y })
+            tahap("siap", "Alat Android siap")
+        } else {
+            let ekor = str::split(str::trim(log + "\n" + galat), "\n")
+            gagal("alat Android gagal disiapkan: " + str::join(ekor[(len(ekor) > 3 $ len(ekor) - 3 : 0):len(ekor)], " / "))
+        }
+    } else if t == "clang" {
+        if b.sukses && program(["clang"]) != "" {
+            ubah(|x| { var y = x; y["native"] = false; return y })
+            tahap("siap", "Mesin Native siap")
+        } else {
+            let ekor = str::split(str::trim(log + "\n" + galat), "\n")
+            gagal("clang gagal dipasang: " + str::join(ekor[(len(ekor) > 3 $ len(ekor) - 3 : 0):len(ekor)], " / "))
+        }
+    }
+}
+
+fn uji(os, akar, lain, seccomp) {
+    ubah(|x| { var y = x; y["seccomp"] = seccomp; return y })
+    tahap("uji", seccomp $ "Menguji mesin" : "Menguji mesin (mode kompatibel)")
+    match siapkan_os(os, akar, lain) {
+        Ok(m) => {
+            match proses::mulai(m, ["/bin/sh", "-c", "/bin/true && echo $((40+2)) | /bin/cat"], {"kelompok": true, "batas_ms": 120000, "env": {"JRG_LINUX_SECCOMP": seccomp $ "1" : "0"}}) {
+                Ok(n) => { ubah(|x| { var y = x; y["proses"] = n; y["log"] = ""; return y }) }
+                Err(e) => { gagal("uji mesin tidak bisa dimulai: " + e) }
+            }
+        }
+        Err(e) => { gagal(e) }
+    }
+}

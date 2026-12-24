@@ -1,0 +1,2035 @@
+// JRG IDE — pelayan lokalnya. Halaman di `web/` berbicara dengan program ini lewat `/api/...`;
+// berkas pemakai disimpan sebagai berkas sungguhan, dan kode dijalankan sebagai PROSES
+// terpisah yang keluarannya dibaca selagi jalan dan bisa dihentikan. Rancangannya: ide/README.md
+package main
+
+import "terminal"
+import "linux"
+import "git"
+import "kunci"
+import "komputer"
+
+const VERSI = "1.0.0"
+// Batas pengaman saja: program dihentikan pemakainya lewat tombol, jauh sebelum ini.
+const BATAS_MS = 600000
+
+/// "terminal" untuk versi luar Play Store (berkas `varian.txt` ditulis bangun_apk.sh), "play" untuk APK
+/// Play Store, "" di laptop.
+fn varian() {
+    if fs::is_file("varian.txt") { return str::trim(fs::read("varian.txt")) }
+    return lingkungan("JRG_APK", "") == "1" $ "play" : ""
+}
+
+/// Clang untuk mesin Native (LLVM): di PATH, di folder paket, atau di Ubuntu (versi Terminal, native_di_linux).
+fn ada_clang() {
+    return ada_di_path("clang") || fs::exists(fs::join(fs::join(akar_paket(), "clang"), "bin/clang")) || native_di_linux()
+}
+
+/// Native lewat Ubuntu: jrgc milik APK dijalankan di dalam Linux dengan clang Ubuntu dan runtime glibc.
+fn native_di_linux() {
+    return !ada_di_path("clang") && lingkungan("JRG_JRGC", "") != "" && linux::terpasang() && fs::exists(linux::masuk())
+        && linux::program(["clang"]) != ""
+}
+
+// ---------- Native: biner yang sudah dikompilasi dipakai lagi selama sumbernya sama ----------
+// clang di dalam proot memakan detik-detik CPU penuh tiap kali; menekan Jalankan tanpa mengubah apa pun tidak perlu itu.
+const SIMPAN_NATIVE = 24
+
+/// Sidik sumber program Native: berkasnya, plus semua `.jrg` proyek/foldernya kalau ia mengimpor sesuatu.
+/// "" kalau tidak layak disimpan (terlalu banyak berkas).
+fn sidik_native(jalur, akar) {
+    var teks = fs::read(jalur)
+    if str::contains(teks, "import") {
+        let dir = akar == "" $ fs::dirname(jalur) : fs::join(akar_data(), akar)
+        let semua = arr::filter(fs::walk(dir), |f| str::ends_with(f, ".jrg") && !str::contains(f, "/target/") && !str::contains(f, "/."))
+        if len(semua) > 400 { return "" }
+        for _, f in semua { teks = teks + "\n\u0000" + f + "\n" + fs::read(f) }
+    }
+    let jrgc = lingkungan("JRG_JRGC", "jrgc")
+    let ukuran = fs::is_file(jrgc) $ str(fs::size(jrgc)) : jrgc
+    return crypto::sha256(VERSI + "|" + ukuran + "|" + jalur + "|" + teks)
+}
+
+/// Berkas yang bisa ikut dikompilasi atau disisipkan bersama sumber bahasa `id`.
+fn ekst_serta(id) {
+    if id == "c" { return ["c", "h"] }
+    if id == "cpp" { return ["cpp", "cc", "cxx", "c++", "h", "hpp", "hh", "hxx", "inl", "ipp", "tpp"] }
+    if id == "asm" { return ["s", "inc", "h"] }
+    if id == "fortran" { return ["f90", "f95", "f03", "f", "inc"] }
+    return [id == "rust" $ "rs" : id]
+}
+
+/// Sidik program C/C++/Rust/...: kompilator, perintahnya, dan sumbernya (proyek: semua berkas sejenis; berkas
+/// lepas yang merujuk berkas lain: foldernya). "" = jangan disimpan (rujukan ke luar folder, terlalu banyak, biner).
+fn sidik_kompilasi(b, jalur, dir_proyek, kompilator) {
+    let teks = match baca_teks(jalur) { Option::Some(t) => t, Option::None => { return "" } }
+    if str::contains(teks, "\"../") || str::contains(teks, "'../") { return "" }
+    var dir = dir_proyek
+    let kecil = str::lower(teks)
+    let rujuk = ["include \"", "include '", "#embed", ".incbin", "mod ", "include!", "include_str!", "include_bytes!", ".zig\""]
+    if dir == "" && arr::any(rujuk, |r| str::contains(kecil, r)) { dir = fs::dirname(jalur) }
+    var isi = teks
+    if dir != "" {
+        let ekst = ekst_serta(b["id"])
+        let semua = arr::filter(fs::walk(dir), |f| arr::contains(ekst, ekstensi(f)) && !str::contains(f, "/target/") && !str::contains(f, "/."))
+        if len(semua) > 400 { return "" }
+        for _, f in arr::sort(semua) {
+            match baca_teks(f) {
+                Option::Some(t) => { isi = isi + "\n\u0000" + f + "\n" + t }
+                Option::None => { return "" }
+            }
+        }
+    }
+    var ukuran = kompilator
+    for _, d in str::split(lingkungan("PATH", "/usr/bin:/bin"), ":") {
+        let p = str::contains(kompilator, "/") $ kompilator : fs::join(d, kompilator)
+        if fs::is_file(p) { ukuran = p + "@" + str(fs::size(p)); break }
+    }
+    return crypto::sha256(VERSI + "|" + b["id"] + "|" + b["kompilasi"] + "|" + ukuran + "|" + dir_proyek + "|" + jalur + "|" + isi)
+}
+
+/// Kompilasi ke tembolok kalau binernya belum ada (peringatan kompilator diulang tiap jalan), lalu jalankan.
+const SKRIP_KOMPILASI = "f=$1; o=$2; c=$3; shift 3; d=${o%/*}; if [ ! -x \"$o\" ]; then mkdir -p \"$d\"; s=%SUMBER%; o0=$o; o=$o0.$$; %PERINTAH% 2>\"$o.w\"; k=$?; cat \"$o.w\" >&2; [ $k = 0 ] || { rm -f \"$o\" \"$o.w\"; exit $k; }; if [ -s \"$o.w\" ]; then mv -f \"$o.w\" \"$o0.w\"; else rm -f \"$o.w\" \"$o0.w\"; fi; mv -f \"$o\" \"$o0\"; o=$o0; (cd \"$d\" && ls -t | tail -n +" + str(SIMPAN_NATIVE * 2 + 1) + " | xargs rm -f); elif [ -s \"$o.w\" ]; then cat \"$o.w\" >&2; fi; exec \"$o\" \"$@\""
+
+/// Halaman dengan alamat skrip dan gaya bertanda `?v=<sidik isinya>`: yang bertanda disimpan peramban selamanya
+/// (`router_after` di `main`), jadi membuka IDE lagi tidak mengambil dan mengompilasi ulang ±25 berkas. Isi berubah,
+/// sidik berubah; dihitung tiap halaman diminta, jadi suntingan di laptop langsung terpakai.
+fn halaman() {
+    let h = fs::read("web/index.html")
+    var isi = VERSI
+    for _, d in ["web/js", "web/css"] {
+        for _, f in arr::sort(fs::ls(d)) { isi = isi + "\n" + f + "\n" + fs::read(fs::join(d, f)) }
+    }
+    let v = "?v=" + str::slice(crypto::sha256(isi), 0, 12)
+    let t = str::replace(str::replace(h, ".js\"></script>", ".js" + v + "\"></script>"), ".css\">", ".css" + v + "\">")
+    return str::replace(t, "data-varian=\"\"", "data-varian=\"" + varian() + "\"")
+}
+
+/// Skrip sh: kompilasi sekali ke `$o` (pesan `[jrgc] native binary` disaring), buang yang lama, lalu jalankan
+/// dengan nama berkasnya sebagai argv[0], seperti `env::args()` di interpreter.
+const SKRIP_NATIVE = "f=$1; o=$2; j=$3; shift 3; d=${o%/*}; if [ ! -x \"$o\" ]; then mkdir -p \"$d\"; \"$j\" \"$f\" --emit-llvm -o \"$o.$$\" --no-run 2>\"$o.$$.log\"; k=$?; grep -v '^\\[jrgc\\] native binary' \"$o.$$.log\" >&2; rm -f \"$o.$$.log\" \"$o.$$.ll\"; [ $k = 0 ] || { rm -f \"$o.$$\"; exit $k; }; mv -f \"$o.$$\" \"$o\"; (cd \"$d\" && ls -t | tail -n +" + str(SIMPAN_NATIVE + 1) + " | xargs rm -f); fi; if (exec -a x true) 2>/dev/null; then exec -a \"$f\" \"$o\" \"$@\"; fi; exec \"$o\" \"$@\""
+
+fn lingkungan(nama, cadangan) {
+    return env::get(nama).unwrap_or(cadangan)
+}
+
+/// Direktori berkas pemakai: di luar direktori program, jadi pembaruan aplikasi tidak menghapusnya.
+fn akar_data() {
+    let d = fs::join(lingkungan("HOME", fs::temp_dir()), "jrg-ide")
+    if !fs::exists(d) { let _ = fs::mkdir(d) }
+    return d
+}
+
+/// Cetakan "Bungkus APK" (web/js/apk.js): APK aplikasi ini sendiri di HP (di samping folder pustakanya),
+/// atau `target/jrg-ide.apk` hasil bangun_apk.sh di laptop (`JRG_IDE_CETAKAN`: berkas lain, untuk uji). Jawabannya
+/// [folder, nama berkas]; "" kalau tidak ada.
+fn cetakan_apk() {
+    let c = lingkungan("JRG_IDE_CETAKAN", "")
+    if c != "" { return [fs::dirname(c), fs::basename(c)] }
+    let p = lingkungan("JRG_PUSTAKA", "")
+    if p != "" {
+        let d = fs::dirname(fs::dirname(p))
+        if fs::is_file(fs::join(d, "base.apk")) { return [d, "base.apk"] }
+    }
+    if fs::is_file("target/jrg-ide.apk") { return [fs::join(fs::cwd(), "target"), "jrg-ide.apk"] }
+    return ["", ""]
+}
+fn alamat_cetakan() {
+    let c = cetakan_apk()
+    return c[0] == "" $ "" : "/cetakan/" + c[1]
+}
+/// Kunci tanda tangan APK buatan pemakai: satu untuk semua aplikasinya (supaya bisa diperbarui), di luar
+/// folder berkas, jadi tidak ikut terhapus atau terbagi bersama proyek.
+fn berkas_kunci() { return fs::join(lingkungan("HOME", fs::temp_dir()), "jrg-ide-kunci.json") }
+
+/// Paket bahasa yang dipasang dari halaman (`web/js/paket.js`) disimpan di sini, di luar berkas pemakai.
+const PAKET = ["python", "ts", "coffee", "ruby", "scheme", "prolog"]
+
+fn akar_paket() {
+    let d = fs::join(lingkungan("HOME", fs::temp_dir()), "jrg-ide-paket")
+    if !fs::exists(d) { let _ = fs::mkdir(d) }
+    return d
+}
+
+/// Nama berkas dari halaman tidak boleh keluar dari direktori data.
+fn aman(nama) {
+    if typeof(nama) != "string" || nama == "" || str::len(nama) > 200 { return false }
+    if str::starts_with(nama, "/") || str::contains(nama, "\\") || str::contains(nama, "\n") { return false }
+    // Windows: `C:/x` jalur mutlak, dan `berkas:aliran` isi tersembunyi NTFS.
+    if komputer::windows() && str::contains(nama, ":") { return false }
+    for _, bagian in str::split(nama, "/") {
+        if bagian == "" || bagian == "." || bagian == ".." { return false }
+    }
+    return true
+}
+
+fn ekstensi(nama) {
+    let bagian = str::split(nama, ".")
+    if len(bagian) < 2 { return "" }
+    return str::lower(bagian[len(bagian) - 1])
+}
+
+/// Program pertama dari `calon` yang ada; `""` kalau tidak satu pun.
+/// Program di PATH lewat `stat` saja: `proses::ada` memulai proses (±28 md), padahal daftar bahasa menanyakan ±20
+/// nama di tiap `/api/info` dan tiap Jalankan.
+fn ada_di_path(nama) {
+    if str::contains(nama, "/") { return fs::is_file(nama) }
+    let akhir = komputer::windows() && !str::ends_with(nama, ".exe") $ ".exe" : ""
+    for _, d in komputer::folder_path() {
+        // `WindowsApps/python.exe` cuma pengantar ke toko aplikasi, bukan Python.
+        if !str::contains(d, "WindowsApps") && fs::is_file(fs::join(d, nama + akhir)) { return true }
+    }
+    return false
+}
+
+fn cari_program(calon) {
+    for _, c in calon {
+        if komputer::mutlak(c) {
+            if fs::exists(c) { return c }
+        } else if ada_di_path(c) { return c }
+    }
+    return ""
+}
+
+/// Bahasa yang dikenal. `program` kosong berarti penjalannya tidak ada di perangkat ini; `sebab`
+/// menyebut kenapa, supaya tidak ada yang mengira belum sempat.
+fn daftar_bahasa() {
+    let pustaka = lingkungan("JRG_PUSTAKA", "")
+    let di_apk = |nama| pustaka == "" $ "/tidak/ada" : fs::join(pustaka, nama)
+    let jrgc = lingkungan("JRG_JRGC", "jrgc")
+    // `JRG_IDE_SEMBUNYI=python,lua`: anggap penjalan itu tidak ada (untuk menguji jalur paket).
+    let sembunyi = str::split(lingkungan("JRG_IDE_SEMBUNYI", ""), ",")
+    var semua = [
+        {"id": "jrg", "label": "JRG", "ekst": ["jrg"], "program": cari_program([jrgc]), "cara": "berkas",
+         "sebab": "jrgc tidak ditemukan"},
+        {"id": "sh", "label": "Shell", "ekst": ["sh"], "program": cari_program(["/system/bin/sh", "sh"]), "cara": "berkas",
+         "sebab": "tidak ada shell di perangkat ini"},
+        {"id": "lua", "label": "Lua", "ekst": ["lua"], "cara": "berkas", "awalan": ["-e", "io.stdout:setvbuf('line')"], "linux": ["lua5.4", "lua"],
+         "program": cari_program([di_apk("liblua_exe.so"), "lua5.4", "lua"]),
+         "sebab": "Lua belum dipasang di perangkat ini"},
+        {"id": "js", "label": "JavaScript", "ekst": ["js", "mjs"], "cara": "berkas", "linux": ["node", "nodejs"],
+         "program": cari_program([di_apk("libqjs_exe.so"), "node", "qjs"]),
+         "sebab": "mesin JavaScript belum dipasang di perangkat ini"},
+        {"id": "python", "label": "Python", "ekst": ["py"], "cara": "berkas", "awalan": ["-u"], "linux": ["python3"],
+         "program": cari_program([di_apk("libpython_exe.so"), "python3"]),
+         "sebab": "Python belum dipasang di perangkat ini"},
+        {"id": "sql", "label": "SQL (SQLite)", "ekst": ["sql"], "cara": "stdin", "linux": ["sqlite3"],
+         "program": cari_program([di_apk("libsqlite3_exe.so"), "sqlite3"]),
+         "sebab": "SQLite belum dipasang di perangkat ini"},
+        // Bahasa yang dikompilasi: aktif begitu kompilatornya ada di PATH (di HP: versi Terminal, sesudah dipasang).
+        {"id": "c", "label": "C", "ekst": ["c"], "cara": "kompilasi", "program": cari_program(["clang", "cc", "gcc"]), "linux": ["gcc", "clang", "cc"],
+         "kompilasi": "\"$c\" -O1 -o \"$o\" $s -lm", "sebab": "butuh kompilator C (clang atau gcc) di perangkat"},
+        {"id": "cpp", "label": "C++", "ekst": ["cpp", "cc", "cxx", "c++"], "cara": "kompilasi", "program": cari_program(["clang++", "c++", "g++"]), "linux": ["g++", "clang++", "c++"],
+         "kompilasi": "\"$c\" -O1 -std=c++17 -o \"$o\" $s", "sebab": "butuh kompilator C++ (clang++ atau g++) di perangkat"},
+        {"id": "asm", "label": "Assembly", "ekst": ["s", "S"], "cara": "kompilasi", "program": cari_program(["clang", "cc", "gcc"]), "linux": ["gcc", "clang", "cc"],
+         "kompilasi": "\"$c\" -o \"$o\" $s", "sebab": "butuh clang atau gcc untuk merakit dan menautkan"},
+        {"id": "rust", "label": "Rust", "ekst": ["rs"], "cara": "kompilasi", "program": cari_program(["rustc"]), "linux": ["rustc"],
+         "kompilasi": "\"$c\" -O --edition 2021 -o \"$o\" $s", "sebab": "butuh rustc di perangkat"},
+        {"id": "zig", "label": "Zig", "ekst": ["zig"], "cara": "kompilasi", "program": cari_program(["zig"]), "linux": ["zig"],
+         "kompilasi": "\"$c\" build-exe -O ReleaseSafe -femit-bin=\"$o\" $s", "sebab": "butuh zig di perangkat"},
+        {"id": "fortran", "label": "Fortran", "ekst": ["f90", "f95", "f03", "f"], "cara": "kompilasi", "program": cari_program(["gfortran", "flang"]), "linux": ["gfortran", "flang"],
+         "kompilasi": "\"$c\" -O1 -o \"$o\" $s", "sebab": "butuh gfortran atau flang di perangkat"},
+        {"id": "java", "label": "Java", "ekst": ["java"], "cara": "berkas", "program": cari_program(["java"]), "linux": ["java"],
+         "sebab": "butuh JDK 11 ke atas (java) di perangkat"},
+    ]
+    let ada_linux = linux::terpasang() && fs::exists(linux::masuk())
+    let bisa_linux = !ada_linux && linux::bisa()
+    for i, b in semua {
+        if arr::contains(sembunyi, b["id"]) { semua[i]["program"] = "" }
+        if bisa_linux && semua[i]["program"] == "" && len(dict::get(b, "linux").unwrap_or([])) > 0 {
+            semua[i]["sebab"] = "pasang Linux dulu (Lainnya > Linux), lalu pkg install " + paket_linux(b["id"])
+        }
+        // Penjalan yang tidak ada di perangkat dicari di Linux (versi Terminal): `dalam` nama programnya di sana.
+        if semua[i]["program"] != "" || !ada_linux { continue }
+        let calon = dict::get(b, "linux").unwrap_or([])
+        if len(calon) == 0 { continue }
+        let g = linux::program(calon)
+        if g != "" {
+            semua[i]["program"] = linux::masuk()
+            semua[i]["dalam"] = g
+        } else {
+            semua[i]["sebab"] = "pasang di Ubuntu: pkg install " + paket_linux(b["id"])
+        }
+    }
+    return semua
+}
+
+fn bahasa_dari(nama) {
+    let e = ekstensi(nama)
+    for _, b in daftar_bahasa() {
+        if arr::contains(b["ekst"], e) { return Option::Some(b) }
+    }
+    return Option::None
+}
+
+/// Cara menjalankan berkas `nama`: {program, argumen, dir, masukan, stdin}; dipakai tombol Jalankan
+/// (`mulai`) dan "Jalankan di terminal". `mode` "uji"/"profil" untuk JRG, `args` jadi argumen program.
+/// `simpan`: biner Native dipakai lagi (tombol Jalankan); baris terminal tetap perintah `jrgc` yang terbaca.
+fn rencana(nama, masukan, mesin, akar, mode, args, simpan = false) {
+    let b = match bahasa_dari(nama) {
+        Option::Some(x) => x,
+        Option::None => { return Err("berkas `" + nama + "` bukan bahasa yang bisa dijalankan di sini") }
+    }
+    if b["program"] == "" { return Err(b["label"] + ": " + b["sebab"]) }
+    let jalur = fs::join(akar_data(), nama)
+    // `awalan`: bendera supaya keluaran bahasa itu tidak ditahan di penampung selagi program jalan.
+    var argumen = dict::get(b, "awalan").unwrap_or([]) + [jalur]
+    var isi_masukan = masukan
+    if b["id"] == "jrg" && mesin == "vm" { argumen = [jalur, "--vm"] }
+    if b["id"] == "jrg" && mesin == "llvm" { argumen = [jalur, "--emit-llvm"] }
+    if mode == "uji" {
+        if b["id"] != "jrg" { return Err("mode uji cuma untuk berkas JRG (fungsi `test_*`/`uji_*`)") }
+        argumen = argumen + ["--uji"]
+    }
+    if mode == "profil" {
+        if b["id"] != "jrg" || mesin == "llvm" { return Err("profil cuma untuk berkas JRG di interpreter atau VM (`jrgc --profile`)") }
+        argumen = argumen + ["--profile"]
+    }
+    // JRG: argumen sesudah `--` masuk ke `env::args()`; bahasa lain menerimanya sesudah nama berkas.
+    if len(args) > 0 && b["cara"] == "berkas" { argumen = argumen + (b["id"] == "jrg" $ ["--"] : []) + args }
+    if b["cara"] == "stdin" {
+        argumen = [":memory:"]
+        isi_masukan = fs::read(jalur)
+    }
+    var program = b["program"]
+    let di_linux = b["id"] == "jrg" && mesin == "llvm" && native_di_linux()
+    if di_linux {
+        program = linux::masuk()
+        argumen = ["jrgc"] + argumen
+    }
+    if simpan && b["id"] == "jrg" && mesin == "llvm" && mode != "uji" && mode != "profil" {
+        let sidik = sidik_native(jalur, akar)
+        if sidik != "" {
+            let nama_biner = "native/" + str::slice(sidik, 0, 32)
+            if di_linux {
+                program = linux::masuk()
+                argumen = ["/bin/bash", "-c", SKRIP_NATIVE, "jrg-ide", jalur, "/var/cache/jrg-ide/" + nama_biner, "jrgc"] + args
+            } else {
+                let rumah = lingkungan("HOME", fs::temp_dir())
+                program = cari_program(["/system/bin/sh", "sh"])
+                argumen = ["-c", SKRIP_NATIVE, "jrg-ide", jalur, fs::join(rumah, ".cache/jrg-ide/" + nama_biner), b["program"]] + args
+            }
+        }
+    }
+    let dalam = dict::get(b, "dalam").unwrap_or("")
+    if dalam != "" && b["cara"] != "kompilasi" { argumen = [dalam] + argumen }
+    if b["id"] == "python" {
+        let py = rencana_python(jalur, akar, program, dalam, argumen)
+        program = py["program"]
+        argumen = py["argumen"]
+    }
+    // Dikompilasi ke berkas sementara lalu dijalankan; di dalam proyek semua berkas sejenisnya ikut
+    // (Rust ber-Cargo.toml lewat cargo run).
+    if b["cara"] == "kompilasi" {
+        let dir_proyek = akar == "" $ "" : fs::join(akar_data(), akar)
+        let cargo = dalam != "" $ linux::program(["cargo"]) != "" : ada_di_path("cargo")
+        if b["id"] == "rust" && dir_proyek != "" && fs::exists(fs::join(dir_proyek, "Cargo.toml")) && cargo {
+            program = dalam != "" $ linux::masuk() : "cargo"
+            argumen = (dalam != "" $ ["cargo"] : []) + ["run", "-q", "--"] + args
+        } else {
+            // Di dalam Linux, /tmp milik rootfs; folder sementara Android tidak terlihat dari sana. Uji (tests/,
+            // rangka jrgm new) punya `main` sendiri, jadi tidak ikut dikompilasi bersama program.
+            var keluar = fs::join(dalam != "" $ "/tmp" : fs::temp_dir(), "jrg-ide-prog-" + str(time::now_ms()) + "-" + str(rand::int(0, 999999)))
+            let sumber = dir_proyek != "" && (b["id"] == "c" || b["id"] == "cpp") $ "$(find . -name '*." + ekstensi(nama) + "' -not -path './tests/*' -not -path './test/*')" : "\"$f\""
+            var skrip = "f=$1; o=$2; c=$3; shift 3; s=" + sumber + "; " + b["kompilasi"] + " || exit $?; \"$o\" \"$@\"; k=$?; rm -f \"$o\"; exit $k"
+            let sidik = simpan $ sidik_kompilasi(b, jalur, dir_proyek, dalam != "" $ dalam : b["program"]) : ""
+            if sidik != "" {
+                skrip = str::replace(str::replace(SKRIP_KOMPILASI, "%SUMBER%", sumber), "%PERINTAH%", b["kompilasi"])
+                let nama_biner = "kompilasi/" + str::slice(sidik, 0, 32)
+                keluar = dalam != "" $ "/var/cache/jrg-ide/" + nama_biner : fs::join(lingkungan("HOME", fs::temp_dir()), ".cache/jrg-ide/" + nama_biner)
+            }
+            program = cari_program(["/system/bin/sh", "sh"])
+            argumen = ["-c", skrip, "jrg-ide", jalur, keluar, b["program"]] + args
+            if dalam != "" {
+                program = linux::masuk()
+                argumen = ["/bin/sh", "-c", skrip, "jrg-ide", jalur, keluar, dalam] + args
+            }
+        }
+    }
+    // Di dalam proyek, direktori kerjanya akar proyek — `require "bantu"` dan berkas data dicari dari sana.
+    let dir = akar == "" $ fs::dirname(jalur) : fs::join(akar_data(), akar)
+    return Ok({"program": program, "argumen": argumen, "dir": dir, "masukan": isi_masukan, "stdin": b["cara"] == "stdin"})
+}
+
+fn mulai(nama, masukan, mesin, akar, mode, args) {
+    let r = rencana(nama, masukan, mesin, akar, mode, args, true)?
+    // `kelompok`: Hentikan mematikan juga proses yang dimulai program itu sendiri. Keluarannya dibaca SELAGI jalan
+    // lewat pipa, jadi stdout JRG per baris (`JRG_STDOUT=baris`; bawaannya menampung penuh di pipa).
+    let opsi = {"batas_ms": BATAS_MS, "masukan": r["masukan"], "dir": r["dir"], "kelompok": true, "env": {"JRG_STDOUT": "baris"}}
+    let id = proses::mulai(r["program"], r["argumen"], opsi)?
+    if r["stdin"] { let _ = proses::tutup_masukan(id) }
+    return Ok(id)
+}
+
+/// Baris shell yang menjalankan berkas di terminal (pindah ke direktorinya dulu, lalu kembali).
+fn perintah_terminal(nama, mesin, akar, mode, args) {
+    let r = rencana(nama, "", mesin, akar, mode, args)?
+    var baris = "(cd " + kutip_sh(r["dir"]) + " && " + kutip_sh(r["program"])
+    for _, a in r["argumen"] { baris = baris + " " + kutip_sh(a) }
+    if r["stdin"] { baris = baris + " < " + kutip_sh(fs::join(akar_data(), nama)) }
+    return Ok(baris + ")")
+}
+
+fn kutip_sh(s) {
+    if s == "" { return "''" }
+    for _, c in s {
+        if !str::contains("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_./=:,+@%", str(c)) {
+            return "'" + str::replace(s, "'", "'\\''") + "'"
+        }
+    }
+    return s
+}
+/// Nama perintah konsol untuk penjalan sebuah bahasa.
+fn perintah_konsol(id) {
+    if id == "jrg" { return ["jrgc", "jrg"] }
+    if id == "lua" { return ["lua"] }
+    if id == "js" { return ["js", "node", "qjs"] }
+    if id == "python" { return ["python", "python3"] }
+    if id == "sql" { return ["sqlite3"] }
+    return []
+}
+
+/// Nama untuk `pkg install` di Ubuntu (pkg menerjemahkan python, node, gcc, rust, java, lua).
+fn paket_linux(id) {
+    let peta = {"js": "nodejs", "sql": "sqlite3", "cpp": "g++", "asm": "gcc", "c": "gcc", "fortran": "gfortran"}
+    return dict::get(peta, id).unwrap_or(id)
+}
+
+/// Folder yang ikut terlihat dari dalam Linux selain folder berkas: rc shell IDE dan paket bahasa-halaman.
+fn folder_linux() {
+    return [fs::join(lingkungan("HOME", fs::temp_dir()), "jrg-ide-sh"), akar_paket()]
+}
+
+/// Konsol: satu shell yang tetap hidup; halaman menulis baris ke stdin-nya dan membaca lewat `/api/baca`.
+/// Penjalan bahasa jadi fungsi shell bernama biasa (di APK berkasnya `lib..._exe.so`); `perintah`
+/// menyebut namanya, `akar` folder berkas pemakai seperti yang dilihat shell itu.
+fn mulai_konsol(dir) {
+    let sh = cari_program(["/system/bin/sh", "sh"])
+    if sh == "" { return Err("tidak ada shell di perangkat ini") }
+    var awal = "exec 2>&1\n"
+    var nama = []
+    for _, b in daftar_bahasa() {
+        if b["program"] == "" { continue }
+        for _, p in perintah_konsol(b["id"]) {
+            nama = nama + [p]
+            let dalam = dict::get(b, "dalam").unwrap_or("")
+            if dalam != "" { awal = awal + p + "() { '" + b["program"] + "' '" + dalam + "' \"$@\"; }\n" }
+            else if p != b["program"] { awal = awal + p + "() { '" + b["program"] + "' \"$@\"; }\n" }
+        }
+    }
+    let d = dir == "" $ akar_data() : fs::join(akar_data(), dir)
+    let opsi = {"masukan": awal, "dir": d, "kelompok": true, "env": {"TERM": "dumb", "PYTHONUNBUFFERED": "1", "JRG_STDOUT": "baris"}}
+    let id = proses::mulai(sh, [], opsi)?
+    // Akar menurut shell itu sendiri: di Android direktori data punya dua nama (`/data/user/0`, `/data/data`).
+    let akar = str::trim(proses::keluaran(sh, ["-c", "pwd -P"], {"dir": akar_data(), "batas_ms": 5000})?.keluaran)
+    return Ok({"id": id, "perintah": nama, "akar": akar})
+}
+
+/// Penjalan bahasa sebagai fungsi shell terminal: [[nama perintah, program]].
+fn penjalan_konsol() {
+    var hasil = []
+    for _, b in daftar_bahasa() {
+        if b["program"] == "" { continue }
+        let dalam = dict::get(b, "dalam").unwrap_or("")
+        for _, p in perintah_konsol(b["id"]) {
+            if dalam != "" { hasil = hasil + [[p, b["program"], dalam]] }
+            else if p != b["program"] { hasil = hasil + [[p, b["program"]]] }
+        }
+    }
+    // `linux` (atau `ubuntu`) dari shell Android masuk ke Linux; dengan argumen, menjalankan satu perintah di sana.
+    // `linux` = OS bawaan; tiap OS terpasang juga dengan namanya sendiri (`ubuntu`, `debian`).
+    if linux::terpasang() && fs::exists(linux::masuk()) { hasil = hasil + [["linux", linux::masuk()]] }
+    for _, o in ["ubuntu", "debian"] { if linux::terpasang_os(o) && fs::exists(linux::masuk_os(o)) { hasil = hasil + [[o, linux::masuk_os(o)]] } }
+    return hasil
+}
+
+/// Perintah terminal yang dijalankan bahasa-halaman (Python lewat Pyodide, Ruby, ...), kecuali yang
+/// penjalan aslinya ada di perangkat.
+fn perintah_halaman() {
+    var asli = []
+    for _, p in penjalan_konsol() { asli = asli + [p[0]] }
+    return arr::filter(["python", "python3", "ruby", "ts", "coffee", "scheme", "prolog"], |p| !arr::contains(asli, p) && !ada_di_path(p))
+}
+
+/// Akar berkas pemakai menurut shell (di Android direktori data punya dua nama).
+fn akar_shell() {
+    match proses::keluaran("sh", ["-c", "pwd -P"], {"dir": akar_data(), "batas_ms": 5000}) {
+        Ok(h) => { return str::trim(h.keluaran) }
+        Err(e) => { return akar_data() }
+    }
+}
+
+/// Bilangan bulat dari badan, dijepit ke [bawah, atas].
+fn angka_badan(req, kunci, cadangan, bawah, atas) {
+    let n = isi_badan(req, kunci, cadangan)
+    if typeof(n) != "int" { return cadangan }
+    return n < bawah $ bawah : (n > atas $ atas : n)
+}
+
+/// Nomor proses dari badan permintaan; -1 kalau tidak ada.
+fn nomor_badan(req) {
+    let n = isi_badan(req, "id", -1)
+    return typeof(n) == "int" $ n : -1
+}
+
+/// Jawaban sebuah `Result` tanpa isi sebagai JSON.
+fn jawab_hasil(h) {
+    match h {
+        Ok(v) => { return dok::json_response({"ok": true}) }
+        Err(e) => { return tolak(e) }
+    }
+}
+
+/// Berkas kerja IDE sendiri (`.ts-keluar/`, `.utama`) bukan berkas pemakai.
+fn tersembunyi(nama) {
+    return str::starts_with(nama, ".") || str::contains(nama, "/.")
+}
+
+/// Berkas di bawah `dir` yang benar-benar bisa dibaca: tautan yang putus atau menunjuk folder (mis. ke /sdcard
+/// yang izinnya dicabut) dilewati, karena satu `fs::size` yang gagal menggagalkan seluruh jawaban.
+fn walk_berkas(dir) {
+    return arr::filter(fs::walk(dir), |p| fs::is_file(p))
+}
+
+/// Folder hasil bangun dan unduhan pustaka: tampil di pohon, isinya baru dimuat saat dibuka (`/api/berkas?dir=`).
+/// Repo Rust sesudah `cargo build` punya puluhan ribu berkas di `target/`; cari dan simbol juga melewatinya.
+const FOLDER_BERAT = ["target", "node_modules", "build", "__pycache__", "dist", "venv"]
+
+/// Seperti `walk_berkas` (berkas saja, terurut, folder symlink tidak diikuti), tapi folder berat di bawah `dir`
+/// dan yang tersembunyi (`.git`, berkas titik) dilewati.
+fn jalan_berkas(dir, dalam) {
+    var hasil = []
+    if dalam > 64 { return hasil }
+    for _, n in arr::sort(fs::ls(dir)) {
+        if str::starts_with(n, ".") { continue }
+        let p = fs::join(dir, n)
+        if fs::is_dir(p) {
+            if !fs::is_symlink(p) && !arr::contains(FOLDER_BERAT, n) { hasil = hasil + jalan_berkas(p, dalam + 1) }
+        } else if fs::is_file(p) { hasil = hasil + [p] }
+    }
+    return hasil
+}
+
+/// Berkas di bawah `dir` (relatif akar data; "" seluruhnya), dengan nama relatif akar data.
+fn daftar_berkas_di(dir) { return jalan_pohon(akar_data(), dir, 0)[0] }
+
+/// Berkas dan folder di bawah `rel` dalam SATU perjalanan: `[berkas, folder]`. Aturannya: nama bertitik dilewati,
+/// folder lewat tautan tidak diikuti dan tidak didaftar, folder berat didaftar tanpa isinya, folder sampai 12 tingkat,
+/// berkas sampai 64. Dulu dua perjalanan terpisah (daftar berkas, daftar folder): ±1,75x lebih lambat.
+fn jalan_pohon(akar, rel, dalam) {
+    var berkas = []
+    var folder = []
+    let penuh = rel == "" $ akar : fs::join(akar, rel)
+    for _, n in arr::sort(fs::ls(penuh)) {
+        if str::starts_with(n, ".") { continue }
+        let r = rel == "" $ n : rel + "/" + n
+        let p = fs::join(penuh, n)
+        if fs::is_dir(p) {
+            if fs::is_symlink(p) { continue }
+            if dalam <= 12 { folder = folder + [r] }
+            if !arr::contains(FOLDER_BERAT, n) && dalam < 64 {
+                let a = jalan_pohon(akar, r, dalam + 1)
+                berkas = berkas + a[0]
+                if dalam < 12 { folder = folder + a[1] }
+            }
+        } else if fs::is_file(p) {
+            if !tersembunyi(r) { berkas = berkas + [{"nama": r, "ukuran": fs::size(p)}] }
+        }
+    }
+    return [berkas, folder]
+}
+
+/// Folder di bawah `dir` (relatif akar data), rekursif — `fs::walk` cuma menyebut berkas, jadi
+/// folder kosong dicari sendiri.
+fn daftar_folder(dir) { return jalan_pohon(akar_data(), dir, 0)[1] }
+
+// ---------- Python bercabang: paket bersarang, src/, venv ----------
+
+/// Penanda proyek Python dan berkas utamanya, dicoba berurutan.
+const PENANDA_PYTHON = ["pyproject.toml", "requirements.txt", "setup.py", "setup.cfg"]
+const UTAMA_PYTHON = ["main.py", "__main__.py", "app.py", "run.py"]
+
+fn utama_python(d) {
+    if !arr::any(PENANDA_PYTHON, |p| fs::is_file(fs::join(d, p))) { return "" }
+    for _, u in UTAMA_PYTHON { if fs::is_file(fs::join(d, u)) { return u } }
+    // Tata letak paket (`paket/__main__.py` atau `src/paket/__main__.py`), yang dijalankan `python -m paket`.
+    for _, atas in ["", "src"] {
+        let dd = atas == "" $ d : fs::join(d, atas)
+        if !fs::is_dir(dd) { continue }
+        for _, n in arr::sort(fs::ls(dd)) {
+            let m = fs::join(fs::join(dd, n), "__main__.py")
+            if !str::starts_with(n, ".") && fs::is_file(m) && fs::is_file(fs::join(fs::join(dd, n), "__init__.py")) { return (atas == "" $ "" : atas + "/") + n + "/__main__.py" }
+        }
+    }
+    return ""
+}
+
+/// Berkas di dalam paket (foldernya ber-`__init__.py`) dijalankan sebagai modul dari folder di atas paket teratasnya,
+/// supaya impor relatif (`from ..util import x`) jalan: `{"nama": "paket.sub.modul", "dasar": <folder>}`, atau None.
+fn modul_python(jalur, akar) {
+    var d = fs::dirname(jalur)
+    if !fs::is_file(fs::join(d, "__init__.py")) { return Option::None }
+    while d != akar && str::starts_with(d, akar + "/") && fs::is_file(fs::join(fs::dirname(d), "__init__.py")) { d = fs::dirname(d) }
+    let dasar = fs::dirname(d)
+    if !str::starts_with(dasar + "/", akar + "/") { return Option::None }
+    var rel = str::slice(jalur, str::len(dasar) + 1, str::len(jalur) - 3)
+    if str::ends_with(rel, "/__main__") { rel = str::slice(rel, 0, str::len(rel) - 9) }
+    return Option::Some({"nama": str::replace(rel, "/", "."), "dasar": dasar})
+}
+
+/// Python di dalam proyek: `.venv`/`venv` proyek dipakai, `PYTHONPATH` = akar (+ `src/`, + dasar paket), berkas di dalam
+/// paket lewat `-m`. Lewat `env`, karena `masuk` (Linux) memulai tamunya dengan `env -i`.
+fn rencana_python(jalur, akar, program, dalam, argumen) {
+    let root = akar == "" $ fs::dirname(jalur) : fs::join(akar_data(), akar)
+    var i = 0
+    while i < len(argumen) && argumen[i] != jalur { i = i + 1 }
+    let ekor = i < len(argumen) $ arr::skip(argumen, i + 1) : []
+    var interp = dalam != "" $ dalam : program
+    for _, v in [".venv", "venv"] {
+        let py = fs::join(fs::join(root, v), "bin/python")
+        if fs::exists(py) { interp = py; break }
+    }
+    var jalan = ["-u", jalur]
+    var jalur_py = [root]
+    if fs::is_dir(fs::join(root, "src")) { jalur_py = jalur_py + [fs::join(root, "src")] }
+    match modul_python(jalur, root) {
+        Option::Some(m) => {
+            jalan = ["-u", "-m", m["nama"]]
+            if !arr::contains(jalur_py, m["dasar"]) { jalur_py = [m["dasar"]] + jalur_py }
+        }
+        Option::None => {}
+    }
+    let lingk = ["PYTHONPATH=" + str::join(jalur_py, ":")]
+    if dalam != "" { return {"program": program, "argumen": ["/usr/bin/env"] + lingk + [interp] + jalan + ekor} }
+    return {"program": cari_program(["/system/bin/env", "/usr/bin/env", "env"]), "argumen": lingk + [interp] + jalan + ekor}
+}
+
+/// Siapkan `.venv` proyek: dibuat dengan Python yang dipakai Jalankan (di Ubuntu `python3-venv` dipasang dulu kalau
+/// modul venv-nya belum ada), lalu `requirements.txt`, atau proyeknya sendiri (`pip install -e .`) kalau ada
+/// `pyproject.toml`/`setup.py`. Baris terakhir `JRG-SIAP` dibaca halaman.
+const SKRIP_VENV = "d=$1; py=$2; cd \"$d\" || exit 1; if [ ! -x .venv/bin/python ]; then echo \"python: membuat .venv dengan $py\"; if ! \"$py\" -m venv .venv; then rm -rf .venv; [ -x /usr/local/bin/pkg ] || exit 1; echo 'python: memasang python3-venv'; /usr/local/bin/pkg install -y python3-venv && \"$py\" -m venv .venv || exit 1; fi; fi; .venv/bin/python -m pip install -q --upgrade pip || true; if [ -f requirements.txt ]; then echo 'python: pip install -r requirements.txt'; .venv/bin/python -m pip install -r requirements.txt || exit 1; elif [ -f pyproject.toml ] || [ -f setup.py ]; then echo 'python: pip install -e .'; .venv/bin/python -m pip install -e . || exit 1; fi; echo JRG-SIAP"
+
+fn siapkan_venv(dir) {
+    let b = match bahasa_dari("x.py") { Option::Some(x) => x, Option::None => { return Err("Python tidak dikenal") } }
+    if b["program"] == "" { return Err("Python: " + b["sebab"]) }
+    let d = fs::join(akar_data(), dir)
+    let dalam = dict::get(b, "dalam").unwrap_or("")
+    if dalam != "" { return proses::mulai(b["program"], ["/bin/sh", "-c", SKRIP_VENV + " 2>&1", "venv", d, dalam], {"batas_ms": 3600000, "dir": d, "kelompok": true}) }
+    return proses::mulai(cari_program(["/system/bin/sh", "sh"]), ["-c", SKRIP_VENV + " 2>&1", "venv", d, b["program"]], {"batas_ms": 3600000, "dir": d, "kelompok": true})
+}
+
+/// Berkas utama yang ditulis `jrgm.toml` (`entry = "src/main.jrg"`); `""` kalau tidak ada.
+fn utama_dari_toml(jalur) {
+    for _, baris in str::split(fs::read(jalur), "\n") {
+        let b = str::trim(baris)
+        if !str::starts_with(b, "entry") { continue }
+        let potong = str::split(b, "\"")
+        if len(potong) >= 3 { return potong[1] }
+    }
+    // Tanpa `entry`, jrgm memakai src/main.jrg.
+    return "src/main.jrg"
+}
+
+/// Proyek tempat `nama` berada: folder terdekat ke atas yang punya `.utama` (ditulis IDE) atau
+/// `jrgm.toml`. Jawabannya `{"akar", "utama"}` relatif akar data; `akar` kosong berarti bukan proyek.
+fn proyek_dari(nama) {
+    var bagian = str::split(nama, "/")
+    while len(bagian) > 1 {
+        bagian = arr::take(bagian, len(bagian) - 1)
+        let akar = str::join(bagian, "/")
+        let d = fs::join(akar_data(), akar)
+        var utama = ""
+        if fs::exists(fs::join(d, ".utama")) { utama = str::trim(fs::read(fs::join(d, ".utama"))) }
+        else if fs::exists(fs::join(d, "jrgm.toml")) { utama = utama_dari_toml(fs::join(d, "jrgm.toml")) }
+        else if str::ends_with(nama, ".py") { utama = utama_python(d) }
+        if utama != "" && aman(utama) && fs::exists(fs::join(d, utama)) { return {"akar": akar, "utama": akar + "/" + utama} }
+    }
+    return {"akar": "", "utama": ""}
+}
+
+/// Berkas teks sebuah folder (nama relatif folder itu), untuk bahasa yang jalan di halaman:
+/// paling banyak 200 berkas, masing-masing di bawah 1 MB.
+fn isi_folder(dir) {
+    let akar = fs::join(akar_data(), dir)
+    var hasil = []
+    for _, p in jalan_berkas(akar, 0) {
+        let nama = str::slice(p, str::len(akar) + 1, str::len(p))
+        if tersembunyi(nama) || fs::size(p) > 1000000 || len(hasil) >= 200 { continue }
+        // Berkas biner (gambar, data) ikut sebagai base64, supaya `open("x.png", "rb")` di proyek Python jalan.
+        hasil = hasil + [match baca_teks(p) {
+            Option::Some(t) => ({"nama": nama, "isi": t}),
+            Option::None => ({"nama": nama, "b64": fs::read_base64(p).unwrap_or("")})
+        }]
+    }
+    return hasil
+}
+
+/// Perapi resmi tiap bahasa yang membaca stdin dan menulis stdout, dicoba berurutan; yang tidak
+/// terpasang dilewati. JRG ditangani `rapikan_jrg` (butuh berkas).
+fn perapi_stdin(nama) {
+    let e = str::lower(ekstensi(nama))
+    if e == "go" { return [["gofmt", []]] }
+    if e == "rs" { return [["rustfmt", ["--emit", "stdout", "--edition", "2021"]]] }
+    if e == "c" || e == "h" || e == "cpp" || e == "cc" || e == "cxx" || e == "hpp" || e == "java" {
+        return [["clang-format", ["--assume-filename=" + nama]]]
+    }
+    if e == "py" { return [["ruff", ["format", "--stdin-filename", nama, "-"]], ["black", ["-q", "-"]]] }
+    if e == "sh" { return [["shfmt", ["-i", "4"]]] }
+    if e == "js" || e == "mjs" || e == "ts" || e == "css" || e == "html" || e == "md" || e == "yaml" || e == "yml" {
+        return [["prettier", ["--stdin-filepath", nama]]]
+    }
+    return []
+}
+
+fn baris_pertama(t) {
+    let b = str::split(str::trim(t), "\n")
+    return len(b) == 0 $ "" : b[0]
+}
+
+/// JRG: `jrgc --fmt <berkas>` (stdout) kalau jrgc-nya punya, lalu `jrgm fmt <berkas>` (menulis di
+/// tempat) kalau jrgm ada. Keduanya memakai formatter yang sama (`src/fmt`).
+fn rapikan_jrg(isi) {
+    let jrgc = lingkungan("JRG_JRGC", "jrgc")
+    let p = fs::join(akar_data(), ".rapikan-" + str(time::now_ms()) + "-" + str(rand::int(0, 999999)) + ".jrg")
+    fs::write(p, isi)
+    var hasil = {"alat": ""}
+    match proses::keluaran(jrgc, ["--fmt", p], {"batas_ms": 10000, "env": {"JRG_BAHASA": "id", "JRG_SOPAN": "1"}}) {
+        Ok(h) => {
+            if h.sukses { hasil = {"alat": "jrgc --fmt", "isi": h.keluaran} }
+            else if !str::contains(h.galat, "--fmt") { hasil = {"alat": "jrgc --fmt", "galat": baris_pertama(h.galat + h.keluaran)} }
+        }
+        Err(e) => {}
+    }
+    if hasil["alat"] == "" {
+        let sebelah = fs::join(fs::dirname(jrgc), "jrgm")
+        let jrgm = lingkungan("JRG_JRGM", "") != "" $ lingkungan("JRG_JRGM", "") : fs::exists(sebelah) $ sebelah : ada_di_path("jrgm") $ "jrgm" : ""
+        if jrgm != "" {
+            match proses::keluaran(jrgm, ["fmt", p], {"batas_ms": 10000}) {
+                Ok(h) => {
+                    if h.sukses { hasil = {"alat": "jrgm fmt", "isi": fs::read(p)} }
+                    else { hasil = {"alat": "jrgm fmt", "galat": baris_pertama(h.galat + h.keluaran)} }
+                }
+                Err(e) => {}
+            }
+        }
+    }
+    let _ = fs::delete(p)
+    return hasil
+}
+
+fn rapikan_isi(nama, isi) {
+    if str::lower(ekstensi(nama)) == "jrg" { return rapikan_jrg(isi) }
+    for _, c in perapi_stdin(nama) {
+        if !ada_di_path(c[0]) { continue }
+        match proses::keluaran(c[0], c[1], {"masukan": isi, "batas_ms": 15000}) {
+            Ok(h) => {
+                if h.sukses && h.keluaran != "" { return {"alat": c[0], "isi": h.keluaran} }
+                return {"alat": c[0], "galat": baris_pertama(h.galat + h.keluaran)}
+            }
+            Err(e) => { return {"alat": c[0], "galat": str(e)} }
+        }
+    }
+    return {"alat": ""}
+}
+
+/// Isi berkas kalau teks, `None` kalau biner. `fs::read` menghentikan handler untuk berkas yang
+/// bukan UTF-8, jadi dibaca lewat base64; dekodenya mengganti byte rusak dengan U+FFFD, dan itulah
+/// tandanya. NUL juga berarti biner.
+fn baca_teks(p) {
+    match fs::read_base64(p) {
+        Ok(b) => {
+            match crypto::base64_decode(b) {
+                Ok(t) => { return str::contains(t, "\uFFFD") || str::contains(t, "\u0000") $ Option::None : Option::Some(t) }
+                Err(e) => { return Option::None }
+            }
+        }
+        Err(e) => { return Option::None }
+    }
+}
+
+/// Saringan cepat lewat `grep -l` (GNU di Termux, toybox di Android): berkas yang MUNGKIN memuat `kata`; pemeriksaan
+/// sebenarnya tetap di JRG. None = tidak dipakai (tanpa grep, kata non-ASCII tanpa `persis`, nama berkas aneh, galat):
+/// semua berkas diperiksa.
+fn saring_grep(nama, kata, persis) {
+    if len(nama) < 8 || !ada_di_path("grep") || (!persis && str::byte_len(kata) != str::len(kata)) { return Option::None }
+    let akar = akar_data()
+    var pola = ["-e", kata]
+    // `str::lower` mengubah tanda Kelvin (U+212A) jadi `k` dan İ (U+0130) jadi `i` bertitik: berkas yang memuatnya ikut.
+    let kecil = str::lower(kata)
+    if !persis && (str::contains(kecil, "k") || str::contains(kecil, "i")) { pola = pola + ["-e", "\u212A", "-e", "\u0130"] }
+    var calon = dict::new()
+    var i = 0
+    while i < len(nama) {
+        var args = ["-l", "-F"] + (persis $ [] : ["-i"]) + pola + ["--"]
+        for _, n in nama[i:math::min(i + 400, len(nama))] {
+            if str::contains(n, "\n") || str::contains(n, "\uFFFD") { return Option::None }
+            args = args + [fs::join(akar, n)]
+        }
+        i += 400
+        match proses::keluaran("grep", args, {"batas_ms": 30000}) {
+            Ok(k) => {
+                if k.kode != 0 && k.kode != 1 { return Option::None }
+                for _, b in str::split(k.keluaran, "\n") { if b != "" { calon[b] = true } }
+            }
+            Err(e) => { return Option::None }
+        }
+    }
+    return Option::Some(calon)
+}
+
+/// Berkas teks di bawah 1 MB yang lolos saringan grep (semuanya kalau saringan tidak dipakai).
+fn berkas_calon(kata, persis) {
+    let akar = akar_data()
+    let semua = arr::filter(daftar_berkas_di(""), |f| f["ukuran"] <= 1000000)
+    match saring_grep(arr::map(semua, |f| f["nama"]), kata, persis) {
+        Option::Some(c) => { return arr::filter(semua, |f| dict::has(c, fs::join(akar, f["nama"]))) }
+        Option::None => { return semua }
+    }
+}
+
+fn cari_di_berkas(kata, persis, batas) {
+    let akar = akar_data()
+    let dicari = persis $ kata : str::lower(kata)
+    var hasil = []
+    for _, f in berkas_calon(kata, persis) {
+        let isi = match baca_teks(fs::join(akar, f["nama"])) { Option::Some(t) => t, Option::None => { continue } }
+        // Kebanyakan berkas tidak memuatnya sama sekali: diperiksa utuh dulu, baru dipecah per baris.
+        if !str::contains(persis $ isi : str::lower(isi), dicari) { continue }
+        for i, b in str::split(isi, "\n") {
+            if !str::contains(persis $ b : str::lower(b), dicari) { continue }
+            let teks = persis $ str::slice(b, 0, math::min(str::len(b), 400)) : str::trim(str::slice(b, 0, math::min(str::len(b), 160)))
+            hasil += [{"nama": f["nama"], "baris": i + 1, "teks": teks}]
+            if len(hasil) >= batas { return hasil }
+        }
+    }
+    return hasil
+}
+
+/// Berkas teks yang memuat `kata` (tanpa pemisahan baris): calon untuk cari-ganti di semua berkas, yang
+/// pencocokan persisnya (kata utuh, pola) dikerjakan halaman. `kata` "" = semua berkas teks di bawah 1 MB.
+fn berkas_memuat(kata, persis) {
+    let akar = akar_data()
+    let dicari = persis $ kata : str::lower(kata)
+    var hasil = []
+    for _, f in (kata == "" $ arr::filter(daftar_berkas_di(""), |f| f["ukuran"] <= 1000000) : berkas_calon(kata, persis)) {
+        if kata == "" { hasil = hasil + [f["nama"]]; continue }
+        let isi = match baca_teks(fs::join(akar, f["nama"])) { Option::Some(t) => t, Option::None => { continue } }
+        if str::contains(persis $ isi : str::lower(isi), dicari) { hasil = hasil + [f["nama"]] }
+    }
+    return hasil
+}
+
+/// Riwayat berkas: isi LAMA sebuah berkas disalin ke `$HOME/jrg-ide-riwayat/<nama>/<ms>` sebelum
+/// ditimpa atau dihapus. Paling sering sekali per 2 menit per berkas (simpan otomatis jalan tiap
+/// jeda ketik), paling banyak 40 salinan; di luar akar data, jadi tidak tampil di pohon berkas.
+const RIWAYAT_JEDA_MS = 120000
+const RIWAYAT_MAKS = 40
+
+fn akar_riwayat() {
+    let d = fs::join(lingkungan("HOME", fs::temp_dir()), "jrg-ide-riwayat")
+    if !fs::exists(d) { let _ = fs::mkdir(d) }
+    return d
+}
+
+/// Salinan riwayat sebuah berkas, terbaru dulu: `[ms, ...]`.
+/// Nama salinan riwayat: angka milidetik saja.
+fn stempel(n) {
+    return typeof(n) == "string" && n != "" && str::len(n) < 16 && str::is_numeric(n) && !str::contains(n, ".") && !str::contains(n, "-") && !str::contains(n, " ")
+}
+
+fn daftar_riwayat(nama) {
+    let d = fs::join(akar_riwayat(), nama)
+    if !fs::is_dir(d) { return [] }
+    var t = []
+    for _, n in fs::ls(d) {
+        if stempel(n) && fs::is_file(fs::join(d, n)) { t += [str::to_int(n)] }
+    }
+    return arr::sort_desc(t)
+}
+
+/// `paksa`: tanpa jeda (berkas akan dihapus). Gagal menyalin tidak menggagalkan simpannya.
+fn catat_riwayat(nama, isi, paksa) {
+    if tersembunyi(nama) || str::len(isi) > 2000000 { return }
+    let ada = daftar_riwayat(nama)
+    let kini = time::now_ms()
+    if !paksa && len(ada) > 0 && kini - ada[0] < RIWAYAT_JEDA_MS { return }
+    let d = fs::join(akar_riwayat(), nama)
+    if !fs::exists(d) { let _ = fs::mkdir(d) }
+    let _ = fs::write(fs::join(d, str(kini)), isi)
+    for i, t in ada {
+        if i >= RIWAYAT_MAKS - 1 { let _ = fs::delete(fs::join(d, str(t))) }
+    }
+}
+
+/// Berkas yang punya riwayat tapi sudah tidak ada (terhapus atau dipindah), terbaru dulu.
+fn riwayat_terhapus() {
+    let akar = akar_riwayat()
+    var lihat = dict::new()
+    var hasil = []
+    for _, p in walk_berkas(akar) {
+        let nama = fs::dirname(str::slice(p, str::len(akar) + 1, str::len(p)))
+        if nama == "." || nama == "" || dict::has(lihat, nama) { continue }
+        lihat[nama] = true
+        if fs::exists(fs::join(akar_data(), nama)) { continue }
+        let t = daftar_riwayat(nama)
+        if len(t) > 0 { hasil += [{"nama": nama, "t": t[0], "jumlah": len(t)}] }
+    }
+    return arr::sort_by(hasil, |a, b| b["t"] - a["t"])
+}
+
+/// Berkas contoh disalin sekali per versi IDE; berkas pemakai yang bernama sama tidak ditimpa.
+fn siapkan_contoh() {
+    let tanda = fs::join(akar_data(), ".contoh")
+    if !fs::exists("contoh") || (fs::exists(tanda) && fs::read(tanda) == VERSI) { return }
+    for _, p in fs::walk("contoh") {
+        let nama = komputer::miring(str::slice(p, str::len("contoh") + 1, str::len(p)))
+        let tujuan = fs::join(akar_data(), nama)
+        if fs::exists(tujuan) { continue }
+        if !fs::exists(fs::dirname(tujuan)) { let _ = fs::mkdir(fs::dirname(tujuan)) }
+        fs::write(tujuan, fs::read(p))
+    }
+    fs::write(tanda, VERSI)
+}
+
+/// Satu nilai dari badan JSON permintaan; `cadangan` kalau badannya rusak atau kuncinya tidak ada.
+fn isi_badan(req, kunci, cadangan) {
+    match dok::json_decode(req.body) {
+        Ok(d) => { return dok::json_get(d, kunci).unwrap_or(cadangan) }
+        Err(e) => { return cadangan }
+    }
+}
+
+// ---------- AI: agen di terminal (Claude Code, Codex, Gemini CLI, OpenCode, 9router) ----------
+
+/// Agen berbasis npm yang dipasang `linux/tamu/ai-agen` di OS bawaan dan dijalankan di sesi terminal proyek.
+const AGEN_AI = [
+    {"id": "claude", "nama": "Claude Code", "perintah": "claude", "ket": "Agen Anthropic: membaca, mengubah, dan menjalankan kode proyek dari terminal."},
+    {"id": "codex", "nama": "Codex", "perintah": "codex", "ket": "Agen OpenAI untuk kode, dari terminal."},
+    {"id": "gemini", "nama": "Gemini CLI", "perintah": "gemini", "ket": "Agen Google Gemini, dari terminal."},
+    {"id": "opencode", "nama": "OpenCode", "perintah": "opencode", "ket": "Agen terbuka; banyak penyedia (OpenAI, Anthropic, OpenRouter, lokal)."},
+    {"id": "9router", "nama": "9router", "perintah": "9router", "router": true, "ket": "Router lokal: satu alamat (127.0.0.1:20128) untuk banyak penyedia dan akun; arahkan agen ke sana lewat Penyedia."},
+]
+fn agen_ai(id) {
+    for _, a in AGEN_AI { if a["id"] == id { return Option::Some(a) } }
+    return Option::None
+}
+fn berkas_ai() { return fs::join(lingkungan("HOME", fs::temp_dir()), "jrg-ide-ai.json") }
+fn atur_ai() {
+    match fs::try_read(berkas_ai()) {
+        Ok(t) => { return str::starts_with(t, "{") $ json::parse(t) : {"url": "", "kunci": ""} }
+        Err(e) => { return {"url": "", "kunci": ""} }
+    }
+}
+fn kutip1(s) { return "'" + str::replace(s, "'", "'\\''") + "'" }
+/// `~/.config/jrg-ide/ai.env` di tiap OS: alamat dan kunci penyedia untuk Claude Code (ANTHROPIC_*) dan agen
+/// ber-API OpenAI (OPENAI_*). Sesi agen dari IDE memuatnya sebelum menjalankan agennya.
+fn tulis_env_ai(a) {
+    if a["url"] == "" { linux::tulis_semua_os("root/.config/jrg-ide/ai.env", "", 384); return }
+    let u = str::trim_end(a["url"])
+    let ub = str::ends_with(u, "/v1") $ u : u + "/v1"
+    var t = "# Ditulis JRG IDE (Asisten AI > Penyedia). Dimuat sesi agen yang dibuka dari IDE.\n"
+    t = t + "export ANTHROPIC_BASE_URL=" + kutip1(str::ends_with(u, "/v1") $ str::slice(u, 0, str::len(u) - 3) : u) + "\n"
+    t = t + "export OPENAI_BASE_URL=" + kutip1(ub) + "\n"
+    if a["kunci"] != "" { t = t + "export ANTHROPIC_AUTH_TOKEN=" + kutip1(a["kunci"]) + "\nexport OPENAI_API_KEY=" + kutip1(a["kunci"]) + "\n" }
+    linux::tulis_semua_os("root/.config/jrg-ide/ai.env", t, 384)
+}
+fn tanda_ai() { return fs::join(lingkungan("HOME", fs::temp_dir()), "jrg-ide-ai-tanda") }
+/// Berkas di folder berkas yang berubah sejak penanda (agen mulai): `find -newer`, karena JRG belum punya waktu ubah
+/// berkas (laporan #33). Folder tersembunyi dan folder hasil bangun dilewati.
+fn berubah_ai() {
+    if !fs::is_file(tanda_ai()) { return [] }
+    let akar = komputer::miring(akar_data())
+    var lewat = []
+    for _, n in FOLDER_BERAT { lewat = lewat + ["-name", n, "-o"] }
+    let args = [akar, "(", "-name", ".*", "-o"] + lewat + ["-false", ")", "-prune", "-o", "-type", "f", "-newer", tanda_ai(), "-print"]
+    let h = match proses::keluaran(cari_program(["/system/bin/find", komputer::unix("find")]), args, {"batas_ms": 15000}) { Ok(x) => x, Err(e) => { return [] } }
+    var d = []
+    for _, b0 in str::split(h.keluaran, "\n") {
+        let b = komputer::miring(b0)
+        if str::starts_with(b, akar + "/") && len(d) < 300 { d = d + [str::slice(b, str::len(akar) + 1, str::len(b))] }
+    }
+    return arr::sort(d)
+}
+
+fn pasang_rute_ai(r) {
+    dok::router_get(r, "/api/ai", |req| {
+        let a = atur_ai()
+        let ada_linux = linux::terpasang()
+        var agen = []
+        for _, x in AGEN_AI { agen = agen + [dict::set(x, "ada", ada_linux && linux::program([x["perintah"]]) != "")] }
+        return dok::json_response({"linux": ada_linux, "bisa_linux": linux::bisa(), "os": linux::bawaan(), "agen": agen,
+                                   "penyedia": {"url": a["url"], "ada_kunci": a["kunci"] != ""}})
+    })
+    dok::router_post(r, "/api/ai/pasang", |req| {
+        let id = str(isi_badan(req, "id", ""))
+        if agen_ai(id).is_none() { return tolak("agen tidak dikenal") }
+        if !linux::terpasang() { return tolak("agen AI berjalan di Linux; pasang dulu di Lainnya > Linux") }
+        let m = match linux::siapkan(akar_data(), folder_linux()) { Ok(x) => x, Err(e) => { return tolak(e) } }
+        match proses::mulai(m, ["/bin/sh", "-c", "exec /usr/local/bin/ai-agen pasang " + id + " 2>&1"], {"batas_ms": 3600000, "kelompok": true, "dir": akar_data()}) {
+            Ok(n) => { return dok::json_response({"id": pantau(n)}) }
+            Err(e) => { return tolak(e) }
+        }
+    })
+    dok::router_post(r, "/api/ai/penyedia", |req| {
+        let url = str::trim(str(isi_badan(req, "url", "")))
+        let kunci = str::trim(str(isi_badan(req, "kunci", "")))
+        if url != "" && !(str::starts_with(url, "http://") || str::starts_with(url, "https://")) { return tolak("alamat harus diawali http:// atau https://") }
+        if str::contains(url + kunci, "\n") || str::contains(url, " ") || str::len(url) > 300 || str::len(kunci) > 400 { return tolak("isian penyedia tidak sah") }
+        let lama = atur_ai()
+        let a = {"url": url, "kunci": kunci == "" && isi_badan(req, "simpan_kunci", false) == true $ lama["kunci"] : kunci}
+        fs::write(berkas_ai(), json::stringify(a))
+        kunci::pribadi(berkas_ai())
+        tulis_env_ai(a)
+        return dok::json_response({"ok": true})
+    })
+    dok::router_post(r, "/api/ai/tanda", |req| {
+        fs::write(tanda_ai(), str(time::now_ms()))
+        return dok::json_response({"ok": true})
+    })
+    dok::router_get(r, "/api/ai/berubah", |req| dok::json_response(berubah_ai()))
+    // Perantara asisten bawaan: halaman tidak bisa memanggil penyedia yang menolak CORS (mis. pemeriksaan OPTIONS
+    // dijawab 404), pelayan tidak terkena aturan itu. `jalur` cuma `chat/completions` atau `models` di bawah `url`.
+    dok::router_post(r, "/api/ai/perantara", |req| {
+        let url = str::trim_end(str(isi_badan(req, "url", "")))
+        let jalur = str(isi_badan(req, "jalur", ""))
+        let kunci = str(isi_badan(req, "kunci", ""))
+        if !(str::starts_with(url, "http://") || str::starts_with(url, "https://")) || str::contains(url, " ") || str::contains(url + kunci, "\n") { return tolak("alamat penyedia tidak sah (http:// atau https://)") }
+        if jalur != "chat/completions" && jalur != "models" { return tolak("jalur tidak dikenal") }
+        let tujuan = (str::ends_with(url, "/") $ str::slice(url, 0, str::len(url) - 1) : url) + "/" + jalur
+        let kepala = kunci == "" $ [] : [("Authorization", "Bearer " + kunci)]
+        let badan = jalur == "models" $ "" : str(isi_badan(req, "badan", ""))
+        match dok::http_request(jalur == "models" $ "GET" : "POST", tujuan, badan, "application/json", kepala) {
+            Ok(h) => { return dok::json_response({"status": h.status, "badan": h.body == nil $ "" : h.body}) }
+            Err(e) => { return dok::json_response({"status": 0, "badan": "", "galat": str(e)}) }
+        }
+    })
+}
+
+// ---------- pemungut proses yang ditinggal halaman ----------
+// Halaman yang ditutup di tengah jalan tidak pernah membaca prosesnya lagi, dan zombie-nya ikut hitungan proses Android.
+// Yang 2 menit tidak dibaca dipungut di sini kalau sudah selesai; yang masih jalan (bangun Gradle) dibiarkan.
+let DIPANTAU = ptr::new(dict::new())
+const DITINGGAL_MS = 120000
+
+fn pantau(id) {
+    let _ = ptr::update(DIPANTAU, |d| dict::set(d, str(id), time::now_ms()))
+    return id
+}
+fn dibaca(id, selesai) {
+    let _ = ptr::update(DIPANTAU, |d| selesai $ dict::remove(d, str(id)) : (dict::has(d, str(id)) $ dict::set(d, str(id), time::now_ms()) : d))
+}
+fn pungut_tertinggal() {
+    let kini = time::now_ms()
+    for k, t in ptr::get(DIPANTAU) {
+        if kini - t < DITINGGAL_MS { continue }
+        let n = str::to_int(k)
+        let habis = match proses::baca(n) { Ok(b) => b.selesai, Err(e) => true }
+        if habis { let _ = ptr::update(DIPANTAU, |d| dict::remove(d, k)) } else { let _ = ptr::update(DIPANTAU, |d| dict::set(d, k, kini)) }
+    }
+}
+
+fn tolak(pesan) {
+    return dok::response(400, dok::json_encode({"galat": pesan}), "application/json")
+}
+
+// ---------- Git (src/git.jrg): sisi Git di laci ----------
+
+/// Git di PATH (laptop), atau git Ubuntu JRG IDE++; `program` "" kalau tidak ada.
+fn cara_git() {
+    if ada_di_path("git") { return {"program": "git", "depan": []} }
+    if linux::terpasang() && fs::exists(linux::masuk()) && linux::program(["git"]) != "" { return {"program": linux::masuk(), "depan": git::depan_tamu()} }
+    return {"program": "", "depan": []}
+}
+fn info_git() { return {"ada": cara_git()["program"] != "", "linux": linux::terpasang(), "bisa_linux": linux::bisa()} }
+
+/// Jalur repo dari halaman (relatif akar data, "" = akar data sendiri) jadi jalur penuh, kalau memang akar repo.
+fn repo_dari(req) {
+    let rel = str(isi_badan(req, "repo", ""))
+    if rel != "" && !aman(rel) { return Err("folder repo tidak sah") }
+    let penuh = rel == "" $ akar_data() : fs::join(akar_data(), rel)
+    if !fs::exists(fs::join(penuh, ".git")) { return Err("folder `" + rel + "` bukan akar repo git") }
+    return Ok(penuh)
+}
+fn jalur_git(req) {
+    let j = isi_badan(req, "jalur", [])
+    if typeof(j) != "array" || len(j) == 0 || len(j) > 2000 || !arr::all(j, |x| typeof(x) == "string" && aman(x)) { return Err("jalur berkas tidak sah") }
+    return Ok(j)
+}
+fn jawab_git(h) {
+    match h {
+        Ok(v) => { return dok::json_response({"ok": true, "keluaran": v}) }
+        Err(e) => { return tolak(e) }
+    }
+}
+
+fn pasang_rute_git(r) {
+    // Keadaan repo yang memuat `dir` (folder berkas aktif), plus folder teratas lain yang punya `.git`.
+    dok::router_get(r, "/api/git", |req| {
+        let dir = dok::query_get(req.query, "dir").unwrap_or("")
+        if dir != "" && (!aman(dir) || !fs::is_dir(fs::join(akar_data(), dir))) { return tolak("folder tidak sah") }
+        let cara = cara_git()
+        if cara["program"] == "" { return dok::json_response({"git": info_git()}) }
+        let akar = akar_data()
+        let lain = arr::filter(arr::sort(fs::ls(akar)), |n| !str::starts_with(n, ".") && fs::exists(fs::join(fs::join(akar, n), ".git")))
+        let repo = git::akar_repo(akar, dir == "" $ akar : fs::join(akar, dir))
+        if repo == "" { return dok::json_response({"git": info_git(), "repo": nil, "lain": lain}) }
+        let rel = repo == akar $ "" : str::slice(repo, str::len(akar) + 1, str::len(repo))
+        // Satu proses git saja (status); sisanya dibaca dari berkas di folder git.
+        return dok::json_response({"git": info_git(), "repo": rel, "lain": lain, "status": git::status(cara, repo), "info": git::info_berkas(repo)})
+    })
+    dok::router_post(r, "/api/git/aksi", |req| {
+        let cara = cara_git()
+        if cara["program"] == "" { return tolak("git belum ada") }
+        let aksi = str(isi_badan(req, "aksi", ""))
+        if aksi == "init" {
+            let dir = str(isi_badan(req, "repo", ""))
+            if !aman(dir) || !fs::is_dir(fs::join(akar_data(), dir)) { return tolak("folder tidak sah") }
+            return jawab_git(git::mulai_repo(cara, fs::join(akar_data(), dir)))
+        }
+        // Masuk tidak butuh repo: dipakai juga sebelum klon repo pribadi.
+        if aksi == "masuk" || aksi == "keluar" {
+            let host = str::trim(str(isi_badan(req, "host", "")))
+            let pengguna = str::trim(str(isi_badan(req, "pengguna", "")))
+            let token = str::trim(str(isi_badan(req, "token", "")))
+            // Satu baris per kunci di protokol kredensial git: baris baru di isian bisa menyisipkan kunci lain.
+            if host == "" || str::contains(host, "/") || str::contains(host + pengguna + token, "\n") || str::contains(host, " ") { return tolak("isian masuk tidak sah") }
+            if aksi == "keluar" { return jawab_git(git::keluar(cara, akar_data(), host)) }
+            if pengguna == "" || token == "" { return tolak("isi nama pengguna dan token") }
+            return jawab_git(git::masuk(cara, akar_data(), host, pengguna, token))
+        }
+        let repo = match repo_dari(req) { Ok(p) => p, Err(e) => { return tolak(e) } }
+        if aksi == "remote" {
+            let nama = str(isi_badan(req, "nama", "origin"))
+            let url = str::trim(str(isi_badan(req, "url", "")))
+            if nama == "" || str::starts_with(nama, "-") || !arr::all(str::chars(nama), |c| str::contains("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.", str(c))) { return tolak("nama remote tidak sah") }
+            if url == "" || str::starts_with(url, "-") || str::contains(url, " ") || str::contains(url, "\n") { return tolak("alamat remote tidak sah") }
+            return jawab_git(git::atur_remote(cara, repo, nama, url))
+        }
+        if aksi == "batal_merge" { return jawab_git(git::batal_merge(cara, repo, isi_badan(req, "rebase", false) == true)) }
+        if aksi == "stash" { return jawab_git(git::simpan_sementara(cara, repo)) }
+        if aksi == "stash_pop" { return jawab_git(git::ambil_sementara(cara, repo)) }
+        if aksi == "beda" || aksi == "tahap" || aksi == "batal" || aksi == "buang" || aksi == "hapus_baru" {
+            let j = match jalur_git(req) { Ok(x) => x, Err(e) => { return tolak(e) } }
+            if aksi == "hapus_baru" { return jawab_git(git::hapus_baru(cara, repo, j)) }
+            if aksi == "tahap" { return jawab_git(git::tahap(cara, repo, j)) }
+            if aksi == "batal" { return jawab_git(git::batal_tahap(cara, repo, j)) }
+            if aksi == "buang" { return jawab_git(git::buang(cara, repo, j)) }
+            return jawab_git(git::beda(cara, repo, j[0], isi_badan(req, "siap", false) == true, isi_badan(req, "baru", false) == true))
+        }
+        if aksi == "commit" {
+            let pesan = str::trim(str(isi_badan(req, "pesan", "")))
+            if pesan == "" { return tolak("tulis pesan commit dulu") }
+            return jawab_git(git::commit(cara, repo, pesan, isi_badan(req, "semua", false) == true, isi_badan(req, "ubah", false) == true))
+        }
+        if aksi == "identitas" {
+            let nama = str::trim(str(isi_badan(req, "nama", "")))
+            let surel = str::trim(str(isi_badan(req, "surel", "")))
+            if nama == "" || !str::contains(surel, "@") || str::contains(nama + surel, "\n") { return tolak("isi nama dan surel yang sah") }
+            return jawab_git(git::atur_identitas(cara, repo, nama, surel))
+        }
+        if aksi == "riwayat" { return jawab_git(git::riwayat(cara, repo)) }
+        if aksi == "lihat" {
+            let id = str(isi_badan(req, "id", ""))
+            if id == "" || str::len(id) > 64 || !arr::all(str::chars(id), |c| str::contains("0123456789abcdef", str(c))) { return tolak("id commit tidak sah") }
+            return jawab_git(git::lihat(cara, repo, id))
+        }
+        if aksi == "cabang" { return jawab_git(git::cabang(cara, repo)) }
+        if aksi == "pindah" {
+            let nama = str(isi_badan(req, "nama", ""))
+            if nama == "" || str::starts_with(nama, "-") || str::len(nama) > 100 || !arr::all(str::chars(nama), |c| str::contains("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_./", str(c))) { return tolak("nama cabang tidak sah") }
+            return jawab_git(git::pindah(cara, repo, nama, isi_badan(req, "baru", false) == true))
+        }
+        return tolak("aksi git tidak dikenal: " + aksi)
+    })
+    // Yang lama dan butuh jaringan jadi proses (dibaca lewat /api/baca): tarik, dorong, ambil, klon, dan pasang git.
+    dok::router_post(r, "/api/git/mulai", |req| {
+        let aksi = str(isi_badan(req, "aksi", ""))
+        if aksi == "pasang" {
+            if !linux::terpasang() || !fs::exists(linux::masuk()) { return tolak("pasang Linux dulu (Lainnya > Linux)") }
+            match proses::mulai(linux::masuk(), ["/bin/sh", "-c", "exec /usr/local/bin/pkg install -y git 2>&1"], {"batas_ms": 1800000, "kelompok": true, "dir": akar_data()}) {
+                Ok(id) => { return dok::json_response({"id": pantau(id)}) }
+                Err(e) => { return tolak(e) }
+            }
+        }
+        let cara = cara_git()
+        if cara["program"] == "" { return tolak("git belum ada") }
+        if aksi == "klon" {
+            let url = str::trim(str(isi_badan(req, "url", "")))
+            let nama = str(isi_badan(req, "nama", ""))
+            if !(str::starts_with(url, "https://") || str::starts_with(url, "http://") || str::starts_with(url, "git@") || str::starts_with(url, "ssh://") || str::starts_with(url, "file://")) || str::contains(url, " ") { return tolak("alamat repo tidak sah") }
+            if !aman(nama) || str::contains(nama, "/") || str::starts_with(nama, ".") || fs::exists(fs::join(akar_data(), nama)) { return tolak("nama folder tidak sah atau sudah ada") }
+            match git::mulai(cara, akar_data(), ["clone", "--progress", url, nama]) {
+                Ok(id) => { return dok::json_response({"id": pantau(id)}) }
+                Err(e) => { return tolak(e) }
+            }
+        }
+        let repo = match repo_dari(req) { Ok(p) => p, Err(e) => { return tolak(e) } }
+        var args = aksi == "tarik" $ ["pull", "--progress", "--no-rebase"] : aksi == "dorong" $ ["push", "--progress"] : aksi == "ambil" $ ["fetch", "--progress", "--all", "--prune"] : []
+        if len(args) == 0 { return tolak("aksi git tidak dikenal: " + aksi) }
+        // Cabang tanpa hulu: dorongan pertama menautkannya ke origin dengan nama yang sama.
+        if aksi == "dorong" && isi_badan(req, "hulu", "") == "" { args = ["push", "--progress", "-u", "origin", "HEAD"] }
+        match git::mulai(cara, repo, args) {
+            Ok(id) => { return dok::json_response({"id": pantau(id)}) }
+            Err(e) => { return tolak(e) }
+        }
+    })
+}
+
+/// Galat berlokasi dari `jrgc <berkas> --periksa` (urai + kompilasi, tanpa menjalankan): satu
+/// `{nama, baris, kolom, pesan}` per galat, `nama` relatif akar data. Galat tanpa lokasi (mis. modul
+/// yang tidak ketemu) cuma ada di `teks`, jadi `teks` selalu ikut dijawab.
+fn periksa(nama) {
+    let jrgc = lingkungan("JRG_JRGC", "jrgc")
+    let akar = akar_data()
+    let jalur = fs::join(akar, nama)
+    let catatan = fs::join(fs::temp_dir(), "jrg-ide-periksa-" + str(time::now_ms()) + "-" + str(rand::int(0, 999999)) + ".txt")
+    let opsi = {"batas_ms": 15000, "dir": fs::dirname(jalur), "env": {"JRG_BAHASA": "id", "JRG_SOPAN": "1", "JRG_GALAT_KE": catatan}}
+    let h = proses::keluaran(jrgc, [jalur, "--periksa"], opsi)?
+    var masalah = []
+    if fs::exists(catatan) {
+        for _, baris in str::split(fs::read(catatan), "\n") {
+            let k = str::split(baris, "\t")
+            if len(k) < 4 { continue }
+            var berkas = komputer::miring(k[0])
+            if str::starts_with(berkas, komputer::miring(akar) + "/") { berkas = str::slice(berkas, str::len(akar) + 1, str::len(berkas)) }
+            let pesan = str::join(arr::skip(k, 3), "\t")
+            masalah = masalah + [{"nama": berkas, "baris": str::to_int(k[1]), "kolom": str::to_int(k[2]), "pesan": pesan}]
+        }
+        let _ = fs::delete(catatan)
+    }
+    if str::ends_with(nama, ".jrg") && h.sukses { masalah = masalah + peringatan_lint(jalur, akar) }
+    return Ok({"masalah": masalah, "teks": h.galat + h.keluaran, "sukses": h.sukses, "habis_waktu": h.habis_waktu})
+}
+
+/// Proyek JRG terdekat di atas berkas (masih di akar data), supaya modulnya dilint lewat entry proyek.
+fn proyek_jrg(jalur, akar) {
+    var d = fs::dirname(jalur)
+    while str::starts_with(d, akar) {
+        let m = fs::join(d, "jrgm.toml")
+        if fs::is_file(m) { return str::contains(fs::read(m), "\nbahasa") $ None : Some(d) }
+        if d == akar { return None }
+        d = fs::dirname(d)
+    }
+    return None
+}
+
+/// Peringatan `jrgm lint` (lewat `jrgc --jrgm`): import tak dipakai, fungsi tak dipanggil, lokal tak dibaca,
+/// literal bulat di tempat pecahan. Berkas tanpa proyek dilint lewat proyek sementara ber-entry berkas itu;
+/// jrgc lama tanpa `lint` cukup tidak menambah apa-apa.
+fn peringatan_lint(jalur, akar) {
+    var dir = ""
+    var sementara = ""
+    var modul = false
+    match proyek_jrg(jalur, akar) {
+        Some(d) => { dir = d }
+        None => {
+            sementara = fs::join(fs::temp_dir(), "jrg-ide-lint-" + str(time::now_ms()) + "-" + str(rand::int(0, 999999)))
+            let _ = fs::mkdir(sementara)
+            fs::write(fs::join(sementara, "jrgm.toml"), "[package]\nname = \"lint\"\nversion = \"0.1.0\"\nentry = " + json::stringify(jalur) + "\n")
+            dir = sementara
+            let awal = str::trim(fs::read(jalur))
+            modul = str::starts_with(awal, "package ") && !str::starts_with(awal, "package main")
+        }
+    }
+    if sementara != "" {
+        let h = jalankan_lint(dir, akar, modul)
+        let _ = fs::try_delete(sementara)
+        return h
+    }
+    // Di proyek, lint memeriksa SELURUH proyek, dan menyimpan satu modul memeriksa modul itu lalu berkas utamanya:
+    // dua lint yang sama. Hasilnya diingat per sidik isi proyek; lint bergiliran supaya yang kedua menemukannya.
+    return mutex::with_lock(KUNCI_LINT, || {
+        let kunci = sidik_lint(dir)
+        let lalu = ptr::get(LINT_TERAKHIR)
+        if kunci != "" && lalu["kunci"] == kunci { return lalu["hasil"] }
+        let h = jalankan_lint(dir, akar, false)
+        if kunci != "" { ptr::set(LINT_TERAKHIR, {"kunci": kunci, "hasil": h}) }
+        return h
+    })
+}
+
+let KUNCI_LINT = Mutex::new()
+let LINT_TERAKHIR = ptr::new({"kunci": "", "hasil": []})
+
+/// Sidik isi proyek untuk lint: `jrgm.toml` dan semua `.jrg` di luar target/folder tersembunyi; "" (jangan diingat)
+/// kalau lebih dari 400 berkas atau ada yang tidak terbaca sebagai teks.
+fn sidik_lint(dir) {
+    var teks = lingkungan("JRG_JRGC", "jrgc") + "\u0000" + dir
+    let semua = arr::filter(fs::walk(dir), |f| (str::ends_with(f, ".jrg") || fs::basename(f) == "jrgm.toml") && !str::contains(f, "/target/") && !str::contains(f, "/."))
+    if len(semua) > 400 { return "" }
+    for _, f in arr::sort(semua) {
+        match baca_teks(f) {
+            Option::Some(t) => { teks = teks + "\n\u0000" + f + "\n" + t }
+            Option::None => { return "" }
+        }
+    }
+    return crypto::sha256(teks)
+}
+
+/// `jrgm lint` di `dir`; peringatannya berlokasi relatif akar data.
+fn jalankan_lint(dir, akar, modul) {
+    let jrgc = lingkungan("JRG_JRGC", "jrgc")
+    let h = proses::keluaran(jrgc, ["--jrgm", "lint"], {"batas_ms": 15000, "dir": dir, "env": {"JRG_BAHASA": "id", "JRG_SOPAN": "1"}})
+    var hasil = []
+    match h {
+        Ok(x) => {
+            var pesan = ""
+            for _, b in str::split(x.galat + x.keluaran, "\n") {
+                if str::starts_with(b, "peringatan: ") { pesan = str::slice(b, 12, str::len(b)); continue }
+                let t = str::trim(b)
+                if pesan == "" || !str::starts_with(t, "--> ") { continue }
+                // Modul yang diperiksa sendirian: fungsinya memang dipanggil pengimpornya.
+                if modul && str::contains(pesan, "tidak pernah dipanggil") { pesan = ""; continue }
+                let loc = str::split(str::slice(t, 4, str::len(t)), ":")
+                if len(loc) >= 3 {
+                    var berkas = komputer::miring(str::join(arr::take(loc, len(loc) - 2), ":"))
+                    if str::starts_with(berkas, komputer::miring(akar) + "/") { berkas = str::slice(berkas, str::len(akar) + 1, str::len(berkas)) }
+                    hasil = hasil + [{"nama": berkas, "baris": parse_int(loc[len(loc) - 2]), "kolom": parse_int(loc[len(loc) - 1]), "pesan": pesan, "jenis": "peringatan"}]
+                }
+                pesan = ""
+            }
+        }
+        Err(e) => {}
+    }
+    return hasil
+}
+
+/// Jawaban `jrgc <bendera> <kata>` sebagai teks — kamus fungsi yang selalu sama dengan mesinnya.
+// Versi jrgc ditanyakan sekali per umur pelayan (biner APK tidak berganti tanpa pelayan baru); kosong = belum.
+let VERSI_JRGC = ptr::new("")
+fn versi_jrgc() {
+    if ptr::get(VERSI_JRGC) == "" { ptr::set(VERSI_JRGC, str::trim(tanya_jrgc("--version", ""))) }
+    return ptr::get(VERSI_JRGC)
+}
+
+fn tanya_jrgc(bendera, kata) {
+    let jrgc = lingkungan("JRG_JRGC", "jrgc")
+    let argumen = kata == "" $ [bendera] : [bendera, kata]
+    match proses::keluaran(jrgc, argumen, {"batas_ms": 5000, "env": {"JRG_BAHASA": "id", "JRG_SOPAN": "1"}}) {
+        Ok(h) => { return h.keluaran + h.galat }
+        Err(e) => { return e }
+    }
+}
+
+// ---------- penjaga (HP): proses yang dibunuh aktivitas cuma penjaga; pelayan dan sesinya terlepas ----------
+// dan dipakai lagi aktivitas berikutnya selama versinya sama. Rancangannya: ide/README.md, "Pelayan di HP".
+
+/// Penanda versi terpasang: VERSI plus stempel pembaruan APK yang ditulis aktivitas (proyek.versi).
+fn jejak() {
+    let f = fs::join(lingkungan("HOME", fs::temp_dir()), "proyek.versi")
+    return VERSI + "/" + (fs::is_file(f) $ str::trim(fs::read(f)) : "")
+}
+
+// Jejak yang dibawa pelayan ini sejak mulai, bukan yang dibaca ulang: pembaruan APK membuatnya berbeda.
+let JEJAK_PELAYAN = ptr::new("")
+
+// Penjaga yang terakhir menanyai pelayan ini, dan apakah halaman sedang memakai layanan latar.
+let PENJAGA = ptr::new(0)
+let LATAR = ptr::new(false)
+
+/// Keluar lewat notifikasi milik jrgm menghentikan penjaga saja; selagi latar aktif, pelayan ikut berhenti.
+/// Tanpa latar penjaga memang dibunuh tiap aktivitas ditutup, dan pelayannya sengaja tetap hidup.
+fn awasi_penjaga() {
+    if !fs::exists("/proc/self") { return }
+    spawn {
+        while true {
+            time::sleep_ms(1000)
+            let p = ptr::get(PENJAGA)
+            if ptr::get(LATAR) && p > 0 && !fs::exists("/proc/" + str(p)) {
+                wok("pelayan: penjaga " + str(p) + " berhenti selagi latar aktif, ikut berhenti")
+                terminal::tutup_semua()
+                exit(0)
+            }
+        }
+    }
+}
+
+fn tanya_pelayan(u) {
+    match dok::http_request("GET", u + "/api/jejak?penjaga=" + str(proses::pid()), "", "", kunci::kepala()) {
+        Ok(j) => { return j["status"] == 200 $ Some(json::parse(j["body"])) : None }
+        Err(e) => { return None }
+    }
+}
+
+fn jaga(port) {
+    let u = "http://127.0.0.1:" + str(port)
+    let rumah = lingkungan("HOME", fs::temp_dir())
+    let keluar = fs::join(rumah, "jrg-ide-keluar")
+    let _ = fs::delete(keluar)
+    match tanya_pelayan(u) {
+        Some(j) => {
+            if j["jejak"] != jejak() {
+                wok("penjaga: pelayan lama (" + j["jejak"] + ") diganti")
+                let _ = dok::http_request("POST", u + "/api/keluar", "{}", "application/json", kunci::kepala())
+                var n = 0
+                while n < 50 && tanya_pelayan(u).is_some() { time::sleep_ms(100); n += 1 }
+                if n >= 50 { let _ = proses::jalankan("kill", ["-9", str(j["pid"])]) }
+                let _ = fs::delete(keluar)
+            }
+        }
+        None => {}
+    }
+    var gagal = 0
+    var awal = true
+    while true {
+        if tanya_pelayan(u).is_some() { gagal = 0 } else { gagal += 1 }
+        // Pelayan berhenti karena diminta (Keluar): penjaga ikut berhenti, tidak menghidupkannya lagi.
+        if fs::exists(keluar) { let _ = fs::delete(keluar); exit(0) }
+        // Belum ada, atau dua kali tidak menjawab: mulai pelayan baru, lalu tunggu sampai melayani.
+        if gagal >= 2 || (awal && gagal == 1) {
+            let log = fs::join(rumah, "jrg-ide-pelayan.log")
+            let arg = env::args()
+            let h = proses::keluaran("sh", ["-c", "JRG_IDE_PELAYAN=1 \"$0\" \"$@\" >\"$JRG_IDE_LOG\" 2>&1 </dev/null &", lingkungan("JRG_JRGC", "jrgc"), arg[0]],
+                                     {"env": {"JRG_IDE_LOG": log}, "batas_ms": 10000})
+            match h { Ok(x) => {}, Err(e) => { wok("penjaga: pelayan tidak bisa dimulai: " + e) } }
+            var n = 0
+            while n < 300 && tanya_pelayan(u).is_none() { time::sleep_ms(100); n += 1 }
+            wok(n < 300 $ "penjaga: pelayan " + jejak() + " di " + u : "penjaga: pelayan tidak menjawab; lihat " + log)
+            gagal = 0
+        }
+        awal = false
+        time::sleep_ms(gagal > 0 $ 1000 : 5000)
+    }
+}
+
+// ---------- pratinjau HTML ----------
+
+// Pratinjau HTML berjalan di iframe berasal buram: permintaannya bertanda `cross-site`, `Origin: null`, tanpa Referer.
+// Jadi tiap folder teratas dilayani di `/pratinjau/<token>/`, yang tidak bisa ditebak situs lain atau pratinjau folder
+// lain. {token: folder}; "" = berkas di akar.
+let PRATINJAU = ptr::new(dict::new())
+
+/// Alamat pratinjau berkas `nama`; rute foldernya dipasang sekali.
+fn alamat_pratinjau(r, nama) {
+    let bagian = str::split(nama, "/")
+    let folder = len(bagian) > 1 $ bagian[0] : ""
+    for t, f in ptr::get(PRATINJAU) { if f == folder { return "/pratinjau/" + t + "/" } }
+    let token = crypto::random_hex(16)
+    dok::router_static(r, "/pratinjau/" + token, folder == "" $ akar_data() : fs::join(akar_data(), folder))
+    let _ = ptr::update(PRATINJAU, |d| dict::set(d, token, folder))
+    return "/pratinjau/" + token + "/"
+}
+
+/// [token sah, boleh dibaca `fetch`/modul/huruf (CORS)]. Pratinjau berkas di akar cuma boleh membaca berkas di akar.
+fn izin_pratinjau(req) {
+    let b = str::split(req.path, "/")
+    if req.method != "GET" || len(b) < 4 || b[1] != "pratinjau" { return [false, false] }
+    return match dict::get(ptr::get(PRATINJAU), b[2]) { Some(f) => [true, f != "" || len(b) == 4], None => [false, false] }
+}
+
+const KET_TERKUNCI = "Pelayan JRG IDE terkunci: cuma aplikasinya sendiri yang boleh memintanya. Untuk jrg-ide di Termux, pasangkan dulu lewat menu Perangkat di IDE."
+
+/// Permintaan dari halaman lain (situs di peramban HP) ke pelayan ini ditolak: Origin-nya bukan kita.
+fn asal_sah(req, port) {
+    match dok::header_get(req.headers, "host") {
+        Some(h) => {
+            let akhir = port == 80 $ "" : ":" + str(port)
+            let nama = port == 80 $ str::replace(h, ":80", "") : h
+            if nama != "127.0.0.1" + akhir && nama != "localhost" + akhir { return false }
+        }
+        None => { return false }
+    }
+    // GET dari `<img>`/tautan situs lain datang tanpa Origin (`/api/jejak?penjaga=` dulu bisa mematikan pelayan):
+    // peramban dan WebView menandainya `Sec-Fetch-Site`, jadi yang bukan dari halaman ini sendiri ditolak.
+    if izin_pratinjau(req)[0] { return true }
+    match dok::header_get(req.headers, "sec-fetch-site") {
+        Some(s) => { if s != "same-origin" && s != "none" { return false } }
+        None => {}
+    }
+    match dok::header_get(req.headers, "origin") {
+        Some(o) => { return o == "http://127.0.0.1:" + str(port) || o == "http://localhost:" + str(port) }
+        None => { return true }
+    }
+}
+
+// ---------- di komputer (Linux, macOS, Windows) ----------
+
+let DIPAKAI = ptr::new(true)
+
+fn berkas_port() { return fs::join(lingkungan("HOME", fs::temp_dir()), "jrg-ide-port") }
+
+/// Pelayan IDE yang sudah jalan dipakai lagi: buka jendelanya saja. Yang disapa dengan kunci cuma port yang dicatat
+/// pelayan kita sendiri; port lain diperiksa tanpa kunci, karena yang menunggu di sana bisa program siapa pun.
+fn port_komputer() {
+    let catatan = match fs::try_read(berkas_port()) { Ok(t) => str::trim(t), Err(e) => "" }
+    if catatan != "" && len(catatan) < 6 && arr::all(str::chars(catatan), |c| str::contains("0123456789", str(c))) {
+        if tanya_pelayan("http://127.0.0.1:" + catatan).is_some() {
+            if lingkungan("JRG_IDE_PERAMBAN", "") != "tidak" { let _ = komputer::buka_jendela(int(catatan)) }
+            // Peramban butuh sesaat untuk mulai; pipanya milik proses ini.
+            time::sleep_ms(1500)
+            exit(0)
+        }
+    }
+    let awal = int(lingkungan("PORT", "17800"))
+    for i in 0..20 {
+        if dok::http_request("GET", "http://127.0.0.1:" + str(awal + i) + "/", "", "", []).is_err() {
+            fs::write(berkas_port(), str(awal + i))
+            return awal + i
+        }
+    }
+    wok("port " + str(awal) + " sampai " + str(awal + 19) + " semuanya terpakai; tulis PORT=... sebelum perintahnya")
+    exit(1)
+}
+
+fn buka_saat_siap(port) {
+    if lingkungan("JRG_IDE_PERAMBAN", "") == "tidak" { return }
+    spawn {
+        for _ in 0..100 {
+            if tanya_pelayan("http://127.0.0.1:" + str(port)).is_some() { let _ = komputer::buka_jendela(port); break }
+            time::sleep_ms(100)
+        }
+    }
+}
+
+/// Jendela ditutup = halaman berhenti menyapa (sekali semenit): lima menit tanpa permintaan, pelayan berhenti sendiri.
+/// Dihitung per detak, bukan jam, supaya laptop yang tidur tidak dianggap pergi. Sesi terminal menahannya.
+fn awasi_komputer() {
+    let batas = int(lingkungan("JRG_IDE_SEPI", "300"))
+    spawn {
+        var sepi = 0
+        while sepi < batas {
+            time::sleep_ms(1000)
+            sepi = ptr::get(DIPAKAI) || arr::any(terminal::daftar(), |s| !s["selesai"]) $ 0 : sepi + 1
+            ptr::set(DIPAKAI, false)
+        }
+        terminal::tutup_semua()
+        exit(0)
+    }
+}
+
+/// Pesan `jrgc` berbahasa Inggris bawaannya; di IDE ini Indonesia, kecuali pemakai memilih sendiri (`JRG_BAHASA`
+/// atau `jrgm language`). Yang DIURAI IDE (--periksa, lint, kamus) selalu diminta `id` di tempatnya.
+fn pasang_bahasa() {
+    let rumah = fs::join(lingkungan("HOME", ""), ".config")
+    if lingkungan("JRG_BAHASA", "") == "" && !fs::exists(fs::join(lingkungan("XDG_CONFIG_HOME", rumah), "jrg/bahasa")) { env::set("JRG_BAHASA", "id") }
+}
+
+pub fn main() {
+    pasang_bahasa()
+    if komputer::aktif() { komputer::siapkan(); kunci::buat() }
+    let port = komputer::aktif() $ port_komputer() : int(lingkungan("PORT", "8080"))
+    if (lingkungan("JRG_APK", "") == "1" || lingkungan("JRG_IDE_JAGA", "") == "1") && lingkungan("JRG_IDE_PELAYAN", "") == "" { jaga(port) }
+    ptr::set(JEJAK_PELAYAN, jejak())
+    if lingkungan("JRG_IDE_PELAYAN", "") != "" { awasi_penjaga() }
+    kunci::muat()
+    if komputer::aktif() { buka_saat_siap(port); awasi_komputer() }
+    siapkan_contoh()
+    terminal::siapkan()
+    spawn { while true { time::sleep_ms(10000); pungut_tertinggal() } }
+    // Jalur pustaka APK berganti tiap pembaruan aplikasi: skrip `masuk` Linux ditulis ulang tiap mulai.
+    if linux::terpasang() { let _ = linux::siapkan(akar_data(), folder_linux()) }
+    for _, o in ["ubuntu", "debian"] { if o != linux::bawaan() && linux::terpasang_os(o) { let _ = linux::siapkan_os(o, akar_data(), folder_linux()) } }
+    let r = dok::router_new()
+    dok::router_use(r, |req| asal_sah(req, port) $ nil : dok::response(403, "permintaan dari situs lain ditolak"))
+    dok::router_use(r, |req| { ptr::set(DIPAKAI, true); return nil })
+    // Sesudah `asal_sah`. Iframe pratinjau tidak membawa cookie; izinnya token di alamatnya sendiri.
+    dok::router_use(r, |req| kunci::boleh(req) || izin_pratinjau(req)[0] $ nil : dok::response(403, KET_TERKUNCI))
+    // Iframe pratinjau meminta `/berkas/<folder>/<sisa>?pratinjau=<sisa>` dan dialihkan ke alamat bertokennya.
+    dok::router_use(r, |req| {
+        let sisa = dok::query_get(req.query, "pratinjau").unwrap_or("")
+        let nama = str::replace(req.path, "/berkas/", "")
+        if sisa == "" || !str::starts_with(req.path, "/berkas/") || !aman(nama) { return nil }
+        return dok::redirect(alamat_pratinjau(r, nama) + sisa + "?t=" + str(time::now_ms()))
+    })
+    // Halaman tahu versinya sejak bait pertama (layar pembuka JRG IDE / JRG IDE++), sebelum skrip apa pun jalan.
+    dok::router_get(r, "/", |req| dok::html(halaman()))
+    // Bertanda sidik (halaman()) = tidak pernah berubah; huruf juga tidak, dan alamatnya harus sama dengan @font-face.
+    dok::router_after(r, |req, resp| {
+        if str::starts_with(req.path, "/web/aset/huruf/") || (str::starts_with(req.path, "/web/") && dok::query_get(req.query, "v").is_some()) {
+            return dok::header_set(resp, "Cache-Control", "public, max-age=31536000, immutable")
+        }
+        if izin_pratinjau(req)[1] { return dok::header_set(resp, "Access-Control-Allow-Origin", "null") }
+        return resp
+    })
+    // Pintu masuk di komputer: tiket sekali pakai dari `komputer::buka_jendela` ditukar dengan cookie kunci.
+    dok::router_get(r, "/masuk", |req| {
+        if !kunci::tukar(dok::query_get(req.query, "t").unwrap_or("")) { return dok::response(403, "Tiket ini sudah dipakai. Buka JRG IDE++ lagi dari ikonnya.") }
+        return dok::cookie_set(dok::redirect("/"), "jrgkunci", kunci::milik_halaman(), {"path": "/", "same_site": "Strict", "http_only": true})
+    })
+    dok::router_get(r, "/api/jejak", |req| {
+        let p = dok::query_get(req.query, "penjaga").unwrap_or("")
+        if str::len(p) > 0 && str::len(p) < 10 && arr::all(str::chars(p), |c| str::contains("0123456789", str(c))) { ptr::set(PENJAGA, str::to_int(p)) }
+        return dok::json_response({"jejak": ptr::get(JEJAK_PELAYAN), "pid": proses::pid()})
+    })
+    dok::router_post(r, "/api/latar", |req| {
+        ptr::set(LATAR, isi_badan(req, "aktif", false) == true)
+        return dok::json_response({"ok": true})
+    })
+    // Keluar sungguhan (penjaga versi baru, tombol Keluar): jawab dulu, baru berhenti.
+    dok::router_post(r, "/api/keluar", |req| {
+        fs::write(fs::join(lingkungan("HOME", fs::temp_dir()), "jrg-ide-keluar"), "1")
+        spawn { time::sleep_ms(200); terminal::tutup_semua(); exit(0) }
+        return dok::json_response({"ok": true})
+    })
+    dok::router_static(r, "/web", "web")
+
+    dok::router_get(r, "/api/info", |req| dok::json_response({
+        "versi": VERSI, "jrgc": versi_jrgc(), "komputer": komputer::aktif(), "pty": !komputer::windows(), "android": lingkungan("JRG_APK", "") == "1",
+        "data": akar_data(), "bahasa": daftar_bahasa(),
+        "llvm": varian() != "play" && ada_clang(), "varian": varian(), "linux": linux::info(),
+        "cetakan": alamat_cetakan(), "folder_berat": FOLDER_BERAT, "git": info_git(), "cermin_paket": lingkungan("JRG_IDE_CERMIN", "") == "" $ "" : "/cermin/"}))
+    // Ikon aplikasi IDE sendiri (dipakai `jrgm apk` berikutnya) dan logo bawaannya. Di HP sumbernya
+    // aset APK yang sudah dipasang, jadi tidak ada yang bisa ditulis.
+    dok::router_post(r, "/api/ikon_ide", |req| {
+        if lingkungan("JRG_APK", "") == "1" { return tolak("ikon JRG IDE di HP terkunci sejak dipasang; ganti lewat APK baru") }
+        let jalur = isi_badan(req, "jalur", "")
+        if !arr::contains(["aset/ikon.png", "aset/ikon-depan.png", "aset/ikon-latar.png", "web/aset/logo.png"], jalur) { return tolak("jalur ikon tidak sah") }
+        return match fs::write_base64(jalur, str(isi_badan(req, "isi", ""))) {
+            Ok(n) => dok::json_response({"ok": true, "byte": n, "jalur": fs::join(fs::cwd(), jalur)}),
+            Err(e) => tolak(e)
+        }
+    })
+    // `dir`: isi sebuah folder berat (FOLDER_BERAT), yang tidak ikut di daftar utama.
+    dok::router_get(r, "/api/berkas", |req| {
+        let dir = dok::query_get(req.query, "dir").unwrap_or("")
+        if dir != "" && (!aman(dir) || !fs::is_dir(fs::join(akar_data(), dir))) { return tolak("folder tidak sah") }
+        return dok::json_response(daftar_berkas_di(dir))
+    })
+    // Pohon utuh untuk laci (berkas dan folder dalam satu perjalanan); `/api/berkas` dan `/api/folder` tetap ada.
+    dok::router_get(r, "/api/pohon", |req| {
+        let a = jalan_pohon(akar_data(), "", 0)
+        return dok::json_response({"berkas": a[0], "folder": a[1]})
+    })
+    dok::router_get(r, "/api/folder", |req| {
+        let dir = dok::query_get(req.query, "dir").unwrap_or("")
+        if dir != "" && (!aman(dir) || !fs::is_dir(fs::join(akar_data(), dir))) { return tolak("folder tidak sah") }
+        return dok::json_response(daftar_folder(dir))
+    })
+    dok::router_post(r, "/api/folder", |req| {
+        let nama = isi_badan(req, "nama", "")
+        if !aman(nama) { return tolak("nama folder tidak sah") }
+        return dok::json_response({"ok": fs::mkdir(fs::join(akar_data(), nama))})
+    })
+    dok::router_get(r, "/api/proyek", |req| {
+        let nama = dok::query_get(req.query, "nama").unwrap_or("")
+        if !aman(nama) { return tolak("nama berkas tidak sah") }
+        return dok::json_response(proyek_dari(nama))
+    })
+    // Menandai berkas utama sebuah folder; `utama` kosong mencabut tandanya.
+    dok::router_post(r, "/api/proyek", |req| {
+        let akar = isi_badan(req, "akar", "")
+        let utama = isi_badan(req, "utama", "")
+        if !aman(akar) || !fs::is_dir(fs::join(akar_data(), akar)) { return tolak("folder proyek tidak sah") }
+        let tanda = fs::join(fs::join(akar_data(), akar), ".utama")
+        if utama == "" { return dok::json_response({"ok": fs::delete(tanda)}) }
+        if !aman(utama) || !fs::exists(fs::join(fs::join(akar_data(), akar), utama)) { return tolak("berkas utama tidak ada di folder itu") }
+        fs::write(tanda, utama)
+        return dok::json_response({"ok": true})
+    })
+    // Proyek dari rangka `jrgm new` (JRG dengan uji, atau bahasa lain): sama dengan yang dibuat jrgm di terminal.
+    dok::router_post(r, "/api/proyek/baru", |req| {
+        let nama = str(isi_badan(req, "nama", ""))
+        let bahasa = str(isi_badan(req, "bahasa", "jrg"))
+        let dasar = fs::basename(nama)
+        if !aman(nama) || dasar == "" || str::starts_with(dasar, ".") || fs::exists(fs::join(akar_data(), nama)) { return tolak("nama proyek tidak sah atau sudah ada") }
+        if !arr::contains(["jrg", "python", "javascript", "c", "cpp", "rust", "go", "java", "php", "lua", "ruby", "sh"], bahasa) { return tolak("bahasa tidak dikenal jrgm new: " + bahasa) }
+        let dir = fs::join(akar_data(), fs::dirname(nama))
+        if !fs::is_dir(dir) { let _ = fs::mkdir(dir) }
+        let arg = bahasa == "jrg" $ ["--jrgm", "new", dasar] : ["--jrgm", "new", dasar, "--bahasa", bahasa]
+        match proses::keluaran(lingkungan("JRG_JRGC", "jrgc"), arg, {"batas_ms": 15000, "dir": dir, "env": {"JRG_BAHASA": "id", "JRG_SOPAN": "1"}}) {
+            Ok(h) => {
+                if !h.sukses { return tolak(baris_pertama(h.galat + h.keluaran)) }
+                let utama = utama_dari_toml(fs::join(fs::join(akar_data(), nama), "jrgm.toml"))
+                return dok::json_response({"ok": true, "utama": utama})
+            }
+            Err(e) => { return tolak(e) }
+        }
+    })
+    dok::router_post(r, "/api/rapikan", |req| {
+        let nama = isi_badan(req, "nama", "")
+        if !aman(nama) { return tolak("nama berkas tidak sah") }
+        return dok::json_response(rapikan_isi(nama, str(isi_badan(req, "isi", ""))))
+    })
+    dok::router_get(r, "/api/isi_folder", |req| {
+        let dir = dok::query_get(req.query, "dir").unwrap_or("")
+        if !aman(dir) || !fs::is_dir(fs::join(akar_data(), dir)) { return tolak("folder tidak sah") }
+        return dok::json_response(isi_folder(dir))
+    })
+    dok::router_get(r, "/api/baca", |req| {
+        let nama = dok::query_get(req.query, "nama").unwrap_or("")
+        if !aman(nama) { return tolak("nama berkas tidak sah") }
+        let p = fs::join(akar_data(), nama)
+        if !fs::exists(p) || fs::is_dir(p) { return tolak("berkas `" + nama + "` tidak ada") }
+        return match baca_teks(p) {
+            Option::Some(isi) => dok::json_response({"nama": nama, "isi": isi, "sidik": crypto::sha256(isi)}),
+            Option::None => tolak("`" + nama + "` bukan berkas teks (biner), jadi tidak bisa dibuka di penyunting")
+        }
+    })
+    dok::router_post(r, "/api/simpan", |req| {
+        let nama = isi_badan(req, "nama", "")
+        if !aman(nama) { return tolak("nama berkas tidak sah") }
+        let p = fs::join(akar_data(), nama)
+        let induk = fs::dirname(p)
+        if !fs::exists(induk) { let _ = fs::mkdir(induk) }
+        let isi = str(isi_badan(req, "isi", ""))
+        // `dasar`: sidik isi yang terakhir dilihat penyunting. Isi di disk lain dari itu (diubah terminal, git, agen AI):
+        // tidak ditimpa, halaman yang bertanya ke pemakai.
+        let dasar = str(isi_badan(req, "dasar", ""))
+        if fs::is_file(p) {
+            match baca_teks(p) {
+                Option::Some(lama) => {
+                    if dasar != "" && lama != isi && crypto::sha256(lama) != dasar {
+                        return dok::json_response({"konflik": true, "isi": lama, "sidik": crypto::sha256(lama)})
+                    }
+                    if lama != isi { catat_riwayat(nama, lama, false) }
+                }
+                Option::None => {}
+            }
+        }
+        fs::write(p, isi)
+        return dok::json_response({"ok": true, "ukuran": fs::size(p), "sidik": crypto::sha256(isi)})
+    })
+    // Berkas dari luar (penyimpanan HP, peramban) datang sebagai base64 berpotongan, jadi berkas
+    // biner ikut utuh; potongan pertama (`awal`) menimpa, sisanya menyambung.
+    dok::router_post(r, "/api/unggah", |req| {
+        let nama = isi_badan(req, "nama", "")
+        if !aman(nama) { return tolak("nama berkas tidak sah") }
+        let p = fs::join(akar_data(), nama)
+        if fs::is_dir(p) { return tolak("`" + nama + "` sebuah folder") }
+        let induk = fs::dirname(p)
+        if !fs::exists(induk) { let _ = fs::mkdir(induk) }
+        let isi = str(isi_badan(req, "isi", ""))
+        let h = isi_badan(req, "awal", false) $ fs::write_base64(p, isi) : fs::append_base64(p, isi)
+        return match h { Ok(n) => dok::json_response({"ok": true, "byte": n}), Err(e) => tolak(e) }
+    })
+    dok::router_post(r, "/api/periksa", |req| {
+        let nama = isi_badan(req, "nama", "")
+        if !aman(nama) || !fs::exists(fs::join(akar_data(), nama)) { return tolak("berkas tidak sah") }
+        if ekstensi(nama) != "jrg" { return tolak("pemeriksaan cuma untuk berkas JRG") }
+        match periksa(nama) {
+            Ok(h) => { return dok::json_response(h) }
+            Err(e) => { return tolak(e) }
+        }
+    })
+    dok::router_post(r, "/api/hapus", |req| {
+        let nama = isi_badan(req, "nama", "")
+        if !aman(nama) { return tolak("nama berkas tidak sah") }
+        let p = fs::join(akar_data(), nama)
+        // Yang dihapus disalin ke riwayatnya dulu, jadi bisa dipulihkan (Lainnya > Berkas terhapus).
+        // Folder berat (hasil bangun) tidak disalin: ribuan berkas yang bisa dibangun lagi.
+        let semua = fs::is_dir(p) $ (arr::contains(FOLDER_BERAT, fs::basename(p)) $ [] : jalan_berkas(p, 0)) : (fs::is_file(p) $ [p] : [])
+        for _, f in semua {
+            if fs::size(f) > 2000000 { continue }
+            match baca_teks(f) {
+                Option::Some(t) => { catat_riwayat(str::slice(f, str::len(akar_data()) + 1, str::len(f)), t, true) }
+                Option::None => {}
+            }
+        }
+        return dok::json_response({"ok": fs::delete(p)})
+    })
+    dok::router_post(r, "/api/ganti", |req| {
+        let dari = isi_badan(req, "dari", "")
+        let ke = isi_badan(req, "ke", "")
+        if !aman(dari) || !aman(ke) { return tolak("nama berkas tidak sah") }
+        if fs::exists(fs::join(akar_data(), ke)) { return tolak("`" + ke + "` sudah ada") }
+        let induk = fs::dirname(fs::join(akar_data(), ke))
+        if !fs::exists(induk) { let _ = fs::mkdir(induk) }
+        let ok = fs::rename(fs::join(akar_data(), dari), fs::join(akar_data(), ke))
+        // Riwayatnya ikut pindah, kecuali nama baru sudah punya riwayat sendiri.
+        let rd = fs::join(akar_riwayat(), dari)
+        let rk = fs::join(akar_riwayat(), ke)
+        if ok && fs::is_dir(rd) && !fs::exists(rk) {
+            if !fs::exists(fs::dirname(rk)) { let _ = fs::mkdir(fs::dirname(rk)) }
+            let _ = fs::rename(rd, rk)
+        }
+        return dok::json_response({"ok": ok})
+    })
+    dok::router_post(r, "/api/mulai", |req| {
+        let nama = isi_badan(req, "nama", "")
+        if !aman(nama) { return tolak("nama berkas tidak sah") }
+        if !fs::exists(fs::join(akar_data(), nama)) { return tolak("simpan dulu berkas `" + nama + "`") }
+        let akar = isi_badan(req, "akar", "")
+        if akar != "" && (!aman(akar) || !fs::is_dir(fs::join(akar_data(), akar))) { return tolak("folder proyek tidak sah") }
+        let args = isi_badan(req, "argumen", [])
+        if typeof(args) != "array" || len(args) > 64 || !arr::all(args, |a| typeof(a) == "string") { return tolak("argumen harus daftar teks") }
+        match mulai(nama, str(isi_badan(req, "masukan", "")), isi_badan(req, "mesin", "interp"), akar, isi_badan(req, "mode", ""), args) {
+            Ok(id) => { return dok::json_response({"id": pantau(id)}) }
+            Err(e) => { return tolak(e) }
+        }
+    })
+    dok::router_post(r, "/api/perintah", |req| {
+        let nama = isi_badan(req, "nama", "")
+        if !aman(nama) { return tolak("nama berkas tidak sah") }
+        let akar = isi_badan(req, "akar", "")
+        if akar != "" && (!aman(akar) || !fs::is_dir(fs::join(akar_data(), akar))) { return tolak("folder proyek tidak sah") }
+        let args = isi_badan(req, "argumen", [])
+        if typeof(args) != "array" || len(args) > 64 || !arr::all(args, |a| typeof(a) == "string") { return tolak("argumen harus daftar teks") }
+        match perintah_terminal(nama, isi_badan(req, "mesin", "interp"), akar, isi_badan(req, "mode", ""), args) {
+            Ok(b) => { return dok::json_response({"baris": b}) }
+            Err(e) => { return tolak(e) }
+        }
+    })
+    dok::router_post(r, "/api/konsol/mulai", |req| {
+        let dir = isi_badan(req, "dir", "")
+        if dir != "" && (!aman(dir) || !fs::is_dir(fs::join(akar_data(), dir))) { return tolak("folder tidak sah") }
+        match mulai_konsol(dir) {
+            Ok(k) => { let _ = pantau(k["id"]); return dok::json_response(k) }
+            Err(e) => { return tolak(e) }
+        }
+    })
+    // `tunggu` (md, paling lama 20000): long-poll, jawaban ditahan sampai ada keluaran baru atau prosesnya selesai; dulu
+    // halaman bertanya dengan jeda sampai 400 md. `kumpul` (md, bawaan 15): keluaran yang baru muncul ditunggu segitu lagi
+    // supaya yang deras jadi satu jawaban (tugas latar seperti Gradle memakai ratusan md, bukan puluhan permintaan/dtk).
+    dok::router_post(r, "/api/baca", |req| {
+        let n = nomor_badan(req)
+        let batas = time::now_ms() + angka_badan(req, "tunggu", 0, 0, 20000)
+        var keluaran = ""
+        var galat = ""
+        var jeda = 4
+        let lama_kumpul = angka_badan(req, "kumpul", 15, 0, 2000)
+        var kumpul = false
+        var mulai_kumpul = 0
+        while true {
+            match proses::baca(n) {
+                Ok(b) => {
+                    keluaran = keluaran + b.keluaran
+                    galat = galat + b.galat
+                    let ada = keluaran != "" || galat != ""
+                    let kini = time::now_ms()
+                    if b.selesai || kini >= batas || (kumpul && kini - mulai_kumpul >= lama_kumpul) {
+                        dibaca(n, b.selesai)
+                        return dok::json_response({"keluaran": keluaran, "galat": galat, "selesai": b.selesai,
+                                                   "kode": b.kode, "sukses": b.sukses, "habis_waktu": b.habis_waktu})
+                    }
+                    if ada && !kumpul { kumpul = true; mulai_kumpul = kini; jeda = math::max(1, math::min(lama_kumpul, 50)) }
+                }
+                Err(e) => { return tolak(e) }
+            }
+            time::sleep_ms(jeda)
+            if !kumpul { jeda = math::min(jeda * 2, 50) }
+        }
+        return tolak("tidak terjangkau")
+    })
+    dok::router_post(r, "/api/tulis", |req| jawab_hasil(proses::tulis(nomor_badan(req), str(isi_badan(req, "teks", "")))))
+    dok::router_post(r, "/api/akhiri", |req| jawab_hasil(proses::tutup_masukan(nomor_badan(req))))
+    dok::router_post(r, "/api/hentikan", |req| jawab_hasil(proses::hentikan(nomor_badan(req))))
+    dok::router_get(r, "/api/pty", |req| dok::json_response({"sesi": terminal::daftar(), "akar": akar_shell()}))
+    dok::router_post(r, "/api/pty/buka", |req| {
+        let dir = isi_badan(req, "dir", "")
+        if dir != "" && (!aman(dir) || !fs::is_dir(fs::join(akar_data(), dir))) { return tolak("folder tidak sah") }
+        let kolom = angka_badan(req, "kolom", 80, 10, 500)
+        let baris = angka_badan(req, "baris", 24, 4, 300)
+        // `linux`: sesi Linux (versi Terminal); berkas tamu disegarkan dulu. `os`: OS sesi ini ("" = bawaan).
+        var masuk = ""
+        if isi_badan(req, "linux", false) == true {
+            let os = str(isi_badan(req, "os", ""))
+            match linux::siapkan_os(os == "" $ linux::bawaan() : os, akar_data(), folder_linux()) {
+                Ok(m) => { masuk = m }
+                Err(e) => { return tolak(e) }
+            }
+        }
+        match terminal::buka(kolom, baris, dir == "" $ akar_data() : fs::join(akar_data(), dir), akar_data(),
+                             fs::join(lingkungan("HOME", fs::temp_dir()), "jrg-ide-sh"), penjalan_konsol(), perintah_halaman(), masuk) {
+            Ok(id) => { return dok::json_response({"id": id, "akar": akar_shell()}) }
+            Err(e) => { return tolak(e) }
+        }
+    })
+    dok::router_post(r, "/api/pty/baca", |req| {
+        let minta = isi_badan(req, "sesi", [])
+        if typeof(minta) != "array" || len(minta) > 32 { return tolak("sesi harus daftar [id, dari]") }
+        var bersih = []
+        for _, m in minta {
+            if typeof(m) != "array" || len(m) != 2 || typeof(m[0]) != "int" || typeof(m[1]) != "int" { return tolak("sesi harus daftar [id, dari]") }
+            bersih = bersih + [m]
+        }
+        return dok::json_response(terminal::baca(bersih, angka_badan(req, "ms", 15000, 0, 25000)))
+    })
+    dok::router_post(r, "/api/pty/tulis", |req| {
+        match terminal::tulis(nomor_badan(req), str(isi_badan(req, "teks", ""))) {
+            Ok(n) => { return dok::json_response({"byte": n}) }
+            Err(e) => { return tolak(e) }
+        }
+    })
+    dok::router_post(r, "/api/pty/ukuran", |req| jawab_hasil(terminal::ukuran(nomor_badan(req), angka_badan(req, "kolom", 80, 10, 500), angka_badan(req, "baris", 24, 4, 300))))
+    dok::router_post(r, "/api/pty/judul", |req| jawab_hasil(terminal::judul(nomor_badan(req), str::slice(str(isi_badan(req, "judul", "")), 0, 60))))
+    dok::router_post(r, "/api/pty/tutup", |req| jawab_hasil(terminal::tutup(nomor_badan(req))))
+    // Memasangkan `jrg-ide`: halaman meminta kode, Termux menukarnya dengan kunci terbatas (kunci.jrg).
+    dok::router_get(r, "/api/termux", |req| dok::json_response({"terkunci": kunci::terkunci(), "terpasang": kunci::termux_terpasang()}))
+    dok::router_post(r, "/api/termux/kode", |req| dok::json_response({"kode": kunci::kode_baru()}))
+    dok::router_post(r, "/api/termux/cabut", |req| dok::json_response({"ok": kunci::cabut()}))
+    dok::router_post(r, "/api/termux/pasang", |req| match kunci::pasangkan(str(isi_badan(req, "kode", ""))) {
+        Some(t) => dok::json_response({"kunci": t}),
+        None => tolak("kodenya salah atau sudah lewat lima menit; minta kode baru di menu Perangkat")
+    })
+    // Perintah `jrg-ide` untuk Termux: bertukar berkas lewat pelayan ini (linux/termux.sh).
+    dok::router_get(r, "/termux.sh", |req| dok::response(200, str::replace(fs::read("linux/termux.sh"), "@PORT@", lingkungan("PORT", "8080"))))
+    dok::router_get(r, "/api/linux", |req| dok::json_response(linux::maju(akar_data(), folder_linux())))
+    // Arsip Ubuntu yang ditaruh sendiri di folder berkas (tanpa internet) dipakai kalau sidiknya cocok.
+    // `os`: ubuntu (bawaan) atau debian. Debian diunduh halaman dulu (HTTPS), lewat /api/linux/arsip dan /api/linux/unggah.
+    dok::router_post(r, "/api/linux/pasang", |req| jawab_hasil(linux::pasang_os(str(isi_badan(req, "os", "ubuntu")), [akar_data()])))
+    dok::router_get(r, "/api/linux/arsip", |req| {
+        match linux::info_arsip(dok::query_get(req.query, "os").unwrap_or("")) {
+            Ok(d) => { return dok::json_response(d) }
+            Err(e) => { return tolak(e) }
+        }
+    })
+    dok::router_post(r, "/api/linux/unggah", |req| {
+        let isi = isi_badan(req, "isi", "")
+        if typeof(isi) != "string" || str::len(isi) > 3000000 { return tolak("potongan arsip tidak sah") }
+        match linux::tulis_arsip(str(isi_badan(req, "os", "")), isi, isi_badan(req, "awal", false) == true) {
+            Ok(n) => { return dok::json_response({"ok": true, "byte": n}) }
+            Err(e) => { return tolak(e) }
+        }
+    })
+    dok::router_post(r, "/api/linux/unggah_selesai", |req| jawab_hasil(linux::arsip_selesai(str(isi_badan(req, "os", "")))))
+    dok::router_post(r, "/api/linux/bawaan", |req| jawab_hasil(linux::atur_bawaan(str(isi_badan(req, "os", "")))))
+    dok::router_post(r, "/api/linux/native", |req| jawab_hasil(linux::pasang_native(akar_data(), folder_linux(), [akar_data()])))
+    dok::router_post(r, "/api/linux/batal", |req| jawab_hasil(linux::batal()))
+    dok::router_post(r, "/api/linux/hapus", |req| jawab_hasil(linux::hapus(str(isi_badan(req, "os", "ubuntu")))))
+    dok::router_post(r, "/api/linux/sumber", |req| jawab_hasil(linux::bongkar_sumber(akar_data())))
+    dok::router_post(r, "/api/linux/android", |req| jawab_hasil(linux::pasang_android(akar_data(), folder_linux(), [akar_data()])))
+    // Proyek Android (Gradle) dibangun di Linux; APK-nya disalin ke apk/<nama> di folder berkas.
+    dok::router_post(r, "/api/android/bangun", |req| {
+        let dir = str(isi_badan(req, "dir", ""))
+        let nama = str(isi_badan(req, "nama", ""))
+        let modul = str(isi_badan(req, "modul", ""))
+        let mode = str(isi_badan(req, "mode", "debug"))
+        if (dir != "" && !aman(dir)) || !fs::is_dir(fs::join(akar_data(), dir)) { return tolak("folder proyek tidak sah: `" + dir + "`") }
+        if !aman(nama) || str::contains(nama, "/") || !str::ends_with(nama, ".apk") { return tolak("nama APK tidak sah") }
+        if !arr::contains(["debug", "rilis"], mode) { return tolak("mode harus debug atau rilis") }
+        for _, c in modul { if !str::contains("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_:", str(c)) { return tolak("nama modul tidak sah") } }
+        if !linux::bisa() { return tolak("proyek Android dibangun dengan Gradle di Linux, yang cuma ada di JRG IDE++") }
+        match linux::bangun_android(akar_data(), folder_linux(), dir, mode, "apk/" + nama, modul) {
+            Ok(id) => { return dok::json_response({"id": pantau(id), "keluar": "apk/" + nama}) }
+            Err(e) => { return tolak(e) }
+        }
+    })
+    pasang_rute_git(r)
+    pasang_rute_ai(r)
+    dok::router_post(r, "/api/python/siapkan", |req| {
+        let dir = str(isi_badan(req, "dir", ""))
+        if (dir != "" && !aman(dir)) || !fs::is_dir(fs::join(akar_data(), dir)) { return tolak("folder proyek tidak sah") }
+        match siapkan_venv(dir) {
+            Ok(id) => { return dok::json_response({"id": pantau(id)}) }
+            Err(e) => { return tolak(e) }
+        }
+    })
+    // `cargo check` proyek Rust tempat `dir` berada, sebagai proses: halaman membaca lognya (`/api/baca`) dan mengurai
+    // baris `berkas:baris:kolom: error|warning: ...` ke panel Masalah. Akar workspace dicetak dulu (`JRG-AKAR`), karena
+    // jalur di pesan cargo relatif ke sana. Dua job: di HP, `cargo check` jrgc dengan semua inti kehabisan memori.
+    dok::router_post(r, "/api/cargo/periksa", |req| {
+        let dir = str(isi_badan(req, "dir", ""))
+        if dir == "" || !aman(dir) || !fs::is_file(fs::join(fs::join(akar_data(), dir), "Cargo.toml")) { return tolak("folder itu bukan proyek cargo") }
+        let skrip = "r=$(cargo locate-project --workspace --message-format plain) || exit 1; cd \"${r%/Cargo.toml}\" || exit 1; echo \"JRG-AKAR $PWD\"; exec cargo check -j ${JRG_CARGO_JOBS:-2} --message-format=short --color never 2>&1"
+        var program = ""
+        var argumen = []
+        if ada_di_path("cargo") {
+            program = cari_program(["/system/bin/sh", "sh"])
+            argumen = ["-c", skrip]
+        } else if linux::program(["cargo"]) != "" && fs::exists(linux::masuk()) {
+            program = linux::masuk()
+            argumen = ["/bin/sh", "-c", skrip]
+        } else {
+            return tolak(linux::terpasang() $ "cargo belum ada di Linux: jalankan `pkg install rust` di terminal Linux" : "cargo tidak ada; di HP, pasang Linux JRG IDE++ lalu `pkg install rust`")
+        }
+        match proses::mulai(program, argumen, {"batas_ms": 3600000, "dir": fs::join(akar_data(), dir), "kelompok": true}) {
+            Ok(id) => { return dok::json_response({"id": pantau(id), "akar_data": akar_data()}) }
+            Err(e) => { return tolak(e) }
+        }
+    })
+    dok::router_static(r, "/paket", akar_paket())
+    // Ikon aplikasi bawaan, untuk pratinjau "Bungkus APK".
+    dok::router_static(r, "/aset-apk", "aset")
+    let cetakan = cetakan_apk()
+    if cetakan[0] != "" { dok::router_static(r, "/cetakan", cetakan[0]) }
+    dok::router_get(r, "/api/bungkus/kunci", |req| dok::json_response({"kunci": fs::try_read(berkas_kunci()).unwrap_or("")}))
+    dok::router_post(r, "/api/bungkus/kunci", |req| {
+        if fs::is_file(berkas_kunci()) { return tolak("kunci sudah ada; tidak ditimpa") }
+        let k = str(isi_badan(req, "kunci", ""))
+        if !str::starts_with(k, "{") { return tolak("isi kunci tidak sah") }
+        fs::write(berkas_kunci(), k)
+        kunci::pribadi(berkas_kunci())
+        return dok::json_response({"ok": true})
+    })
+    // Berkas pemakai apa adanya, untuk halaman IDE sendiri (gambar, unduhan, pembungkus).
+    dok::router_static(r, "/berkas", akar_data())
+    // `JRG_IDE_CERMIN=<direktori>`: paket diambil dari sana, bukan dari internet (uji, jaringan tertutup).
+    if lingkungan("JRG_IDE_CERMIN", "") != "" { dok::router_static(r, "/cermin", lingkungan("JRG_IDE_CERMIN", "")) }
+    dok::router_get(r, "/api/paket", |req| {
+        var d = dict::new()
+        for _, id in PAKET { d[id] = fs::exists(fs::join(fs::join(akar_paket(), id), ".utuh")) }
+        return dok::json_response(d)
+    })
+    dok::router_post(r, "/api/paket/tulis", |req| {
+        let id = isi_badan(req, "paket", "")
+        let berkas = isi_badan(req, "berkas", "")
+        if !arr::contains(PAKET, id) || !aman(berkas) || str::contains(berkas, "/") { return tolak("paket atau nama berkas tidak sah") }
+        let d = fs::join(akar_paket(), id)
+        if !fs::exists(d) { let _ = fs::mkdir(d) }
+        let tujuan = fs::join(d, berkas)
+        let isi = str(isi_badan(req, "isi", ""))
+        let h = isi_badan(req, "awal", false) $ fs::write_base64(tujuan, isi) : fs::append_base64(tujuan, isi)
+        return match h { Ok(n) => dok::json_response({"ok": true, "byte": n}), Err(e) => tolak(e) }
+    })
+    dok::router_get(r, "/api/paket/ada", |req| {
+        let id = dok::query_get(req.query, "paket").unwrap_or("")
+        let berkas = dok::query_get(req.query, "berkas").unwrap_or("")
+        if !arr::contains(PAKET, id) || !aman(berkas) || str::contains(berkas, "/") { return tolak("paket atau nama berkas tidak sah") }
+        return dok::json_response({"ada": fs::exists(fs::join(fs::join(akar_paket(), id), berkas))})
+    })
+    dok::router_post(r, "/api/paket/selesai", |req| {
+        let id = isi_badan(req, "paket", "")
+        if !arr::contains(PAKET, id) { return tolak("paket tidak dikenal") }
+        fs::write(fs::join(fs::join(akar_paket(), id), ".utuh"), VERSI)
+        return dok::json_response({"ok": true})
+    })
+    dok::router_post(r, "/api/paket/copot", |req| {
+        let id = isi_badan(req, "paket", "")
+        if !arr::contains(PAKET, id) { return tolak("paket tidak dikenal") }
+        let d = fs::join(akar_paket(), id)
+        if fs::exists(d) { let _ = fs::delete(d) }
+        return dok::json_response({"ok": true})
+    })
+    dok::router_get(r, "/api/cari", |req| {
+        let kata = dok::query_get(req.query, "kata").unwrap_or("")
+        if str::len(kata) < 2 { return tolak("tulis paling sedikit dua huruf") }
+        let persis = dok::query_get(req.query, "persis").unwrap_or("") == "1"
+        return dok::json_response(cari_di_berkas(kata, persis, persis $ 3000 : 200))
+    })
+    dok::router_get(r, "/api/cari_berkas", |req| {
+        let kata = dok::query_get(req.query, "kata").unwrap_or("")
+        return dok::json_response(berkas_memuat(kata, dok::query_get(req.query, "persis").unwrap_or("") == "1"))
+    })
+    // Isi banyak berkas teks sekaligus (cari-ganti di semua berkas); biner dan yang di atas 1 MB dilewati.
+    dok::router_post(r, "/api/baca_banyak", |req| {
+        let d = isi_badan(req, "nama", [])
+        if typeof(d) != "array" || len(d) > 200 || !arr::all(d, |x| typeof(x) == "string" && aman(x)) { return tolak("daftar berkas tidak sah") }
+        var hasil = []
+        for _, n in d {
+            let p = fs::join(akar_data(), n)
+            if !fs::is_file(p) || fs::size(p) > 1000000 { continue }
+            match baca_teks(p) {
+                Option::Some(t) => { hasil = hasil + [{"nama": n, "isi": t}] }
+                Option::None => {}
+            }
+        }
+        return dok::json_response(hasil)
+    })
+    dok::router_get(r, "/api/riwayat", |req| {
+        let nama = dok::query_get(req.query, "nama").unwrap_or("")
+        if !aman(nama) { return tolak("nama berkas tidak sah") }
+        let d = fs::join(akar_riwayat(), nama)
+        return dok::json_response(arr::map(daftar_riwayat(nama), |t| ({"t": t, "ukuran": fs::size(fs::join(d, str(t)))})))
+    })
+    dok::router_get(r, "/api/riwayat/isi", |req| {
+        let nama = dok::query_get(req.query, "nama").unwrap_or("")
+        let t = dok::query_get(req.query, "t").unwrap_or("")
+        if !aman(nama) || !stempel(t) { return tolak("permintaan riwayat tidak sah") }
+        let p = fs::join(fs::join(akar_riwayat(), nama), t)
+        if !fs::is_file(p) { return tolak("salinan itu sudah tidak ada") }
+        return dok::json_response({"nama": nama, "t": str::to_int(t), "isi": fs::read(p)})
+    })
+    dok::router_get(r, "/api/riwayat/terhapus", |req| dok::json_response(riwayat_terhapus()))
+    dok::router_get(r, "/api/kamus", |req| {
+        let kata = dok::query_get(req.query, "kata").unwrap_or("")
+        if kata == "" { return dok::json_response({"teks": tanya_jrgc("--daftar-builtin", "")}) }
+        return dok::json_response({"teks": tanya_jrgc("--cari", kata)})
+    })
+    dok::router_get(r, "/api/dok", |req| {
+        let nama = dok::query_get(req.query, "nama").unwrap_or("")
+        return dok::json_response({"teks": tanya_jrgc("--doc", nama)})
+    })
+    dok::router_not_found(r, |req| dok::response(404, "tidak ada: " + req.path))
+    wok("JRG IDE " + VERSI + " di http://127.0.0.1:" + str(port))
+    dok::serve(r, port, "127.0.0.1")
+}

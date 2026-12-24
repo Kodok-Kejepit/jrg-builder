@@ -1,0 +1,71 @@
+package main
+import "std/matriks"
+
+fn pesan(f) { return tangkap(f).unwrap_err().pesan }
+
+fn dekat_larik(a, b) {
+    for i, x in a {
+        let d = x - b[i]
+        if d > 1e-9 || d < -1e-9 { return false }
+    }
+    return len(a) == len(b)
+}
+
+fn test_membuat() {
+    let m = matriks::dari([[1, 2, 3], [4, 5, 6]])
+    assert_eq(m.baris, 2)
+    assert_eq(m.kolom, 3)
+    assert_eq(m.ambil(1, 2), 6)
+    assert_eq(m.ambil(-1, -1), 6)
+    assert_eq(m.ambil_kolom(1), [2, 5])
+    assert_eq(matriks::identitas(2).larik(), [[1, 0], [0, 1]])
+    assert_eq(matriks::nol(1, 2).larik(), [[0, 0]])
+    assert_eq(m.ubah(0, 0, 9).ambil(0, 0), 9)
+    assert_eq(m.ambil(0, 0), 1)
+    assert_eq(fmt::sprint(matriks::dari([[1, 2], [3, 4]])), "[1, 2]\n[3, 4]")
+    assert(str::contains(pesan(|| matriks::dari([[1, 2], [3]])), "baris ke-1 berisi 1 elemen"))
+    assert(str::contains(pesan(|| matriks::dari([[1, "a"]])), "[0][1] bukan angka"))
+    assert(str::contains(pesan(|| matriks::dari([])), "tidak kosong"))
+    assert(tangkap(|| m.ambil(5, 0)).is_err())
+}
+
+fn test_operasi() {
+    let a = matriks::dari([[1, 2], [3, 4]])
+    let b = matriks::dari([[5, 6], [7, 8]])
+    assert_eq(a.tambah(b).larik(), [[6, 8], [10, 12]])
+    assert_eq(b.kurang(a).larik(), [[4, 4], [4, 4]])
+    assert_eq(a.skala(2).larik(), [[2, 4], [6, 8]])
+    assert_eq(a.kali(b).larik(), [[19, 22], [43, 50]])
+    assert_eq(matriks::dari([[1, 2, 3]]).kali(matriks::dari([[1], [2], [3]])).larik(), [[14]])
+    assert_eq(matriks::dari([[1, 2, 3], [4, 5, 6]]).transpos().larik(), [[1, 4], [2, 5], [3, 6]])
+    assert(a.kali(matriks::identitas(2)).sama(a))
+    assert(str::contains(pesan(|| a.tambah(matriks::nol(3, 3))), "ukuran beda (2×2 lawan 3×3)"))
+    assert(str::contains(pesan(|| a.kali(matriks::nol(3, 1))), "kolom kiri harus sama"))
+}
+
+fn test_determinan_tepat() {
+    assert_eq(matriks::dari([[7]]).det(), 7)
+    assert_eq(matriks::dari([[1, 2], [3, 4]]).det(), -2)
+    assert_eq(matriks::dari([[2, 0, 1], [1, 3, 2], [1, 1, 2]]).det(), 6)
+    assert_eq(matriks::dari([[2, 0, 1], [1, 3, 2], [1, 1, 1]]).det(), 0)
+    assert_eq(matriks::dari([[0, 1], [1, 0]]).det(), -1)
+    assert_eq(matriks::dari([[1, 2], [2, 4]]).det(), 0)
+    assert_eq(matriks::dari([[0, 0, 1], [0, 1, 0], [1, 0, 0]]).det(), -1)
+    // Bulat besar: hasil tepat, bukan dibulatkan lewat pecahan.
+    assert_eq(matriks::dari([[100000001, 100000000], [100000000, 99999999]]).det(), -1)
+    let d = matriks::dari([[1.5, 2.0], [3.0, 4.0]]).det()
+    assert(d > -0.0000001 - 0.0 && d < 0.0000001 || d == 0.0)
+    assert(str::contains(pesan(|| matriks::nol(2, 3).det()), "persegi"))
+}
+
+fn test_invers_dan_selesaikan() {
+    let a = matriks::dari([[4, 7], [2, 6]])
+    let inv = a.invers().unwrap()
+    assert(dekat_larik(inv.ambil_baris(0), [0.6, -0.7]))
+    assert(dekat_larik(inv.ambil_baris(1), [-0.2, 0.4]))
+    let x = matriks::dari([[2, 1], [1, 3]]).selesaikan([3, 5]).unwrap()
+    assert(dekat_larik(x, [0.8, 1.4]))
+    assert(str::contains(matriks::dari([[1, 2], [2, 4]]).invers().unwrap_err(), "singular"))
+    assert(matriks::dari([[1, 2], [2, 4]]).selesaikan([1, 2]).is_err())
+    assert(str::contains(pesan(|| a.selesaikan([1])), "ruas kanan"))
+}

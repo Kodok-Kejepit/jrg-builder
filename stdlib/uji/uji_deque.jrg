@@ -1,0 +1,57 @@
+package main
+import "std/deque"
+
+fn test_dua_ujung() {
+    var d = deque::new()
+    assert(d.is_empty())
+    assert_eq(d.peek_front(), None)
+    assert_eq(d.peek_back(), None)
+    d = d.push_back(2)
+    d = d.push_front(1)
+    d = d.push_back(3)
+    assert_eq(d.to_array(), [1, 2, 3])
+    assert_eq(d.peek_front(), Some(1))
+    assert_eq(d.peek_back(), Some(3))
+    d, a := d.pop_front()
+    d, b := d.pop_back()
+    assert_eq([a, b], [Some(1), Some(3)])
+    assert_eq(d.to_array(), [2])
+    d = d.rest_back()
+    assert(d.is_empty())
+    d, c := d.pop_front()
+    assert_eq(c, None)
+    assert_eq(fmt::sprint(deque::from([7, 8])), "Deque[7, 8]")
+}
+
+fn test_sesuai_model() {
+    var d = deque::from([0])
+    var model = [0]
+    var x = 5
+    for _, i in range(2000) {
+        x = (x * 1103515245 + 12345) % 2147483648
+        let k = x % 4
+        if k == 0 {
+            d = d.push_front(i)
+            model = [i] + model
+        } else if k == 1 {
+            d = d.push_back(i)
+            model = arr::push(model, i)
+        } else if k == 2 {
+            let (d2, v) = d.pop_front()
+            d = d2
+            if len(model) == 0 { assert_eq(v, None) } else {
+                assert_eq(v, Some(model[0]))
+                model = model[1:]
+            }
+        } else {
+            let (d2, v) = d.pop_back()
+            d = d2
+            if len(model) == 0 { assert_eq(v, None) } else {
+                assert_eq(v, Some(model[-1]))
+                model = model[0:len(model) - 1]
+            }
+        }
+        assert_eq(d.len(), len(model))
+    }
+    assert_eq(d.to_array(), model)
+}

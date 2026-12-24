@@ -1,0 +1,109 @@
+package std_hari_kerja
+
+// `hari_kerja` — kalender hari kerja di atas `std/tanggal`: akhir pekan, hari libur, menambah N hari kerja.
+// Libur yang tanggalnya berubah tiap tahun (Idulfitri, Nyepi, Waisak, cuti bersama) ditetapkan SKB tiap tahun,
+// jadi TIDAK dikarang di sini: pemakai memasangnya. `libur_tetap(tahun)` cuma yang tanggalnya tetap.
+
+import "std/tanggal"
+
+pub struct Kalender {
+    pub akhir_pekan: array,
+    libur: dict,
+}
+
+/// Kalender dengan akhir pekan Sabtu–Minggu dan tanpa hari libur.
+pub fn baru() { return Kalender { akhir_pekan: [6, 7], libur: dict {} } }
+
+/// Libur nasional yang tanggalnya tetap: `[(tanggal "YYYY-MM-DD", nama), ..]`.
+pub fn libur_tetap(tahun) {
+    if typeof(tahun) != "int" { panik("hari_kerja::libur_tetap: tahun harus bulat, dapat `" + typeof(tahun) + "`") }
+    let t = str::pad_left(str(tahun), 4, "0")
+    return [(t + "-01-01", "Tahun Baru Masehi"), (t + "-05-01", "Hari Buruh Internasional"),
+            (t + "-06-01", "Hari Lahir Pancasila"), (t + "-08-17", "Hari Kemerdekaan RI"), (t + "-12-25", "Hari Natal")]
+}
+
+fn _kunci(w) { return tanggal::format_tanggal(w) }
+
+fn _geser(siapa, w, n) {
+    let r = tanggal::tambah_hari(w, n)
+    if r.is_err() { panik(siapa + ": " + r.unwrap_err()) }
+    return r.unwrap()
+}
+
+impl Kalender {
+    /// Hari dalam pekan yang libur, ISO: 1 Senin … 7 Minggu. Tidak boleh ketujuhnya.
+    pub fn dengan_akhir_pekan(self, hari) {
+        var lihat = []
+        for _, h in hari {
+            if typeof(h) != "int" || h < 1 || h > 7 {
+                panik("kalender.dengan_akhir_pekan: hari harus 1 (Senin) sampai 7 (Minggu), dapat " + str(h))
+            }
+            if !arr::contains(lihat, h) { lihat = lihat + [h] }
+        }
+        if len(lihat) == 7 { panik("kalender.dengan_akhir_pekan: ketujuh hari libur — tidak ada hari kerja") }
+        var k = self
+        k.akhir_pekan = arr::sort(lihat)
+        return k
+    }
+
+    /// Pasang satu hari libur (`"YYYY-MM-DD"`). Tanggal yang sudah terpasang dengan nama lain gagal keras.
+    pub fn dengan_libur(self, teks, nama) {
+        let w = tanggal::parse_tanggal(teks)
+        if w.is_err() { panik("kalender.dengan_libur: " + w.unwrap_err()) }
+        let k0 = _kunci(w.unwrap())
+        if dict::has(self.libur, k0) && self.libur[k0] != nama {
+            panik("kalender.dengan_libur: " + k0 + " sudah libur sebagai `" + self.libur[k0] + "`")
+        }
+        var k = self
+        k.libur[k0] = nama
+        return k
+    }
+
+    /// Pasang banyak libur: `[(tanggal, nama), ..]`, mis. `libur_tetap(2027)`.
+    pub fn dengan_libur_banyak(self, daftar) {
+        var k = self
+        for _, p in daftar { k = k.dengan_libur(p.0, p.1) }
+        return k
+    }
+
+    /// Nama libur pada tanggal `w`, `None` kalau bukan hari libur (akhir pekan tidak ikut).
+    pub fn libur(self, w) {
+        let k = _kunci(w)
+        if dict::has(self.libur, k) { return Some(self.libur[k]) }
+        return None
+    }
+
+    /// Apakah `w` hari kerja (bukan akhir pekan, bukan libur).
+    pub fn kerja(self, w) {
+        return !arr::contains(self.akhir_pekan, tanggal::hari_pekan(w)) && !dict::has(self.libur, _kunci(w))
+    }
+
+    /// Maju (n > 0) atau mundur (n < 0) sebanyak `|n|` hari kerja. `n = 0` menjawab `w` apa adanya.
+    pub fn tambah_kerja(self, w, n) {
+        if typeof(n) != "int" { panik("kalender.tambah_kerja: jumlah harus bulat, dapat `" + typeof(n) + "`") }
+        var langkah = 1
+        if n < 0 { langkah = -1 }
+        var sisa = n * langkah
+        var x = w
+        while sisa > 0 {
+            x = _geser("kalender.tambah_kerja", x, langkah)
+            if self.kerja(x) { sisa = sisa - 1 }
+        }
+        return x
+    }
+
+    /// Hari kerja pertama SESUDAH `w`.
+    pub fn berikut(self, w) { return self.tambah_kerja(w, 1) }
+
+    /// Jumlah hari kerja di `[a, b)` (a ikut, b tidak); negatif kalau `b` sebelum `a`.
+    pub fn jumlah_kerja(self, a, b) {
+        if tanggal::banding(a, b) > 0 { return -self.jumlah_kerja(b, a) }
+        var n = 0
+        var x = a
+        while tanggal::format_tanggal(x) < tanggal::format_tanggal(b) {
+            if self.kerja(x) { n = n + 1 }
+            x = _geser("kalender.jumlah_kerja", x, 1)
+        }
+        return n
+    }
+}

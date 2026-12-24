@@ -1,0 +1,109 @@
+/// Keadaan gudang dan satu-satunya pintu yang mengubahnya: `terima`.
+import "model"
+
+pub struct Gudang {
+    pub barang: []model::Barang,
+    pub letak: dict<string, int>,
+    pub kas: int = 0,
+    pub masuk: int = 0,
+    pub keluar: int = 0,
+    pub tolak: dict<string, int>,
+}
+
+pub fn baru(daftar: []model::Barang) -> Gudang {
+    var letak: dict<string, int> = dict::new()
+    var awal = 0
+    for i, b in daftar {
+        letak[b.kode] = i
+        awal += b.stok
+    }
+    var kosong: dict<string, int> = dict::new()
+    return Gudang { barang: daftar, letak: letak, masuk: awal, tolak: kosong }
+}
+
+impl Gudang {
+    pub fn cari(self, kode: string) -> Result<int, model::Gagal> {
+        return match dict::get(self.letak, kode) {
+            Some(i) => Ok(i),
+            None => Err(model::Gagal::TakDikenal(kode)),
+        }
+    }
+
+    /// Pesanan dilayani utuh atau tidak sama sekali.
+    pub fn periksa(self, p: model::Pesanan) -> Result<int, model::Gagal> {
+        if len(p.isi) == 0 { return Err(model::Gagal::Kosong) }
+        var nilai = 0
+        for _, r in p.isi {
+            let b = self.barang[self.cari(r.kode)?]
+            if b.stok < r.jumlah {
+                return Err(model::Gagal::Kurang { kode: r.kode, diminta: r.jumlah, ada: b.stok })
+            }
+            nilai += b.harga * r.jumlah
+        }
+        return Ok(nilai)
+    }
+
+    pub fn terima(self, k: model::Kejadian) -> Gudang {
+        match k {
+            model::Kejadian::Masuk(kode, n) => {
+                match self.cari(kode) {
+                    Ok(i) => { self.barang[i].stok += n  self.masuk += n }
+                    Err(e) => { self = self.catat(e) }
+                }
+            }
+            model::Kejadian::Pesan(p) => {
+                match self.periksa(p) {
+                    Ok(nilai) => {
+                        for _, r in p.isi {
+                            let i = self.letak[r.kode]
+                            self.barang[i].stok -= r.jumlah
+                            self.barang[i].terjual += r.jumlah
+                            self.keluar += r.jumlah
+                        }
+                        self.kas += nilai
+                    }
+                    Err(e) => { self = self.catat(e) }
+                }
+            }
+            model::Kejadian::Harga(kode, h) => {
+                match self.cari(kode) {
+                    Ok(i) => { self.barang[i].harga = h }
+                    Err(e) => { self = self.catat(e) }
+                }
+            }
+            model::Kejadian::Hilang { kode, jumlah, sebab } => {
+                match self.cari(kode) {
+                    Ok(i) => {
+                        let n = math::min(jumlah, self.barang[i].stok)
+                        self.barang[i].stok -= n
+                        self.keluar += n
+                        self.tolak[sebab] = dict::get_or(self.tolak, sebab, 0) + n
+                    }
+                    Err(e) => { self = self.catat(e) }
+                }
+            }
+            model::Kejadian::Tutup => {}
+        }
+        return self
+    }
+
+    fn catat(self, e: model::Gagal) -> Gudang {
+        let kunci = match e {
+            model::Gagal::TakDikenal(_) => "tak dikenal",
+            model::Gagal::Kurang { kode, diminta, ada } => "stok kurang",
+            model::Gagal::Kosong => "kosong",
+        }
+        self.tolak[kunci] = dict::get_or(self.tolak, kunci, 0) + 1
+        return self
+    }
+
+    /// Yang masuk harus sama dengan yang keluar ditambah yang tersisa.
+    pub fn seimbang(self) -> bool {
+        var sisa = 0
+        for _, b in self.barang {
+            if b.stok < 0 { return false }
+            sisa += b.stok
+        }
+        return self.masuk == self.keluar + sisa
+    }
+}

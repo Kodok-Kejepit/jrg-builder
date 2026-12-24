@@ -1,0 +1,75 @@
+package main
+import "std/statistik"
+
+fn dekat(a, b) { return math::abs(a - b) < 1e-9 }
+
+fn pesan(f) { return tangkap(f).unwrap_err().pesan }
+
+fn test_modus_dan_frekuensi() {
+    assert_eq(statistik::modus([1, 2, 2, 3, 3]), [2, 3])
+    assert_eq(statistik::modus([3, 3, 2, 2]), [2, 3])
+    assert_eq(statistik::modus([5, 1, 5]), [5])
+    assert_eq(statistik::modus(["b", "a", "b"]), ["b"])
+    assert_eq(statistik::modus([]), [])
+    assert_eq(statistik::frekuensi([2, 1, 2]), [(1, 1), (2, 2)])
+    assert(tangkap(|| statistik::modus([1, "a"])).is_err())
+}
+
+fn test_kuartil_iqr_pencilan() {
+    assert_eq(statistik::kuartil([1, 2, 3, 4]), (1.75, 2.5, 3.25))
+    assert(dekat(statistik::iqr([1, 2, 3, 4]), 1.5))
+    assert_eq(statistik::pencilan([10, 11, 12, 13, 14, 100]), [100])
+    assert_eq(statistik::pencilan([1, 2, 3]), [])
+    assert(str::contains(pesan(|| statistik::kuartil([])), "paling sedikit 1"))
+    assert(str::contains(pesan(|| statistik::kuartil([1, "x"])), "elemen ke-1 bukan angka"))
+    assert(str::contains(pesan(|| statistik::kuartil([1.0, math::NAN])), "NaN"))
+}
+
+fn test_ragam_sampel() {
+    assert(dekat(statistik::ragam_sampel([2, 4, 4, 4, 5, 5, 7, 9]), 32.0 / 7.0))
+    assert(dekat(statistik::simpangan_sampel([1, 3]), math::sqrt(2.0)))
+    assert(str::contains(pesan(|| statistik::ragam_sampel([1])), "paling sedikit 2"))
+}
+
+fn test_rata_rata_lain() {
+    assert(dekat(statistik::rata_tertimbang([80, 90], [1, 3]), 87.5))
+    assert(dekat(statistik::rata_geometrik([2, 8]), 4.0))
+    assert(dekat(statistik::rata_harmonik([1, 2, 4]), 12.0 / 7.0))
+    assert(str::contains(pesan(|| statistik::rata_tertimbang([1], [0])), "bobot nol"))
+    assert(str::contains(pesan(|| statistik::rata_tertimbang([1, 2], [1])), "panjang"))
+    assert(str::contains(pesan(|| statistik::rata_tertimbang([1], [-1])), "negatif"))
+    assert(str::contains(pesan(|| statistik::rata_geometrik([1, 0])), "tidak positif"))
+    assert(str::contains(pesan(|| statistik::rata_harmonik([-1])), "tidak positif"))
+}
+
+fn test_skor_z_dan_korelasi() {
+    let z = statistik::skor_z([1, 2, 3])
+    assert(dekat(z[0], -1.224744871391589))
+    assert(dekat(z[1], 0.0))
+    assert(str::contains(pesan(|| statistik::skor_z([4, 4])), "simpangan nol"))
+    assert(dekat(statistik::korelasi([1, 2, 3], [2, 4, 6]).unwrap(), 1.0))
+    assert(dekat(statistik::korelasi([1, 2, 3], [3, 2, 1]).unwrap(), -1.0))
+    assert(str::contains(statistik::korelasi([1, 2, 3], [2, 2, 2]).unwrap_err(), "kedua tetap"))
+}
+
+fn test_regresi() {
+    let g = statistik::regresi([1, 2, 3, 4], [3, 5, 7, 9])
+    assert(dekat(g.kemiringan, 2.0))
+    assert(dekat(g.potong, 1.0))
+    assert(dekat(g.r2, 1.0))
+    assert(dekat(g.ramal(10), 21.0))
+    let datar = statistik::regresi([1, 2, 3], [5, 5, 5])
+    assert(dekat(datar.kemiringan, 0.0))
+    let r = statistik::regresi([1, 2, 3, 4], [2, 3, 5, 4])
+    assert(r.r2 > 0.0 && r.r2 < 1.0)
+    assert(str::contains(pesan(|| statistik::regresi([2, 2], [1, 3])), "semua `x` sama"))
+}
+
+fn test_ringkasan() {
+    let r = statistik::ringkasan([1, 2, 3, 4])
+    assert_eq(r["n"], 4)
+    assert_eq(r["min"], 1)
+    assert_eq(r["maks"], 4)
+    assert_eq(r["median"], 2.5)
+    assert(dekat(r["rata"], 2.5))
+}

@@ -1,0 +1,63 @@
+package main
+import "std/desimal"
+
+fn d(s) { return desimal::dari(s) }
+
+fn pesan(f) { return tangkap(f).unwrap_err().pesan }
+
+fn test_membaca_dan_menampilkan() {
+    assert_eq(d("12.345").nilai, 12345)
+    assert_eq(d("12.345").skala, 3)
+    assert_eq(d("-0.05").teks(), "-0.05")
+    assert_eq(d("0.10").teks(), "0.10")
+    assert_eq(d("+7").teks(), "7")
+    assert_eq(d(42).teks(), "42")
+    assert_eq(fmt::sprint(d("3.14")), "3.14")
+    assert(str::contains(pesan(|| d(0.1)), "tidak tepat"))
+    assert(str::contains(pesan(|| d("1.2.3")), "lebih dari satu titik"))
+    assert(str::contains(pesan(|| d("1e5")), "memuat `e`"))
+    assert(str::contains(pesan(|| d(".5")), "sebelum titik"))
+    assert(str::contains(pesan(|| d("5.")), "berakhir dengan titik"))
+    assert(str::contains(pesan(|| d(true)), "`bool`"))
+}
+
+fn test_hitung_tepat() {
+    assert((d("0.1") + d("0.2")) == d("0.3"))
+    assert_eq((d("0.1") + d("0.2")).teks(), "0.3")
+    assert_eq((d("1.5") - d("0.25")).teks(), "1.25")
+    assert_eq((d("1.5") * d("0.25")).teks(), "0.375")
+    assert_eq((d("2.50") + 1).teks(), "3.50")
+    assert_eq((-d("1.5")).teks(), "-1.5")
+    assert(d("1.0") == d("1.00"))
+    assert(d("1.0") == 1)
+    assert(d("0.99") < d("1"))
+    assert(d("-2") < d("-1.5"))
+    assert(d("2.5") >= d("2.50"))
+    assert(str::contains(pesan(|| d("1") + 0.5), "tidak tepat"))
+}
+
+fn test_bagi_wajib_menyebut_cara() {
+    assert_eq(d("1").bagi(d("3"), 4, "setengah_naik").teks(), "0.3333")
+    assert_eq(d("2").bagi(d("3"), 4, "setengah_naik").teks(), "0.6667")
+    assert_eq(d("2").bagi(d("3"), 4, "nol").teks(), "0.6666")
+    assert_eq(d("-2").bagi(d("3"), 2, "lantai").teks(), "-0.67")
+    assert_eq(d("-2").bagi(d("3"), 2, "atap").teks(), "-0.66")
+    assert_eq(d("10").bagi(d("0.25"), 0, "nol").teks(), "40")
+    assert_eq(d("1.000").bagi(d("8"), 1, "setengah_genap").teks(), "0.1")
+    assert(str::contains(pesan(|| d("1").bagi(d("0"), 2, "nol")), "pembagi nol"))
+    assert(str::contains(pesan(|| d("1").bagi(d("3"), 2, "kira")), "tidak dikenal"))
+    assert(tangkap(|| d("1") / d("3")).is_err())
+}
+
+fn test_bulatkan() {
+    assert_eq(d("2.345").bulatkan(2, "setengah_naik").teks(), "2.35")
+    assert_eq(d("2.345").bulatkan(2, "setengah_genap").teks(), "2.34")
+    assert_eq(d("2.355").bulatkan(2, "setengah_genap").teks(), "2.36")
+    assert_eq(d("-2.345").bulatkan(2, "setengah_naik").teks(), "-2.35")
+    assert_eq(d("-2.341").bulatkan(2, "lantai").teks(), "-2.35")
+    assert_eq(d("2.341").bulatkan(2, "atap").teks(), "2.35")
+    assert_eq(d("2.349").bulatkan(2, "nol").teks(), "2.34")
+    assert_eq(d("2.3").bulatkan(3, "nol").teks(), "2.300")
+    assert_eq(d("2.3").ke_skala(3).teks(), "2.300")
+    assert(str::contains(pesan(|| d("2.345").ke_skala(1)), "membuang angka"))
+}

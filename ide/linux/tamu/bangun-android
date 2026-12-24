@@ -1,0 +1,89 @@
+#!/bin/sh
+# bangun-android <folder proyek> [debug|rilis] [keluaran.apk] [modul]: bangun proyek Android lewat Gradle-nya
+# sendiri, lalu salin APK-nya. Baris terakhir `JRG-APK <jalur>` dibaca halaman Bungkus jadi APK.
+set -u
+d=${1:-.}; mode=${2:-debug}; keluar=${3:-}; modul=${4:-}
+SDK=${ANDROID_HOME:-/opt/android-sdk}
+ALAT=$SDK/jrg-alat
+GRADLE_V=8.14.3
+SIDIK_GRADLE=bd71102213493060956ec229d946beee57158dbd89d0e62b91bca0fa2c5f3531
+CADANGAN=${JRG_GRADLE_DIR:-/opt/gradle}
+
+henti() { echo "bangun-android: $*" >&2; exit 1; }
+[ -f "$SDK/.jrg-siap" ] || henti "alat Android belum disiapkan (Bungkus jadi APK menyiapkannya, atau jalankan siapkan-android)"
+export ANDROID_HOME="$SDK" ANDROID_SDK_ROOT="$SDK"
+cd "$d" 2>/dev/null || henti "folder $d tidak ada"
+[ -f settings.gradle ] || [ -f settings.gradle.kts ] || [ -f build.gradle ] || [ -f build.gradle.kts ] || henti "$d bukan proyek Gradle (tidak ada settings.gradle atau build.gradle)"
+case $mode in debug) tugas=assembleDebug ;; rilis|release) mode=rilis; tugas=assembleRelease ;; *) henti "mode $mode tidak dikenal (debug atau rilis)" ;; esac
+[ -n "$modul" ] && tugas=":$modul:$tugas"
+
+# sdk.dir di local.properties milik mesin lain (Windows, laptop) mengalahkan ANDROID_HOME; diganti, baris lain tetap.
+if [ -f local.properties ]; then grep -v '^sdk\.dir=' local.properties >.local.properties.jrg || true; else : >.local.properties.jrg; fi
+echo "sdk.dir=$SDK" >>.local.properties.jrg && mv .local.properties.jrg local.properties
+
+# build-tools yang diunduh Gradle berisi biner x86_64; yang punya padanan arm64 diganti.
+ganti_alat() {
+    [ -x "$ALAT/aapt2" ] || return 0
+    for bt in "$SDK"/build-tools/*/; do
+        [ -d "$bt" ] || continue
+        for a in aapt aapt2 aidl zipalign dexdump split-select; do
+            [ -f "$bt$a" ] && [ -f "$ALAT/$a" ] && ! cmp -s "$ALAT/$a" "$bt$a" && cp "$ALAT/$a" "$bt$a" && chmod 755 "$bt$a"
+        done
+    done
+    return 0
+}
+ganti_alat
+
+# Gradle: wrapper proyek kalau lengkap (versinya yang diminta proyek), selain itu Gradle cadangan yang dipatok.
+if [ -f gradlew ] && [ -f gradle/wrapper/gradle-wrapper.jar ]; then
+    grep -q "$(printf '\r')" gradlew && sed -i 's/\r$//' gradlew
+    G="sh ./gradlew"
+else
+    g=$CADANGAN/gradle-$GRADLE_V/bin/gradle
+    if [ ! -x "$g" ]; then
+        echo "android: proyek tanpa gradle wrapper; mengunduh Gradle $GRADLE_V (±140 MB, sekali saja)"
+        t=$(mktemp -d)
+        curl -fsSL --retry 3 -o "$t/g.zip" "https://services.gradle.org/distributions/gradle-$GRADLE_V-bin.zip" || henti "Gradle tidak bisa diunduh"
+        [ "$(sha256sum "$t/g.zip" | cut -d' ' -f1)" = "$SIDIK_GRADLE" ] || { rm -rf "$t"; henti "sidik Gradle tidak cocok"; }
+        mkdir -p "$CADANGAN" && unzip -q "$t/g.zip" -d "$CADANGAN" && rm -rf "$t" || henti "Gradle tidak bisa dibongkar"
+    fi
+    G=$g
+fi
+
+tanda=$(mktemp)
+echo "android: $G $tugas"
+$G --no-daemon --console=plain "$tugas"
+rc=$?
+ganti_alat
+[ $rc = 0 ] || { rm -f "$tanda"; henti "Gradle gagal (kode $rc); lihat pesan di atas"; }
+
+apk=$(find . -path '*/build/outputs/apk/*' -name '*.apk' -newer "$tanda" -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -n 1 | cut -d' ' -f2-)
+rm -f "$tanda"
+[ -n "$apk" ] || henti "Gradle selesai tapi tidak ada APK baru di */build/outputs/apk"
+
+# Rilis tanpa signingConfig: ditandatangani kunci rilis Linux ini (dibuat sekali), supaya bisa dipasang.
+case $apk in *-unsigned.apk)
+    k=$HOME/.android/jrg-rilis.jks; s=$HOME/.android/jrg-rilis.sandi
+    mkdir -p "$HOME/.android"
+    if [ ! -f "$k" ]; then
+        head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n' >"$s" && chmod 600 "$s"
+        keytool -genkeypair -keystore "$k" -alias jrg -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass "$(cat "$s")" -keypass "$(cat "$s")" -dname "CN=JRG IDE" >/dev/null 2>&1 || henti "kunci rilis tidak bisa dibuat"
+        echo "android: kunci rilis baru $k (simpan cadangannya: pembaruan aplikasi butuh kunci yang sama)"
+    fi
+    sj=$(ls "$SDK"/build-tools/*/lib/apksigner.jar 2>/dev/null | sort -V | tail -n 1)
+    [ -n "$sj" ] || henti "apksigner tidak ada di build-tools"
+    za=$ALAT/zipalign; [ -x "$za" ] || za=$(ls "$SDK"/build-tools/*/zipalign 2>/dev/null | sort -V | tail -n 1)
+    rata=${apk%-unsigned.apk}-rata.apk; jadi=${apk%-unsigned.apk}.apk
+    "$za" -p -f 4 "$apk" "$rata" || henti "zipalign gagal"
+    java -jar "$sj" sign --ks "$k" --ks-pass "file:$s" --ks-key-alias jrg --out "$jadi" "$rata" || henti "apksigner gagal"
+    rm -f "$rata" "$jadi.idsig"
+    apk=$jadi ;;
+esac
+
+[ -x "$ALAT/aapt" ] && "$ALAT/aapt" dump badging "$apk" 2>/dev/null | grep -E "^(package|application-label):" | sed 's/^/android: /'
+if [ -n "$keluar" ]; then
+    mkdir -p "$(dirname "$keluar")" && cp "$apk" "$keluar" || henti "tidak bisa menyalin ke $keluar"
+    apk=$keluar
+fi
+echo "JRG-APK $apk $(wc -c <"$apk")"

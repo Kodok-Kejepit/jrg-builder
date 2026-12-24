@@ -1,0 +1,117 @@
+package kunci
+
+// Kunci pelayan 127.0.0.1 (ide/README.md, "Kunci pelayan"): port itu terbuka untuk SEMUA aplikasi di HP. Kalau
+// HOME/jrg-ide-kunci ada (ditulis varian/kunci/Kunci.java), tiap permintaan wajib membawa kuncinya.
+
+let KUNCI = ptr::new("")
+// [kode, batas waktu ms, sisa percobaan] untuk memasangkan `jrg-ide` di Termux; [] = tidak ada kode aktif.
+let KODE = ptr::new([])
+
+fn jalur(nama) { return fs::join(env::get("HOME").unwrap_or(fs::temp_dir()), nama) }
+
+fn baca(nama) {
+    let f = jalur(nama)
+    if !fs::is_file(f) { return "" }
+    let k = match fs::try_read(f) { Ok(t) => str::trim(t), Err(e) => "" }
+    return len(k) == 64 $ k : ""
+}
+
+/// Dipanggil sekali saat pelayan mulai: ada berkas kunci = pelayan terkunci selama hidupnya.
+pub fn muat() { ptr::set(KUNCI, baca("jrg-ide-kunci")) }
+pub fn terkunci() { return ptr::get(KUNCI) != "" }
+
+/// Kunci untuk penjaga, yang bertanya ke pelayan sebagai program (tanpa cookie).
+pub fn kepala() { return [("X-JRG-Kunci", baca("jrg-ide-kunci"))] }
+
+/// Cuma pemilik berkas yang boleh membacanya. Windows tidak punya bit izin; folder pemakainya sudah tertutup lewat ACL.
+pub fn pribadi(f) { if env::os() != "windows" { fs::chmod(f, 384) } }
+
+// Izin berkas dipersempit selagi masih kosong, baru rahasianya ditulis.
+fn tulis_rahasia(nama, isi) {
+    let f = jalur(nama)
+    fs::write(f, "")
+    pribadi(f)
+    fs::write(f, isi)
+}
+
+/// Di komputer tidak ada Kunci.java: pelayan membuat kuncinya sendiri, sekali.
+pub fn buat() { if baca("jrg-ide-kunci") == "" { tulis_rahasia("jrg-ide-kunci", crypto::random_hex(32)) } }
+
+/// Tiket sekali pakai untuk `/masuk`, lewat berkas: yang membukanya bisa proses lain (ikon diklik dua kali).
+pub fn tiket() {
+    let t = crypto::random_hex(32)
+    tulis_rahasia("jrg-ide-tiket", t)
+    return t
+}
+pub fn tukar(t) {
+    let ada = baca("jrg-ide-tiket")
+    return ada != "" && crypto::compare_digest(t, ada) && fs::delete(jalur("jrg-ide-tiket"))
+}
+/// Kunci untuk cookie halaman yang sudah menukar tiketnya.
+pub fn milik_halaman() { return ptr::get(KUNCI) }
+
+fn cocok(k) {
+    if k == "" { return false }
+    if crypto::compare_digest(k, ptr::get(KUNCI)) { return true }
+    // Berkasnya dihapus pemakai lalu dibuat lagi oleh aplikasi: pelayan yang masih hidup ikut kunci baru.
+    let baru = baca("jrg-ide-kunci")
+    if baru == "" || baru == ptr::get(KUNCI) { return false }
+    ptr::set(KUNCI, baru)
+    return crypto::compare_digest(k, baru)
+}
+
+/// Yang boleh dilakukan `jrg-ide` di Termux dengan kuncinya sendiri: daftar, ambil, kirim. Tidak menjalankan apa pun.
+fn milik_termux(req) {
+    if req.method == "GET" { return req.path == "/api/berkas" || str::starts_with(req.path, "/berkas/") }
+    return req.method == "POST" && req.path == "/api/unggah"
+}
+
+/// Tanpa kunci cuma pemasang `jrg-ide` (isinya tidak rahasia), penukaran kode pasangan, dan penukaran tiket.
+fn umum(req) {
+    if req.method == "GET" && req.path == "/masuk" { return true }
+    return (req.method == "GET" && req.path == "/termux.sh") || (req.method == "POST" && req.path == "/api/termux/pasang")
+}
+
+pub fn boleh(req) {
+    if !terkunci() || umum(req) { return true }
+    if cocok(dok::cookie_get(req, "jrgkunci").unwrap_or("")) { return true }
+    if cocok(dok::header_get(req.headers, "x-jrg-kunci").unwrap_or("")) { return true }
+    let t = dok::header_get(req.headers, "x-jrg-termux").unwrap_or("")
+    let punya = t == "" || !milik_termux(req) $ "" : baca("jrg-ide-termux")
+    return punya != "" && crypto::compare_digest(t, punya)
+}
+
+pub fn termux_terpasang() { return baca("jrg-ide-termux") != "" }
+
+/// Kode sekali pakai, berlaku lima menit dan paling banyak lima kali salah.
+pub fn kode_baru() {
+    let k = str(rand_angka())
+    ptr::set(KODE, [k, time::now_ms() + 300000, 5])
+    return k
+}
+
+// Delapan angka dari sumber acak kripto; `rand::` bukan untuk rahasia.
+fn rand_angka() {
+    var n = 0
+    for _, c in str::chars(crypto::random_hex(6)) { n = n * 16 + str::find("0123456789abcdef", str(c)).unwrap_or(0) }
+    return 10000000 + n % 90000000
+}
+
+/// Menukar kode dengan kunci Termux. Diperiksa di dalam `ptr::update`: dua permintaan bersamaan tidak bisa berbagi kode.
+pub fn pasangkan(kode) {
+    let kini = time::now_ms()
+    let h = ptr::update(KODE, |k| {
+        if len(k) != 3 || k[1] < kini || k[2] < 1 { return [] }
+        return crypto::compare_digest(kode, k[0]) $ ["cocok"] : [k[0], k[1], k[2] - 1]
+    })
+    if len(h) != 1 { return None }
+    let t = crypto::random_hex(32)
+    tulis_rahasia("jrg-ide-termux", t)
+    return Some(t)
+}
+
+pub fn cabut() {
+    ptr::set(KODE, [])
+    let f = jalur("jrg-ide-termux")
+    return !fs::is_file(f) || fs::delete(f)
+}

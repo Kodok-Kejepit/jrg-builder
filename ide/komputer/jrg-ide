@@ -1,0 +1,24 @@
+#!/bin/sh
+# Pembuka JRG IDE++ di Linux dan macOS: menjalankan pelayannya, lalu jendelanya terbuka sendiri.
+# `jrg-ide --menu` memasang ikonnya di menu aplikasi Linux; `jrg-ide --menu-copot` mencabutnya.
+set -eu
+diri=$0
+while [ -L "$diri" ]; do t=$(readlink "$diri"); case "$t" in /*) diri=$t ;; *) diri=$(dirname "$diri")/$t ;; esac; done
+akar=$(cd "$(dirname "$diri")" && pwd)
+menu="${XDG_DATA_HOME:-$HOME/.local/share}/applications/id.jrg.ide.desktop"
+case "${1:-}" in
+  --menu)
+    mkdir -p "$(dirname "$menu")"
+    # Tanda kutip, `\`, `$`, dan backtick punya arti di dalam Exec="..."; `%` ditulis dua kali.
+    jalur=$(printf %s "$akar/jrg-ide" | sed 's/[\\"$`]/\\\\&/g; s/%/%%/g')
+    printf '[Desktop Entry]\nType=Application\nName=JRG IDE++\nComment=Menulis dan menjalankan kode\nExec="%s"\nIcon=%s\nTerminal=false\nCategories=Development;IDE;\n' \
+      "$jalur" "$akar/ikon.png" > "$menu"
+    echo "terpasang: $menu"; exit 0 ;;
+  --menu-copot) rm -f "$menu"; echo "dicabut: $menu"; exit 0 ;;
+  '') ;;
+  *) echo "pakai: jrg-ide [--menu|--menu-copot]" >&2; exit 2 ;;
+esac
+cd "$akar/ide"
+PATH="$akar/bin:$PATH" JRG_JRGC="$akar/bin/jrgc" JRG_IDE_KOMPUTER=1 JRG_SOPAN=1 JRG_BAHASA=id
+export PATH JRG_JRGC JRG_IDE_KOMPUTER JRG_SOPAN JRG_BAHASA
+exec "$akar/bin/jrgc" src/main.jrg

@@ -1,0 +1,99 @@
+package std_terbilang
+
+// `terbilang` — bilangan bulat ke kata Indonesia: 1250 → "seribu dua ratus lima puluh".
+// Dikerjakan atas DIGIT `str(n)`, bukan aritmetika, jadi seluruh 128 bit (termasuk nilai paling kecil) aman.
+
+const _SATUAN = ["", "satu", "dua", "tiga", "empat", "lima", "enam", "tujuh", "delapan", "sembilan"]
+
+// Nama kelompok tiga angka ke-i dari belakang (10^(3i)), sampai 10^36: cukup untuk `int` 128 bit.
+const _KELOMPOK = ["", "ribu", "juta", "miliar", "triliun", "kuadriliun", "kuintiliun", "sekstiliun",
+                   "septiliun", "oktiliun", "noniliun", "desiliun", "undesiliun"]
+
+fn _periksa(siapa, n) {
+    let t = typeof(n)
+    if t == "float" {
+        panik(siapa + ": butuh bilangan bulat, dapat pecahan `" + str(n)
+              + "` — tulis `x as int` kalau memang mau dipotong, atau pakai `uang` untuk sen")
+    }
+    if t != "int" {
+        panik(siapa + ": butuh bilangan bulat, dapat `" + t + "`")
+    }
+}
+
+/// Tiga digit (0–999) ke kata; "" untuk nol.
+fn _ratusan(n) {
+    var bagian = []
+    let r = n / 100
+    let sisa = n % 100
+    if r == 1 { bagian = bagian + ["seratus"] }
+    else if r > 1 { bagian = bagian + [_SATUAN[r] + " ratus"] }
+    if sisa == 10 { bagian = bagian + ["sepuluh"] }
+    else if sisa == 11 { bagian = bagian + ["sebelas"] }
+    else if sisa > 11 && sisa < 20 { bagian = bagian + [_SATUAN[sisa % 10] + " belas"] }
+    else if sisa >= 20 {
+        bagian = bagian + [_SATUAN[sisa / 10] + " puluh"]
+        if sisa % 10 > 0 { bagian = bagian + [_SATUAN[sisa % 10]] }
+    } else if sisa > 0 { bagian = bagian + [_SATUAN[sisa]] }
+    return str::join(bagian, " ")
+}
+
+/// `terbilang::angka(1250)` → "seribu dua ratus lima puluh"; `angka(0)` → "nol"; negatif diawali "minus".
+pub fn angka(n) {
+    _periksa("terbilang::angka", n)
+    var digit = str(n)
+    var depan = ""
+    if str::starts_with(digit, "-") {
+        depan = "minus "
+        digit = digit[1:len(digit)]
+    }
+    if digit == "0" { return "nol" }
+    var kata = []
+    var akhir = len(digit)
+    var i = 0
+    while akhir > 0 {
+        let awal = math::max(akhir - 3, 0)
+        let k = int(digit[awal:akhir])
+        if k > 0 {
+            var teks = _ratusan(k)
+            if i == 1 && k == 1 { teks = "seribu" }
+            else if i > 0 { teks = teks + " " + _KELOMPOK[i] }
+            kata = [teks] + kata
+        }
+        akhir = awal
+        i = i + 1
+    }
+    return depan + str::join(kata, " ")
+}
+
+/// Jumlah rupiah dalam kata: `terbilang::rupiah(1500)` → "seribu lima ratus rupiah".
+/// Sen tidak ada di sini: rupiah dengan desimal disimpan `std/uang`, lalu `rupiah_sen(u.unit)`.
+pub fn rupiah(n) {
+    _periksa("terbilang::rupiah", n)
+    return angka(n) + " rupiah"
+}
+
+/// Dari unit dua desimal (`std/uang`): `rupiah_sen(150050)` → "seribu lima ratus rupiah lima puluh sen".
+pub fn rupiah_sen(unit) {
+    _periksa("terbilang::rupiah_sen", unit)
+    var depan = ""
+    var u = unit
+    if u < 0 {
+        depan = "minus "
+        u = -u
+    }
+    let r = u / 100
+    let sen = u % 100
+    var teks = depan + angka(r) + " rupiah"
+    if sen > 0 { teks = teks + " " + angka(sen) + " sen" }
+    return teks
+}
+
+/// Bilangan urutan: 1 → "pertama", 2 → "kedua", 25 → "kedua puluh lima". Harus 1 atau lebih.
+pub fn urutan(n) {
+    _periksa("terbilang::urutan", n)
+    if n < 1 {
+        panik("terbilang::urutan: urutan mulai dari 1, dapat " + str(n))
+    }
+    if n == 1 { return "pertama" }
+    return "ke" + angka(n)
+}

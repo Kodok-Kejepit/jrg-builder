@@ -1,0 +1,100 @@
+// Pelayan aplikasi buatan "Bungkus APK" JRG IDE (web/js/bungkus.js). Ikut di dalam APK sebagai
+// `.bungkus/pelayan.jrg`; jenisnya dibaca dari `.bungkus/bungkus.json`: situs (folder HTML), tautan
+// (alamat web), atau konsol (program JRG, Lua, JavaScript, SQL yang menulis ke layar).
+package main
+
+let PROSES = ptr::new(-1)
+
+fn atur() { return json::parse(fs::read(".bungkus/bungkus.json")) }
+fn lingkungan(nama, cadangan) { return env::get(nama).unwrap_or(cadangan) }
+fn badan(req, kunci, cadangan) {
+    match dok::json_decode(req.body) {
+        Ok(d) => { return dok::json_get(d, kunci).unwrap_or(cadangan) }
+        Err(e) => { return cadangan }
+    }
+}
+fn gagal(pesan) { return dok::response(400, dok::json_encode({"galat": pesan}), "application/json") }
+
+/// Program penjalan untuk jenis konsol: jrgc milik APK, atau penjalan bahasa yang ikut di APK.
+fn penjalan(a) {
+    let j = a["bahasa"]
+    if j == "jrg" { return [lingkungan("JRG_JRGC", "jrgc"), a["vm"] $ [a["berkas"], "--vm"] : [a["berkas"]]] }
+    let pustaka = lingkungan("JRG_PUSTAKA", "")
+    if j == "lua" { return [fs::join(pustaka, "liblua_exe.so"), [a["berkas"]]] }
+    if j == "js" { return [fs::join(pustaka, "libqjs_exe.so"), [a["berkas"]]] }
+    if j == "sql" { return [fs::join(pustaka, "libsqlite3_exe.so"), []] }
+    return ["", []]
+}
+
+fn mulai() {
+    let lama = ptr::get(PROSES)
+    if lama >= 0 { let _ = proses::hentikan(lama) }
+    let a = atur()
+    let p = penjalan(a)
+    if p[0] == "" { return Err("bahasa `" + a["bahasa"] + "` tidak bisa dijalankan di sini") }
+    let n = proses::mulai(p[0], p[1], {"dir": fs::cwd(), "env": {"JRG_BAHASA": lingkungan("JRG_BAHASA", "id"), "JRG_SOPAN": "1"}})?
+    ptr::set(PROSES, n)
+    // SQLite membaca skripnya dari stdin, lalu selesai.
+    if a["bahasa"] == "sql" {
+        let _ = proses::tulis(n, fs::read(a["berkas"]))
+        let _ = proses::tutup_masukan(n)
+    }
+    return Ok(n)
+}
+
+/// Situs di peramban HP bisa mengirim ke 127.0.0.1: yang bukan dari halaman aplikasi ini ditolak, dan Host-nya
+/// harus alamat lokal (penyamaran DNS). `.bungkus/` milik pembungkus, bukan bagian situsnya.
+fn asal_sah(req) {
+    let host = match dok::header_get(req.headers, "host") { Some(h) => h, None => return false }
+    if !arr::contains(["127.0.0.1", "localhost"], str::split(host, ":")[0]) { return false }
+    match dok::header_get(req.headers, "sec-fetch-site") {
+        Some(s) => { if s != "same-origin" && s != "none" { return false } }
+        None => {}
+    }
+    match dok::header_get(req.headers, "origin") {
+        Some(o) => { return o == "http://" + host }
+        None => { return true }
+    }
+}
+
+fn main() {
+    let a = atur()
+    let r = dok::router_new()
+    dok::router_use(r, |req| {
+        if !asal_sah(req) { return dok::response(403, "ditolak: bukan dari aplikasi ini") }
+        if str::contains(req.path, ".bungkus") { return dok::response(404, "tidak ada") }
+        return nil
+    })
+    let jenis = a["jenis"]
+    if jenis == "tautan" {
+        dok::router_get(r, "/", |req| dok::html(fs::read(".bungkus/tautan.html")))
+    } else if jenis == "konsol" {
+        dok::router_get(r, "/", |req| dok::html(fs::read(".bungkus/konsol.html")))
+        dok::router_get(r, "/bungkus.json", |req| dok::json_response(atur()))
+        dok::router_post(r, "/mulai", |req| {
+            match mulai() { Ok(n) => { return dok::json_response({"id": n}) }, Err(e) => { return gagal(e) } }
+        })
+        dok::router_post(r, "/baca", |req| {
+            match proses::baca(badan(req, "id", -1)) {
+                Ok(b) => { return dok::json_response({"keluaran": b.keluaran, "galat": b.galat, "selesai": b.selesai, "kode": b.kode}) }
+                Err(e) => { return gagal(e) }
+            }
+        })
+        dok::router_post(r, "/tulis", |req| {
+            match proses::tulis(badan(req, "id", -1), str(badan(req, "teks", ""))) {
+                Ok(x) => { return dok::json_response({"ok": true}) }
+                Err(e) => { return gagal(e) }
+            }
+        })
+        dok::router_post(r, "/henti", |req| {
+            let _ = proses::hentikan(badan(req, "id", -1))
+            return dok::json_response({"ok": true})
+        })
+    } else {
+        // Situs: berkas utama selain index.html dibuka sebagai halaman awal.
+        let awal = a["awal"]
+        if a["berkas"] != "index.html" { dok::router_get(r, "/", |req| dok::redirect("/" + awal)) }
+        dok::router_static(r, "/", ".")
+    }
+    dok::serve(r, str::to_int(lingkungan("PORT", "8080")), "127.0.0.1")
+}

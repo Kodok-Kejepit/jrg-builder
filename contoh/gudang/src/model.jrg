@@ -1,0 +1,42 @@
+/// Data gudang: barang, pesanan, dan kejadian yang mengubahnya.
+
+pub struct Barang {
+    pub kode: string,
+    pub nama: string,
+    pub golongan: string,
+    pub stok: int = 0,
+    pub harga: int = 0,
+    pub terjual: int = 0,
+}
+
+pub struct Baris { pub kode: string, pub jumlah: int }
+
+pub struct Pesanan {
+    pub nomor: int,
+    pub pelanggan: string,
+    pub isi: []Baris,
+}
+
+pub enum Kejadian {
+    Masuk(string, int),
+    Pesan(Pesanan),
+    Harga(string, int),
+    Hilang { kode: string, jumlah: int, sebab: string },
+    Tutup,
+}
+
+pub enum Gagal {
+    TakDikenal(string),
+    Kurang { kode: string, diminta: int, ada: int },
+    Kosong,
+}
+
+impl Gagal {
+    pub fn to_string(self) -> string {
+        return match self {
+            Gagal::TakDikenal(k) => «barang `${k}` tidak dikenal»,
+            Gagal::Kurang { kode, diminta, ada } => «${kode}: diminta ${diminta}, ada ${ada}»,
+            Gagal::Kosong => "pesanan kosong",
+        }
+    }
+}

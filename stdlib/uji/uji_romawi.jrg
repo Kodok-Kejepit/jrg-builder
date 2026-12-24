@@ -1,0 +1,36 @@
+package main
+import "std/romawi"
+
+fn test_tulis() {
+    assert_eq(romawi::tulis(1), "I")
+    assert_eq(romawi::tulis(4), "IV")
+    assert_eq(romawi::tulis(9), "IX")
+    assert_eq(romawi::tulis(14), "XIV")
+    assert_eq(romawi::tulis(1994), "MCMXCIV")
+    assert_eq(romawi::tulis(2027), "MMXXVII")
+    assert_eq(romawi::tulis(3999), "MMMCMXCIX")
+    assert(str::contains(tangkap(|| romawi::tulis(0)).unwrap_err().pesan, "tidak punya nol"))
+    assert(tangkap(|| romawi::tulis(4000)).is_err())
+    assert(tangkap(|| romawi::tulis(2.0)).is_err())
+}
+
+fn test_baca() {
+    assert_eq(romawi::baca("MCMXCIV"), Ok(1994))
+    assert_eq(romawi::baca("xiv"), Ok(14))
+    assert_eq(romawi::baca("MMMCMXCIX"), Ok(3999))
+    assert_eq(romawi::baca("IIII"), Err("`IIII` bukan bentuk baku — tulis `IV`"))
+    assert_eq(romawi::baca("VV"), Err("`VV` bukan bentuk baku — tulis `X`"))
+    assert(str::contains(romawi::baca("IC").unwrap_err(), "bukan angka Romawi baku"))
+    assert(str::contains(romawi::baca("MMMM").unwrap_err(), "bukan angka Romawi baku"))
+    assert(str::contains(romawi::baca("XIIX").unwrap_err(), "bukan"))
+    assert(str::contains(romawi::baca("X1").unwrap_err(), "`1` bukan lambang"))
+    assert_eq(romawi::baca(""), Err("angka Romawi kosong"))
+}
+
+fn test_bolak_balik() {
+    var n = 1
+    while n <= 3999 {
+        assert_eq(romawi::baca(romawi::tulis(n)), Ok(n))
+        n = n + 1
+    }
+}

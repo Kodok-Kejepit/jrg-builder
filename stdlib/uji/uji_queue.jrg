@@ -1,0 +1,56 @@
+package main
+import "std/queue"
+
+fn test_fifo_dan_kosong() {
+    var q = queue::new()
+    assert(q.is_empty())
+    assert_eq(q.peek(), None)
+    q = q.push(1)
+    q = q.push(2)
+    q = q.push(3)
+    assert_eq(q.len(), 3)
+    assert_eq(q.peek(), Some(1))
+    let (q2, v) = q.pop()
+    q = q2
+    assert_eq(v, Some(1))
+    assert_eq(q.to_array(), [2, 3])
+    q = q.rest()
+    q = q.rest()
+    assert(q.is_empty())
+    q, w := q.pop()
+    assert_eq(w, None)
+    assert(q.rest().is_empty())
+}
+
+fn test_from_dan_tampil() {
+    let q = queue::from(["a", "b"])
+    assert_eq(q.peek(), Some("a"))
+    var dilihat = []
+    q.each(|x| { dilihat = arr::push(dilihat, x) })
+    assert_eq(dilihat, ["a", "b"])
+    assert_eq(str::contains(fmt::sprint(q), "a"), true)
+}
+
+fn test_sesuai_model_dan_dipadatkan() {
+    var q = queue::new()
+    var model = []
+    var x = 11
+    for _, i in range(2000) {
+        x = (x * 1103515245 + 12345) % 2147483648
+        if x % 3 == 0 {
+            let (q2, v) = q.pop()
+            q = q2
+            if len(model) == 0 { assert_eq(v, None) } else {
+                assert_eq(v, Some(model[0]))
+                model = model[1:]
+            }
+        } else {
+            q = q.push(i)
+            model = arr::push(model, i)
+        }
+        assert_eq(q.len(), len(model))
+    }
+    assert_eq(q.to_array(), model)
+    assert(len(q.isi) - q.kepala == len(model))
+    assert(q.kepala < 32 || q.kepala * 2 < len(q.isi))
+}

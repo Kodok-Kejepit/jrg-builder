@@ -1,0 +1,204 @@
+package std_statistik
+
+// `statistik` — yang BELUM ada sebagai builtin: modus lengkap, kuartil, pencilan, ragam sampel, rata-rata
+// tertimbang/geometrik/harmonik, skor z, regresi linear. Rata-rata, median, ragam populasi: `arr::`;
+// persentil: `dok::stat_percentile` (dipakai di sini). Penjumlahan selalu urut larik, jadi tiga mesin sama.
+
+fn _angka(siapa, xs, minimal) {
+    if typeof(xs) != "array" { panik(siapa + ": butuh larik angka, dapat `" + typeof(xs) + "`") }
+    if len(xs) < minimal {
+        panik(siapa + ": butuh paling sedikit " + str(minimal) + " data, ada " + str(len(xs)))
+    }
+    for i, x in xs {
+        let t = typeof(x)
+        if t != "int" && t != "float" {
+            panik(siapa + ": elemen ke-" + str(i) + " bukan angka (`" + t + "`)")
+        }
+        if x != x { panik(siapa + ": elemen ke-" + str(i) + " NaN") }
+    }
+}
+
+fn _jumlah(xs) {
+    var s = 0.0
+    for _, x in xs { s = s + (x as float) }
+    return s
+}
+
+fn _rata(xs) { return _jumlah(xs) / (len(xs) as float) }
+
+fn _sama_panjang(siapa, x, y) {
+    if len(x) != len(y) {
+        panik(siapa + ": panjang kedua deret beda (" + str(len(x)) + " lawan " + str(len(y)) + ")")
+    }
+}
+
+/// Nilai yang paling sering muncul — SEMUANYA kalau seri, urut naik. Larik kosong menjawab `[]`.
+/// Elemen apa pun yang bisa diurutkan (angka, teks).
+pub fn modus(xs) {
+    var urut = arr::sort(xs)
+    var hasil = []
+    var terbanyak = 0
+    var i = 0
+    while i < len(urut) {
+        var j = i
+        while j < len(urut) && urut[j] == urut[i] { j = j + 1 }
+        let n = j - i
+        if n > terbanyak {
+            terbanyak = n
+            hasil = [urut[i]]
+        } else if n == terbanyak { hasil = hasil + [urut[i]] }
+        i = j
+    }
+    return hasil
+}
+
+/// Pasangan `(nilai, jumlah)` urut naik menurut nilai.
+pub fn frekuensi(xs) {
+    var urut = arr::sort(xs)
+    var hasil = []
+    var i = 0
+    while i < len(urut) {
+        var j = i
+        while j < len(urut) && urut[j] == urut[i] { j = j + 1 }
+        hasil = hasil + [(urut[i], j - i)]
+        i = j
+    }
+    return hasil
+}
+
+/// `(q1, q2, q3)` dengan interpolasi linear yang sama dengan `dok::stat_percentile`.
+pub fn kuartil(xs) {
+    _angka("statistik::kuartil", xs, 1)
+    return (dok::stat_percentile(xs, 25), dok::stat_percentile(xs, 50), dok::stat_percentile(xs, 75))
+}
+
+/// Jangkauan antarkuartil q3 − q1.
+pub fn iqr(xs) {
+    let q = kuartil(xs)
+    return q.2 - q.0
+}
+
+/// Elemen di luar [q1 − 1,5·IQR, q3 + 1,5·IQR] (pagar Tukey), urutan aslinya.
+pub fn pencilan(xs) {
+    let q = kuartil(xs)
+    let r = q.2 - q.0
+    let bawah = q.0 - 1.5 * r
+    let atas = q.2 + 1.5 * r
+    return arr::filter(xs, |x| (x as float) < bawah || (x as float) > atas)
+}
+
+/// Ragam sampel (pembagi n − 1). Ragam populasi: `arr::variance`.
+pub fn ragam_sampel(xs) {
+    _angka("statistik::ragam_sampel", xs, 2)
+    let m = _rata(xs)
+    var s = 0.0
+    for _, x in xs {
+        let d = (x as float) - m
+        s = s + d * d
+    }
+    return s / ((len(xs) - 1) as float)
+}
+
+/// Simpangan baku sampel. Populasi: `arr::std_dev`.
+pub fn simpangan_sampel(xs) { return math::sqrt(ragam_sampel(xs)) }
+
+/// Rata-rata tertimbang; bobot tidak boleh negatif dan jumlahnya tidak boleh nol.
+pub fn rata_tertimbang(xs, bobot) {
+    _angka("statistik::rata_tertimbang", xs, 1)
+    _angka("statistik::rata_tertimbang", bobot, 1)
+    _sama_panjang("statistik::rata_tertimbang", xs, bobot)
+    var s = 0.0
+    var w = 0.0
+    for i, x in xs {
+        if bobot[i] < 0 { panik("statistik::rata_tertimbang: bobot ke-" + str(i) + " negatif") }
+        s = s + (x as float) * (bobot[i] as float)
+        w = w + (bobot[i] as float)
+    }
+    if w == 0.0 { panik("statistik::rata_tertimbang: jumlah bobot nol") }
+    return s / w
+}
+
+/// Rata-rata geometrik; semua data harus positif.
+pub fn rata_geometrik(xs) {
+    _angka("statistik::rata_geometrik", xs, 1)
+    var s = 0.0
+    for i, x in xs {
+        if x <= 0 { panik("statistik::rata_geometrik: elemen ke-" + str(i) + " tidak positif (" + str(x) + ")") }
+        s = s + math::ln(x as float)
+    }
+    return math::exp(s / (len(xs) as float))
+}
+
+/// Rata-rata harmonik; semua data harus positif.
+pub fn rata_harmonik(xs) {
+    _angka("statistik::rata_harmonik", xs, 1)
+    var s = 0.0
+    for i, x in xs {
+        if x <= 0 { panik("statistik::rata_harmonik: elemen ke-" + str(i) + " tidak positif (" + str(x) + ")") }
+        s = s + 1.0 / (x as float)
+    }
+    return (len(xs) as float) / s
+}
+
+/// Skor z tiap elemen memakai simpangan populasi. Data yang semuanya sama ditolak (simpangan nol).
+pub fn skor_z(xs) {
+    _angka("statistik::skor_z", xs, 1)
+    let m = _rata(xs)
+    let sd = arr::std_dev(xs)
+    if sd == 0.0 { panik("statistik::skor_z: semua data sama, simpangan nol — skor z tidak terdefinisi") }
+    return arr::map(xs, |x| ((x as float) - m) / sd)
+}
+
+/// Korelasi Pearson sebagai `Result`: deret yang tetap (simpangan nol) menjawab `Err`, bukan `NaN`.
+pub fn korelasi(x, y) {
+    _angka("statistik::korelasi", x, 2)
+    _angka("statistik::korelasi", y, 2)
+    _sama_panjang("statistik::korelasi", x, y)
+    if arr::std_dev(x) == 0.0 { return Err("deret pertama tetap, korelasi tidak terdefinisi") }
+    if arr::std_dev(y) == 0.0 { return Err("deret kedua tetap, korelasi tidak terdefinisi") }
+    return Ok(dok::stat_correlation(x, y))
+}
+
+/// Garis kuadrat terkecil `y = kemiringan · x + potong`, dengan `r2` (koefisien determinasi).
+pub struct Garis {
+    pub kemiringan: float,
+    pub potong: float,
+    pub r2: float,
+}
+
+impl Garis {
+    /// Nilai `y` di `x`.
+    pub fn ramal(self, x) { return self.kemiringan * (x as float) + self.potong }
+}
+
+/// Regresi linear sederhana. `x` yang semuanya sama ditolak; `y` tetap memberi `r2 = 1` (garis datar pas).
+pub fn regresi(x, y) {
+    _angka("statistik::regresi", x, 2)
+    _angka("statistik::regresi", y, 2)
+    _sama_panjang("statistik::regresi", x, y)
+    let mx = _rata(x)
+    let my = _rata(y)
+    var sxx = 0.0
+    var sxy = 0.0
+    var syy = 0.0
+    for i, xi in x {
+        let dx = (xi as float) - mx
+        let dy = (y[i] as float) - my
+        sxx = sxx + dx * dx
+        sxy = sxy + dx * dy
+        syy = syy + dy * dy
+    }
+    if sxx == 0.0 { panik("statistik::regresi: semua `x` sama, kemiringan tidak terdefinisi") }
+    let b = sxy / sxx
+    var r2 = 1.0
+    if syy > 0.0 { r2 = (sxy * sxy) / (sxx * syy) }
+    return Garis { kemiringan: b, potong: my - b * mx, r2: r2 }
+}
+
+/// Ringkasan lima angka plus rata-rata dan simpangan populasi.
+pub fn ringkasan(xs) {
+    _angka("statistik::ringkasan", xs, 1)
+    let q = kuartil(xs)
+    return dict { n: len(xs), min: arr::min(xs), q1: q.0, median: q.1, q3: q.2, maks: arr::max(xs),
+                  rata: _rata(xs), simpangan: arr::std_dev(xs) }
+}

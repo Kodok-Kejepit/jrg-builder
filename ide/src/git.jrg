@@ -1,0 +1,234 @@
+// JRG IDE — git untuk panel Git (sisi Git di laci). Git di PATH dipakai langsung (laptop); di HP lewat Ubuntu
+// JRG IDE++ (`masuk git ...`, folder berkas terikat di jalur yang sama). Rancangannya: ide/README.md, "Git".
+package git
+
+// Pesan galat git dibaca dalam bahasa Inggris (`LC_ALL=C`) untuk dikenali; prompt sandi dimatikan, jadi tarik/dorong
+// yang butuh masuk gagal dengan pesan, bukan menggantung menunggu ketikan.
+const ENV = {"LC_ALL": "C", "GIT_TERMINAL_PROMPT": "0", "GIT_PAGER": "cat", "GIT_EDITOR": "true"}
+const BATAS_MS = 30000
+const BEDA_MAKS = 400000
+
+/// Depan perintah git di Ubuntu JRG IDE++: `masuk` memulai tamunya dengan `env -i`, jadi ENV di atas tidak sampai ke sana
+/// (prompt sandi git cuma mati karena kebetulan tidak ada terminal); di sana ia ditulis lewat `/usr/bin/env`.
+pub fn depan_tamu() {
+    var d = ["/usr/bin/env"]
+    for _, k in dict::keys(ENV) { d = d + [k + "=" + ENV[k]] }
+    return d + ["git"]
+}
+
+/// `cara`: {"program", "depan"} dari pelayan: `git` langsung, atau `masuk` dengan depan `depan_tamu()`.
+fn argumen(cara, dir, args) { return cara["depan"] + ["-c", "core.quotePath=false", "-C", dir] + args }
+
+/// Satu perintah git sampai selesai: `{sukses, keluaran, galat}`.
+pub fn jalan(cara, dir, args) {
+    match proses::keluaran(cara["program"], argumen(cara, dir, args), {"batas_ms": BATAS_MS, "dir": dir, "env": ENV}) {
+        Ok(h) => { return {"sukses": h.sukses, "keluaran": h.keluaran, "galat": str::trim(h.galat)} }
+        Err(e) => { return {"sukses": false, "keluaran": "", "galat": str(e)} }
+    }
+}
+
+/// Perintah panjang (tarik, dorong, klon) sebagai proses yang dibaca halaman lewat `/api/baca`.
+pub fn mulai(cara, dir, args) {
+    return proses::mulai(cara["program"], argumen(cara, dir, ["--no-pager"] + args), {"batas_ms": 1800000, "dir": dir, "env": ENV, "kelompok": true})
+}
+
+fn galat_dari(h) { return h["galat"] != "" $ str::split(h["galat"], "\n")[0] : str::trim(h["keluaran"]) }
+
+/// Akar repo yang memuat `dir` (jalur penuh), asal masih di dalam `akar` (folder berkas); "" kalau bukan repo.
+/// Dicari lewat berkas (`.git` di folder itu atau di atasnya), bukan `git rev-parse`: di HP tiap proses git lewat
+/// proot, dan sisi Git membaca keadaan ini tiap dibuka.
+pub fn akar_repo(akar, dir) {
+    var d = dir
+    while str::starts_with(d + "/", akar + "/") {
+        if fs::exists(fs::join(d, ".git")) { return d }
+        if d == akar { break }
+        d = fs::dirname(d)
+    }
+    return ""
+}
+
+/// Folder git sebuah repo: `.git`, atau isi `gitdir:` kalau `.git` berkas (worktree, submodul).
+fn folder_git(repo) {
+    let g = fs::join(repo, ".git")
+    if fs::is_dir(g) { return g }
+    let t = str::trim(fs::try_read(g).unwrap_or(""))
+    if !str::starts_with(t, "gitdir:") { return g }
+    let p = str::trim(str::slice(t, 7, str::len(t)))
+    return str::starts_with(p, "/") $ p : fs::join(repo, p)
+}
+
+/// Remote, merge/rebase yang belum selesai, dan jumlah simpanan sementara, dibaca dari berkas di folder git.
+pub fn info_berkas(repo) {
+    let g = folder_git(repo)
+    var remote = []
+    var nama = ""
+    for _, b in str::split(fs::try_read(fs::join(g, "config")).unwrap_or(""), "\n") {
+        let t = str::trim(b)
+        if str::starts_with(t, "[remote \"") { nama = str::replace(str::replace(t, "[remote \"", ""), "\"]", ""); continue }
+        if str::starts_with(t, "[") { nama = ""; continue }
+        if nama != "" && str::starts_with(t, "url") && str::contains(t, "=") {
+            let p = str::split(t, "=")
+            remote = remote + [{"nama": nama, "url": str::trim(str::join(arr::skip(p, 1), "="))}]
+        }
+    }
+    let stash = arr::filter(str::split(fs::try_read(fs::join(g, "logs/refs/stash")).unwrap_or(""), "\n"), |x| str::trim(x) != "")
+    return {"remote": remote, "merge": fs::exists(fs::join(g, "MERGE_HEAD")),
+            "rebase": fs::exists(fs::join(g, "rebase-merge")) || fs::exists(fs::join(g, "rebase-apply")), "stash": len(stash)}
+}
+
+/// Satu baris `git status --porcelain=v1`: dua huruf keadaan lalu jalur (`lama -> baru` untuk ganti nama).
+fn berkas_status(b) {
+    let x = str::slice(b, 0, 1)
+    let y = str::slice(b, 1, 2)
+    var jalur = str::slice(b, 3, str::len(b))
+    var lama = ""
+    if str::contains(jalur, " -> ") {
+        let p = str::split(jalur, " -> ")
+        lama = p[0]
+        jalur = p[1]
+    }
+    if str::starts_with(jalur, "\"") && str::ends_with(jalur, "\"") { jalur = str::slice(jalur, 1, str::len(jalur) - 1) }
+    return {"jalur": jalur, "lama": lama, "x": x, "y": y}
+}
+
+/// Keadaan repo: cabang, hulu dan selisihnya, berkas yang berubah. `repo` jalur penuh akar repo.
+pub fn status(cara, repo) {
+    let h = jalan(cara, repo, ["status", "--porcelain=v1", "--branch", "--untracked-files=all"])
+    if !h["sukses"] { return {"galat": galat_dari(h)} }
+    var cabang = ""
+    var hulu = ""
+    var maju = 0
+    var mundur = 0
+    var berkas = []
+    for _, b in str::split(h["keluaran"], "\n") {
+        if str::len(b) < 3 { continue }
+        if str::starts_with(b, "## ") {
+            // `## utama...origin/utama [ahead 1, behind 2]`, atau `## No commits yet on utama`.
+            var k = str::slice(b, 3, str::len(b))
+            if str::starts_with(k, "No commits yet on ") { k = str::slice(k, 18, str::len(k)) }
+            let kurung = str::find(k, " [").unwrap_or(-1)
+            let inti = kurung >= 0 $ str::slice(k, 0, kurung) : k
+            let titik = str::find(inti, "...").unwrap_or(-1)
+            cabang = titik >= 0 $ str::slice(inti, 0, titik) : inti
+            hulu = titik >= 0 $ str::slice(inti, titik + 3, str::len(inti)) : ""
+            if kurung >= 0 {
+                for _, s in str::split(str::replace(str::slice(k, kurung + 2, str::len(k)), "]", ""), ", ") {
+                    let p = str::split(s, " ")
+                    if len(p) == 2 && p[0] == "ahead" && str::is_numeric(p[1]) { maju = str::to_int(p[1]) }
+                    if len(p) == 2 && p[0] == "behind" && str::is_numeric(p[1]) { mundur = str::to_int(p[1]) }
+                }
+            }
+            continue
+        }
+        berkas = berkas + [berkas_status(b)]
+    }
+    return {"cabang": cabang, "hulu": hulu, "maju": maju, "mundur": mundur, "berkas": berkas}
+}
+
+/// Beda satu berkas. `siap`: yang sudah ditahap (`--cached`); berkas baru yang belum dilacak dibanding dengan kosong.
+pub fn beda(cara, repo, jalur, siap, baru) {
+    let args = baru $ ["diff", "--no-color", "--no-index", "--", "/dev/null", jalur] : (siap $ ["diff", "--no-color", "--cached", "--", jalur] : ["diff", "--no-color", "--", jalur])
+    let h = jalan(cara, repo, args)
+    // `--no-index` keluar 1 kalau ada beda; itu bukan gagal.
+    if !h["sukses"] && h["keluaran"] == "" { return Err(galat_dari(h)) }
+    let t = h["keluaran"]
+    return Ok(str::len(t) > BEDA_MAKS $ str::slice(t, 0, BEDA_MAKS) + "\n… (beda dipotong)\n" : t)
+}
+
+fn hasil(h) { return h["sukses"] $ Ok(h["keluaran"]) : Err(galat_dari(h)) }
+
+pub fn tahap(cara, repo, jalur) { return hasil(jalan(cara, repo, ["add", "-A", "--"] + jalur)) }
+pub fn batal_tahap(cara, repo, jalur) {
+    // Repo tanpa commit belum punya HEAD untuk `restore --staged`.
+    let ada_head = jalan(cara, repo, ["rev-parse", "--verify", "-q", "HEAD"])["sukses"]
+    return hasil(jalan(cara, repo, ada_head $ ["restore", "--staged", "--"] + jalur : ["rm", "--cached", "-q", "--"] + jalur))
+}
+/// Membuang perubahan berkas yang dilacak (kembali ke versi terakhir yang ditahap atau di-commit).
+pub fn buang(cara, repo, jalur) { return hasil(jalan(cara, repo, ["restore", "--"] + jalur)) }
+
+/// Nama dan surel penulis commit; "" kalau belum diatur.
+pub fn identitas(cara, repo) {
+    let n = jalan(cara, repo, ["config", "user.name"])
+    let s = jalan(cara, repo, ["config", "user.email"])
+    return {"nama": str::trim(n["keluaran"]), "surel": str::trim(s["keluaran"])}
+}
+pub fn atur_identitas(cara, repo, nama, surel) {
+    let a = jalan(cara, repo, ["config", "--global", "user.name", nama])
+    if !a["sukses"] { return Err(galat_dari(a)) }
+    return hasil(jalan(cara, repo, ["config", "--global", "user.email", surel]))
+}
+
+/// Commit yang ditahap; `semua`: tahap semua perubahan dulu (seperti commit pintar VS Code).
+pub fn commit(cara, repo, pesan, semua, ubah) {
+    if semua {
+        let a = jalan(cara, repo, ["add", "-A"])
+        if !a["sukses"] { return Err(galat_dari(a)) }
+    }
+    let h = jalan(cara, repo, ["commit", "-m", pesan] + (ubah $ ["--amend"] : []))
+    if h["sukses"] { return Ok(str::trim(h["keluaran"])) }
+    let t = h["galat"] + "\n" + h["keluaran"]
+    if str::contains(t, "Please tell me who you are") || str::contains(t, "unable to auto-detect email") { return Err("identitas") }
+    if str::contains(t, "nothing to commit") || str::contains(t, "no changes added") { return Err("tidak ada perubahan untuk di-commit") }
+    return Err(galat_dari(h))
+}
+
+/// 60 commit terakhir: `{id, penulis, kapan, pesan}`.
+pub fn riwayat(cara, repo) {
+    let h = jalan(cara, repo, ["log", "-n", "60", "--date=format:%d-%m-%Y %H:%M", "--format=%h%x1f%an%x1f%ad%x1f%s"])
+    if !h["sukses"] {
+        if str::contains(h["galat"], "does not have any commits") { return Ok([]) }
+        return Err(galat_dari(h))
+    }
+    var d = []
+    for _, b in str::split(h["keluaran"], "\n") {
+        let p = str::split(b, "\u001f")
+        if len(p) == 4 { d = d + [{"id": p[0], "penulis": p[1], "kapan": p[2], "pesan": p[3]}] }
+    }
+    return Ok(d)
+}
+
+/// Isi satu commit (statistik dan beda), dipotong seperti `beda`.
+pub fn lihat(cara, repo, id) {
+    let h = jalan(cara, repo, ["show", "--no-color", "--stat", "--patch", "--format=%H%n%an <%ae>%n%ad%n%n%B", id])
+    if !h["sukses"] { return Err(galat_dari(h)) }
+    let t = h["keluaran"]
+    return Ok(str::len(t) > BEDA_MAKS $ str::slice(t, 0, BEDA_MAKS) + "\n… (dipotong)\n" : t)
+}
+
+pub fn cabang(cara, repo) {
+    let h = jalan(cara, repo, ["branch", "--format=%(refname:short)"])
+    if !h["sukses"] { return Err(galat_dari(h)) }
+    return Ok(arr::filter(str::split(str::trim(h["keluaran"]), "\n"), |b| b != ""))
+}
+pub fn pindah(cara, repo, nama, baru) { return hasil(jalan(cara, repo, baru $ ["switch", "-c", nama] : ["switch", nama])) }
+pub fn mulai_repo(cara, dir) { return hasil(jalan(cara, dir, ["init", "-q", "-b", "main"])) }
+
+/// Remote baru atau alamat remote yang ada diganti.
+pub fn atur_remote(cara, repo, nama, url) {
+    let ada = arr::any(info_berkas(repo)["remote"], |r| r["nama"] == nama)
+    return hasil(jalan(cara, repo, ada $ ["remote", "set-url", nama, url] : ["remote", "add", nama, url]))
+}
+/// Berkas yang belum dilacak dihapus; `git clean` tidak menyentuh berkas yang dilacak.
+pub fn hapus_baru(cara, repo, jalur) { return hasil(jalan(cara, repo, ["clean", "-f", "-q", "--"] + jalur)) }
+pub fn batal_merge(cara, repo, rebase) { return hasil(jalan(cara, repo, rebase $ ["rebase", "--abort"] : ["merge", "--abort"])) }
+/// Simpan sementara (termasuk berkas baru) dan ambil kembali yang terakhir.
+pub fn simpan_sementara(cara, repo) { return hasil(jalan(cara, repo, ["stash", "push", "-u", "-m", "JRG IDE"])) }
+pub fn ambil_sementara(cara, repo) { return hasil(jalan(cara, repo, ["stash", "pop"])) }
+
+/// Masuk ke sebuah host lewat HTTPS: nama pengguna dan token disimpan pembantu kredensial `store` git
+/// (`~/.git-credentials`, teks polos di HP ini), jadi klon/tarik/dorong repo pribadi tidak perlu terminal.
+pub fn masuk(cara, dir, host, pengguna, token) {
+    let a = jalan(cara, dir, ["config", "--global", "credential.helper", "store"])
+    if !a["sukses"] { return Err(galat_dari(a)) }
+    let isian = "protocol=https\nhost=" + host + "\nusername=" + pengguna + "\npassword=" + token + "\n\n"
+    match proses::keluaran(cara["program"], cara["depan"] + ["credential", "approve"], {"batas_ms": BATAS_MS, "dir": dir, "env": ENV, "masukan": isian}) {
+        Ok(h) => { return h.sukses $ Ok("") : Err(str::trim(h.galat)) }
+        Err(e) => { return Err(str(e)) }
+    }
+}
+pub fn keluar(cara, dir, host) {
+    match proses::keluaran(cara["program"], cara["depan"] + ["credential", "reject"], {"batas_ms": BATAS_MS, "dir": dir, "env": ENV, "masukan": "protocol=https\nhost=" + host + "\n\n"}) {
+        Ok(h) => { return h.sukses $ Ok("") : Err(str::trim(h.galat)) }
+        Err(e) => { return Err(str(e)) }
+    }
+}

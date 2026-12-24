@@ -1,0 +1,2 @@
+# Berkas `stdlib/uji/uji_<modul>.jrg` yang belum jalan di LLVM: <modul> <golongan> (sapuan Yoga 2026-12-13):
+# (kosong sejak golongan H ditutup 2026-12-15). Dibaca sapu_penuh.sh dan sapu_sanitasi.sh.

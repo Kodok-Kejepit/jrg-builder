@@ -1,0 +1,108 @@
+package main
+import "std/yaml"
+
+fn ok(t) { return yaml::baca(t).unwrap() }
+
+fn galat(t) { return yaml::baca(t).unwrap_err() }
+
+fn test_pemetaan_dan_deret() {
+    let v = ok("nama: jrg\nversi: 0.6\nfitur:\n  - llvm\n  - vm\njumlah: 3\naktif: true\nkosong:\n")
+    assert_eq(v["nama"], "jrg")
+    assert_eq(v["versi"], 0.6)
+    assert_eq(v["fitur"], ["llvm", "vm"])
+    assert_eq(v["jumlah"], 3)
+    assert_eq(v["aktif"], true)
+    assert_eq(v["kosong"], nil)
+    // Deret di indentasi yang sama dengan kuncinya, dan butir pemetaan ringkas.
+    let k = ok("orang:\n- nama: a\n  umur: 3\n- nama: b\n  umur: 4\n")
+    assert_eq(k["orang"][1]["umur"], 4)
+    assert_eq(ok("- - 1\n  - 2\n- 3\n"), [[1, 2], 3])
+    assert_eq(ok("-\n  a: 1\n"), [dict { a: 1 }])
+    assert_eq(ok(""), nil)
+    assert_eq(ok("--- \n# komentar\nx: 1 # di ujung\n"), dict { x: 1 })
+    assert_eq(ok("a: 1\r\nb: 2\r\n"), dict { a: 1, b: 2 })
+}
+
+fn test_skalar() {
+    assert_eq(ok("a: \"x # bukan komentar\\n\\u00e9\""), dict { a: "x # bukan komentar\né" })
+    assert_eq(ok("a: 'it''s'"), dict { a: "it's" })
+    assert_eq(ok("a: http://x.id/a#b"), dict { a: "http://x.id/a#b" })
+    assert_eq(ok("a: ~\nb: null\nc: False\nd: -12\ne: 1.5e3\nf: .5\ng: 2001-12-14"),
+        dict { a: nil, b: nil, c: false, d: -12, e: 1500.0, f: 0.5, g: "2001-12-14" })
+    assert_eq(ok("a: .inf")["a"], math::INF)
+    let n = ok("a: .nan")["a"]
+    assert(n != n)
+    assert_eq(ok("\"kunci: berkutip\": 1"), {"kunci: berkutip": 1})
+    assert_eq(ok("1: satu"), {"1": "satu"})
+}
+
+fn test_flow_dan_blok() {
+    assert_eq(ok("a: [1, \"b, c\", [p, q], {k: v}]"), dict { a: [1, "b, c", ["p", "q"], dict { k: "v" }] })
+    assert_eq(ok("a: []\nb: {}"), dict { a: [], b: dict {} })
+    assert_eq(ok("s: |\n  baris 1\n    menjorok\n\n  baris 3\nt: 1\n"), dict { s: "baris 1\n  menjorok\n\nbaris 3\n", t: 1 })
+    assert_eq(ok("s: |-\n  a\n  b\n"), dict { s: "a\nb" })
+    assert_eq(ok("s: >\n  satu\n  dua\n\n  tiga\n"), dict { s: "satu dua\ntiga\n" })
+    assert_eq(ok("- |\n  # bukan komentar\n  - bukan deret\n"), ["# bukan komentar\n- bukan deret\n"])
+}
+
+fn test_kelas_celah_ditolak() {
+    assert(str::contains(galat("a: &x 1\nb: *x"), "anchor/alias"))
+    assert(str::contains(galat("a: !!python/object:os.system x"), "tag"))
+    assert(str::contains(galat("<<: {a: 1}"), "kunci gabung"))
+    assert(str::contains(galat("a: 1\na: 2"), "baris 2: kunci kembar `a`"))
+    assert(str::contains(galat("a: {k: 1, k: 2}"), "kunci kembar"))
+    assert(str::contains(galat("negara: NO"), "YAML 1.1"))
+    assert(str::contains(galat("a: on"), "YAML 1.1"))
+    assert(str::contains(galat("a: 010"), "berawal nol"))
+    assert(str::contains(galat("a: 1:30"), "basis 60"))
+    assert(str::contains(galat("a: 0x1F"), "beda antar-versi"))
+    assert(str::contains(galat("a: 1_000"), "beda antar-versi"))
+    assert(str::contains(galat("a: 1e5"), "tanpa titik"))
+    assert(str::contains(galat("a: 999999999999999999999999999999999999999999"), "di luar `int`"))
+    assert(str::contains(galat("a:\n\tb: 1"), "tab di indentasi"))
+    assert(str::contains(galat("a: satu\n  dua"), "berlanjut"))
+    assert(str::contains(galat("a: b: c"), "titik dua"))
+    assert(str::contains(galat("a: 1\n---\nb: 2"), "banyak dokumen"))
+    assert(str::contains(galat("%YAML 1.2\na: 1"), "direktif"))
+    assert(str::contains(galat("? a\n: 1"), "kunci kompleks"))
+    assert(str::contains(galat("a: [1,\n  2]"), "tidak ditutup"))
+    assert(str::contains(galat("a: \"\\x41\""), "escape `\\x`"))
+    assert(str::contains(galat("a: \"\\ud800\""), "surrogate"))
+    assert(str::contains(galat("s: |+\n  a\n"), "tidak didukung"))
+    assert(str::contains(galat("a: 1\r b: 2"), "CR"))
+    assert(str::contains(galat("a:\n  - 1\n  b: 2"), "indentasi tidak terduga"))
+    assert(str::contains(galat("a: 1\n- 2"), "di tengah"))
+    assert(str::contains(galat("y: 1"), "YAML 1.1"))
+    assert(str::contains(galat("on: push"), "YAML 1.1"))
+    assert(str::contains(galat("a: {no: 1}"), "YAML 1.1"))
+    assert_eq(ok("\"on\": push"), {"on": "push"})
+    assert(tangkap(|| yaml::baca(5)).is_err())
+}
+
+fn test_sarang_dalam_berbatas() {
+    var t = ""
+    var i = 0
+    while i < 80 {
+        t = t + str::repeat(" ", i) + "a:\n"
+        i = i + 1
+    }
+    assert(str::contains(galat(t), "sarang"))
+    assert(str::contains(galat("a: " + str::repeat("[", 80) + str::repeat("]", 80)), "sarang"))
+}
+
+fn test_tulis_bolak_balik() {
+    let nilai = [
+        dict { nama: "jrg", versi: 0.6, fitur: ["llvm", "vm"], kosong: [], peta: dict {}, n: nil, b: true },
+        ["no", "010", "1:30", "a: b", " spasi", "x #y", "baris\nbaru", "\"kutip\"", "", "-", "1", "true", "é"],
+        {"1": 1, "dua kata": -2.5, "on": false},
+        [[1, [2, [3]]], dict { a: dict { b: dict { c: 1 } } }],
+        "teks biasa",
+        42,
+    ]
+    for _, x in nilai {
+        assert_eq(yaml::baca(yaml::tulis(x)), Ok(x))
+    }
+    assert_eq(yaml::tulis(dict { a: [1, 2], b: "ya" }), "a:\n  - 1\n  - 2\nb: ya\n")
+    assert_eq(yaml::tulis(["no"]), "- \"no\"\n")
+    assert(tangkap(|| yaml::tulis([|x| x])).is_err())
+}

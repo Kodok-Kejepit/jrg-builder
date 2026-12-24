@@ -1,0 +1,24 @@
+[package]
+name    = "jrg-ide"
+version = "1.0.0"
+entry   = "src/main.jrg"
+
+# JRG IDE sebagai aplikasi Android: `jrgm apk`. Di laptop: `jrgm run`, lalu buka http://127.0.0.1:8080
+[android]
+nama     = "JRG IDE"
+paket    = "id.jrg.ide"
+tampilan = "web"
+ikon     = "aset/ikon.png"
+# Ikon adaptif (Android 8+): bingkai bercahaya di zona aman lapisan depan, kabut cahaya di lapisan latar.
+# Dibangun dari ikon/ikon-dua.jpg: python3 ikon/bingkai.py aset varian/ikon (JRG IDE di aset/, JRG IDE++ di varian/ikon/)
+ikon_depan = "aset/ikon-depan.png"
+ikon_latar = "aset/ikon-latar.png"
+port     = 8080
+abi      = ["arm64-v8a"]
+# Izin yang ditanyakan lewat dialog saat dipakai (Lainnya > Perangkat), bukan saat memasang.
+izin     = ["kamera", "mikrofon", "lokasi", "getar"]
+# Penjalan bahasa lain yang ikut di APK; jrgm mengunduh sumbernya sekali dan mengompilasinya.
+bahasa   = ["lua", "js", "sql"]
+# Yang dipakai saat membangun atau menguji saja, tidak ikut ke APK. JRG IDE++ (versi Terminal) membawa bagian Linux-nya
+# dan layar pembukanya sendiri.
+abaikan  = ["uji", "ikon", "varian", "web/aset/pembuka-plus-latar.jpg", "web/aset/pembuka-plus-teks.png", "linux/proot", "linux/tamu", "linux/jrglinux.c", "linux/jrg-lang.tar.gz", "bangun_apk.sh", "tanda_tangan.sh", "README.md"]

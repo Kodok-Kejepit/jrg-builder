@@ -1,0 +1,52 @@
+package main
+import "std/hari_kerja"
+import "std/tanggal"
+
+fn t(s) { return tanggal::parse_tanggal(s).unwrap() }
+
+fn f(w) { return tanggal::format_tanggal(w) }
+
+fn pesan(g) { return tangkap(g).unwrap_err().pesan }
+
+fn test_akhir_pekan_bawaan() {
+    let k = hari_kerja::baru()
+    // 2027-08-13 Jumat, 14 Sabtu, 16 Senin.
+    assert(k.kerja(t("2027-08-13")))
+    assert(!k.kerja(t("2027-08-14")))
+    assert_eq(f(k.berikut(t("2027-08-13"))), "2027-08-16")
+    assert_eq(f(k.tambah_kerja(t("2027-08-16"), -1)), "2027-08-13")
+    assert_eq(f(k.tambah_kerja(t("2027-08-14"), 0)), "2027-08-14")
+    assert_eq(k.jumlah_kerja(t("2027-08-09"), t("2027-08-16")), 5)
+    assert_eq(k.jumlah_kerja(t("2027-08-16"), t("2027-08-09")), -5)
+    assert_eq(k.jumlah_kerja(t("2027-08-09"), t("2027-08-09")), 0)
+}
+
+fn test_libur() {
+    let k = hari_kerja::baru().dengan_libur_banyak(hari_kerja::libur_tetap(2027)).dengan_libur("2027-08-16", "Cuti bersama")
+    assert_eq(k.libur(t("2027-08-17")), Some("Hari Kemerdekaan RI"))
+    assert_eq(k.libur(t("2027-08-18")), None)
+    assert_eq(k.libur(t("2027-08-14")), None)
+    // Jumat 13 → lewati Sabtu, Minggu, Senin 16 (cuti), Selasa 17 (HUT RI) → Rabu 18.
+    assert_eq(f(k.berikut(t("2027-08-13"))), "2027-08-18")
+    assert_eq(k.jumlah_kerja(t("2027-08-09"), t("2027-08-23")), 8)
+    assert_eq(len(hari_kerja::libur_tetap(2027)), 5)
+}
+
+fn test_akhir_pekan_lain() {
+    let k = hari_kerja::baru().dengan_akhir_pekan([5, 5])
+    assert_eq(k.akhir_pekan, [5])
+    assert(k.kerja(t("2027-08-14")))
+    assert(!k.kerja(t("2027-08-13")))
+}
+
+fn test_salah_pakai() {
+    let k = hari_kerja::baru()
+    assert(str::contains(pesan(|| k.dengan_akhir_pekan([1, 2, 3, 4, 5, 6, 7])), "ketujuh"))
+    assert(str::contains(pesan(|| k.dengan_akhir_pekan([0])), "1 (Senin) sampai 7"))
+    assert(str::contains(pesan(|| k.dengan_libur("2027-02-30", "x")), "2027-02-30"))
+    assert(str::contains(pesan(|| k.dengan_libur("2027-08-17", "a").dengan_libur("2027-08-17", "b")), "sudah libur"))
+    assert(str::contains(pesan(|| k.tambah_kerja(t("2027-08-13"), 1.5)), "harus bulat"))
+    assert(str::contains(pesan(|| k.tambah_kerja(t("9999-12-31"), 1)), "9999"))
+    // Nama sama dua kali tidak bertabrakan.
+    assert(k.dengan_libur("2027-08-17", "a").dengan_libur("2027-08-17", "a").libur(t("2027-08-17")).is_some())
+}

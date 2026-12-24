@@ -1,0 +1,73 @@
+#!/bin/sh
+# siapkan-android: alat membangun proyek Android (Gradle; Kotlin/Java + XML) di Linux JRG IDE. Sekali saja.
+# JDK 17 dari Ubuntu, aapt2 arm64 statis (Gradle cuma mengunduh aapt2 x86_64), lisensi SDK, dan Gradle untuk HP.
+# Platform dan build-tools diunduh Gradle sendiri sesuai proyeknya. Rancangannya: ide/README.md, "Proyek Android".
+set -eu
+SDK=${ANDROID_HOME:-/opt/android-sdk}
+ALAT=$SDK/jrg-alat
+GH=${GRADLE_USER_HOME:-$HOME/.gradle}
+URL_ALAT=https://github.com/lzhiyong/android-sdk-tools/releases/download/35.0.2/android-sdk-tools-static-aarch64.zip
+SIDIK_ALAT=db1cea2c4454d5f9c5a802646b2d1cf560b4ee7badbe23e51ab8e1881bb50fc2
+VERSI=1
+
+langkah() { echo "android: $*"; }
+versi_java() { java -version 2>&1 | sed -n 's/.*version "\([0-9]*\).*/\1/p' | head -n 1; }
+
+perlu=""
+command -v curl >/dev/null 2>&1 || perlu="$perlu curl"
+command -v unzip >/dev/null 2>&1 || perlu="$perlu unzip"
+v=$(versi_java 2>/dev/null || true)
+[ -n "$v" ] && [ "$v" -ge 17 ] 2>/dev/null || perlu="$perlu openjdk-17-jdk-headless"
+if [ -n "$perlu" ]; then
+    command -v apt-get >/dev/null 2>&1 || { echo "siapkan-android: butuh$perlu, dan apt-get tidak ada" >&2; exit 1; }
+    langkah "memasang$perlu (±250 MB, sekali saja)"
+    export DEBIAN_FRONTEND=noninteractive
+    /usr/local/bin/pkg update >/dev/null 2>&1 || apt-get update || echo "index belum lengkap, tetap mencoba" >&2
+    apt-get install -y ca-certificates $perlu
+fi
+langkah "java $(versi_java)"
+
+mkdir -p "$SDK/licenses" "$ALAT" "$GH"
+case $(uname -m) in
+    aarch64|arm64)
+        if [ ! -x "$ALAT/aapt2" ] || ! "$ALAT/aapt2" version >/dev/null 2>&1; then
+            langkah "mengunduh aapt2 arm64 (14 MB)"
+            t=$(mktemp -d)
+            curl -fsSL --retry 3 -o "$t/alat.zip" "$URL_ALAT"
+            s=$(sha256sum "$t/alat.zip" | cut -d' ' -f1)
+            [ "$s" = "$SIDIK_ALAT" ] || { rm -rf "$t"; echo "siapkan-android: sidik aapt2 tidak cocok ($s)" >&2; exit 1; }
+            unzip -oq "$t/alat.zip" 'build-tools/*' -d "$t"
+            cp "$t"/build-tools/* "$ALAT/" && chmod 755 "$ALAT"/*
+            rm -rf "$t"
+        fi
+        langkah "$("$ALAT/aapt2" version 2>&1 | head -n 1)" ;;
+    *) langkah "arsitektur $(uname -m): aapt2 dari Gradle dipakai apa adanya" ;;
+esac
+
+# Menulis berkas ini sama dengan menyetujui lisensi Android SDK; halaman IDE menyebutnya sebelum tombol ditekan.
+printf '\n8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5187479451eabf01fb78af6dfcb131a6481e\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n' >"$SDK/licenses/android-sdk-license"
+printf '\n84831b9409646a918e30573bab4c9c91346d8abd\n' >"$SDK/licenses/android-sdk-preview-license"
+
+# Memori Gradle: seperempat RAM, 768 MB sampai 1,5 GB. Blok milik IDE diganti; baris pemakai di luarnya tetap.
+kb=$(sed -n 's/^MemTotal: *\([0-9]*\).*/\1/p' /proc/meminfo 2>/dev/null || true)
+mb=$(( ${kb:-4000000} / 4096 )); [ $mb -lt 768 ] && mb=768; [ $mb -gt 1536 ] && mb=1536
+f=$GH/gradle.properties
+lama=$( [ -f "$f" ] && sed '/^# >>> jrg-ide >>>$/,/^# <<< jrg-ide <<<$/d' "$f" || true)
+{
+    [ -n "$lama" ] && printf '%s\n\n' "$lama"
+    echo "# >>> jrg-ide >>>"
+    echo "# Dikelola siapkan-android (JRG IDE): HP bermemori terbatas, tanpa daemon yang tertinggal."
+    echo "org.gradle.jvmargs=-Xmx${mb}m -XX:MaxMetaspaceSize=512m -Dfile.encoding=UTF-8"
+    echo "org.gradle.daemon=false"
+    echo "org.gradle.workers.max=2"
+    echo "kotlin.compiler.execution.strategy=in-process"
+    [ -x "$ALAT/aapt2" ] && echo "android.aapt2FromMavenOverride=$ALAT/aapt2"
+    echo "# <<< jrg-ide <<<"
+} >"$f.baru" && mv "$f.baru" "$f"
+langkah "Gradle: memori ${mb} MB"
+
+if [ -d /etc/profile.d ] && [ -w /etc/profile.d ]; then
+    printf '# Ditulis siapkan-android (JRG IDE).\nexport ANDROID_HOME=%s ANDROID_SDK_ROOT=%s\n' "$SDK" "$SDK" >/etc/profile.d/jrg-android.sh
+fi
+echo "$VERSI" >"$SDK/.jrg-siap"
+langkah "siap: bangun-android <folder proyek> [debug|rilis]"
