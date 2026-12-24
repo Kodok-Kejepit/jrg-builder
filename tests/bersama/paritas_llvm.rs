@@ -9602,4 +9602,61 @@ pub fn main() {
     jalan_b2()
 }
 "#),
+    ("#1569: larik yang ditumbuhkan di badan closure (kosong, arr::push, tangkapan, bersarang, elemen campur, `var` modul)", r#"package main
+var DASAR = [7]
+var G = 5
+pub fn main() {
+    let f = || {
+        var b = [1]
+        for i in 0..3 { b = b + [i] }
+        return len(b)
+    }
+    wok(f(), f())
+    let luar = "x"
+    let g = |n: int, s: string| {
+        var a = [s]
+        var k = []
+        for i in 0..n { a = arr::push(a, luar + str(i)); k = k + [i * G] }
+        a += ["akhir"]
+        return (a, k)
+    }
+    wok(g(3, "p"), g(0, "q"))
+    let sarang = |n: int| {
+        let dalam = |m: int| { var z = [m]; for i in 0..n { z = z + [m + i] }; z }
+        var hasil = [dalam(1)]
+        hasil = hasil + [dalam(n)]
+        hasil
+    }
+    wok(sarang(2), sarang(3))
+    wok([1, 2, 3].map(|x| { var t = [x]; while len(t) < x { t = t + [x * 2] }; len(t) }))
+    let campur = |x: int| { var m = [1]; m = m + ["dua"]; if x > 0 { m = m + [2.5] }; m }
+    wok(campur(0), campur(1))
+    let modul = || { var d = DASAR; d = d + [G]; d }
+    wok(modul(), DASAR)
+    let tetap = || { var q = [4, 5, 6]; q[1] = 50; q }
+    wok(tetap())
+}
+"#),
+    ("#1569: larik yang ditumbuhkan di badan `spawn` dan Future", r#"package main
+pub fn main() {
+    let c = make_chan([]int, 1)
+    spawn {
+        var b = [1, 2]
+        for i in 0..4 { b = b + [i * 10] }
+        c <- b
+    }
+    wok(<-c)
+    let h = Future::new(|| { var b = [0]; for i in 0..3 { b = b + [i] }; b })
+    wok(future::await(h))
+}
+"#),
+    ("#1569: lokal yang berganti jenis dan dict yang ditulisi jenis lain di badan closure", r#"package main
+pub fn main() {
+    let teks = "luar"
+    let s = |x: int| { var s = 1; if x > 0 { s = teks }; s }
+    wok(s(1), s(0))
+    let g = || { var d = {"a": 1}; d["b"] = "dua"; wok(d) }
+    g()
+}
+"#),
 ];

@@ -84,7 +84,9 @@ impl Codegen {
             None => subst,
         };
 
-        for (n, t) in self.lokal_yang_tumbuh(decl, subst) {
+        // Closure melihat tangkapan dan `var` modul, sama dengan saat badannya diturunkan (`pancarkan_closure`).
+        let benih = if decl.name == "$closure" { lokal.clone() } else { Lokal::new() };
+        for (n, t) in self.lokal_yang_tumbuh(decl, subst, benih) {
             lokal.insert(format!("{}{}", AWALAN_TUMBUH, n), t);
         }
         let mut ketemu: Option<JrgType> = None;

@@ -342,6 +342,21 @@ impl Codegen {
         self.calon_bagi.clear();
         self.milik_lokal.clear();
         self.ditangkap_closure = crate::interpreter::capture::ditangkap_closure_ekspr(body);
+        // Lokal yang tumbuh atau berganti jenis di badan ini, seperti di fungsi: dulu `var b = [1]` tetap `[1]int` (#1569).
+        let mut benih = self.benih_closure(tangkap);
+        benih.extend(params.iter().cloned());
+        let mut subst = TypeSubst::new();
+        crate::llvm::infer::semai_rantai(&mut subst, rantai_hasil);
+        let blok_ekspr;
+        let blok = match body {
+            Expr::Block(b) => b,
+            lain => {
+                blok_ekspr = crate::parser::Block { stmts: Vec::new(), tail: Some(Box::new(lain.clone())), span: lain.span() };
+                &blok_ekspr
+            }
+        };
+        self.lokal_tumbuh = self.tumbuh_di_blok(blok, benih.clone(), &subst, "$closure");
+        self.tandai_lokal_berganti(blok, &subst, &benih);
         let masuk_lama = std::mem::replace(
             &mut self.tangkap_masuk, tangkap.iter().map(|(n, _)| n.clone()).collect());
         // Rantai dipasang SELAMA badan ini diturunkan, lalu dikembalikan — badan ini
