@@ -566,6 +566,12 @@ impl Codegen {
                         (Some(a), Some(b)) if *op == BinaryOp::Add && (*a == JrgType::Str || *b == JrgType::Str)
                             && !matches!(a, JrgType::Struct(_) | JrgType::Enum(_) | JrgType::Any)
                             && *b != JrgType::Any => Some(JrgType::Str),
+                        // Larik + larik, sama dengan `gabung_biner_nilai`: panjangnya dijumlah, elemen beda panjang diluruhkan.
+                        (Some(JrgType::Array(a, n)), Some(JrgType::Array(b, m))) if *op == BinaryOp::Add && a == b =>
+                            Some(JrgType::Array(a.clone(), n + m)),
+                        (Some(JrgType::Array(a, _) | JrgType::Slice(a)), Some(JrgType::Array(b, _) | JrgType::Slice(b)))
+                            if *op == BinaryOp::Add && a != b && super::codegen_any::luruh(a) == super::codegen_any::luruh(b) =>
+                            Some(JrgType::Slice(Box::new(super::codegen_any::luruh(a)))),
                         // Vektor SIMD di salah satu sisi: hasilnya vektor itu (`2 * a`).
                         (Some(JrgType::Vektor(n)), _) | (_, Some(JrgType::Vektor(n))) => Some(JrgType::Vektor(n)),
                         // Kiri berupa panggilan yang tak terbaca (`m::dari(1) + 0.5`): hasilnya bisa struct dengan `add`

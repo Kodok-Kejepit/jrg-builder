@@ -9653,10 +9653,32 @@ pub fn main() {
     ("#1569: lokal yang berganti jenis dan dict yang ditulisi jenis lain di badan closure", r#"package main
 pub fn main() {
     let teks = "luar"
-    let s = |x: int| { var s = 1; if x > 0 { s = teks }; s }
-    wok(s(1), s(0))
+    let s = |x: int| { var s = 1; if x > 0 { s = teks }; wok(s, typeof(s)) }
+    s(1)
+    s(0)
     let g = || { var d = {"a": 1}; d["b"] = "dua"; wok(d) }
     g()
+}
+"#),
+    ("#1568: larik + larik yang elemennya beda panjang (potongan, variabel, bersarang, dikembalikan fungsi)", r#"package main
+fn dari_literal() { return [[1, 2], [3, 4]] + [[5]] }
+fn dari_potongan(n: int) { return [[1, 2], [3, 4]][0:n] + [[5]] }
+fn sama() { return [1] + [2, 3] }
+pub fn main() {
+    wok([[1, 2], [3, 4]][0:1] + [[5]])
+    let a = [[1, 2], [3, 4]]
+    wok(a[0:1] + [[5]], a[0:1] + [[5, 6]], a + [[5]], [[1, 2]] + [[5]], [[5]] + a[0:1], a[0:1] + [[]])
+    let b = [5]
+    let c = [[6], [7, 8, 9]]
+    wok(a[0:1] + [b], a[1:2] + c, a[0:1] + c[0:1])
+    let d = [[[1, 2]], [[3, 4]]]
+    wok(d[0:1] + [[[5]]], d[0:1] + [[[5], [6, 7, 8]]])
+    var x = a[0:1]
+    x = x + [[5]]
+    x += [[6, 7, 8]]
+    wok(x, len(x), len(x[1]), x[2][2])
+    let y = dari_potongan(1)
+    wok(dari_literal(), y, len(y[1]), sama(), a)
 }
 "#),
 ];
