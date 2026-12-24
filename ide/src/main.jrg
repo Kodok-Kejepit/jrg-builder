@@ -174,7 +174,7 @@ fn ekstensi(nama) {
 /// nama di tiap `/api/info` dan tiap Jalankan.
 fn ada_di_path(nama) {
     if str::contains(nama, "/") { return fs::is_file(nama) }
-    let akhir = komputer::windows() && !str::ends_with(nama, ".exe") $ ".exe" : ""
+    let akhir = komputer::windows() && !str::ends_with(nama, ".exe") && !str::ends_with(nama, ".cmd") $ ".exe" : ""
     for _, d in komputer::folder_path() {
         // `WindowsApps/python.exe` cuma pengantar ke toko aplikasi, bukan Python.
         if !str::contains(d, "WindowsApps") && fs::is_file(fs::join(d, nama + akhir)) { return true }
@@ -903,11 +903,11 @@ fn isi_badan(req, kunci, cadangan) {
 
 /// Agen berbasis npm yang dipasang `linux/tamu/ai-agen` di OS bawaan dan dijalankan di sesi terminal proyek.
 const AGEN_AI = [
-    {"id": "claude", "nama": "Claude Code", "perintah": "claude", "ket": "Agen Anthropic: membaca, mengubah, dan menjalankan kode proyek dari terminal."},
-    {"id": "codex", "nama": "Codex", "perintah": "codex", "ket": "Agen OpenAI untuk kode, dari terminal."},
-    {"id": "gemini", "nama": "Gemini CLI", "perintah": "gemini", "ket": "Agen Google Gemini, dari terminal."},
-    {"id": "opencode", "nama": "OpenCode", "perintah": "opencode", "ket": "Agen terbuka; banyak penyedia (OpenAI, Anthropic, OpenRouter, lokal)."},
-    {"id": "9router", "nama": "9router", "perintah": "9router", "router": true, "ket": "Router lokal: satu alamat (127.0.0.1:20128) untuk banyak penyedia dan akun; arahkan agen ke sana lewat Penyedia."},
+    {"id": "claude", "nama": "Claude Code", "perintah": "claude", "paket": "@anthropic-ai/claude-code", "ket": "Agen Anthropic: membaca, mengubah, dan menjalankan kode proyek dari terminal."},
+    {"id": "codex", "nama": "Codex", "perintah": "codex", "paket": "@openai/codex", "ket": "Agen OpenAI untuk kode, dari terminal."},
+    {"id": "gemini", "nama": "Gemini CLI", "perintah": "gemini", "paket": "@google/gemini-cli", "ket": "Agen Google Gemini, dari terminal."},
+    {"id": "opencode", "nama": "OpenCode", "perintah": "opencode", "paket": "opencode-ai", "ket": "Agen terbuka; banyak penyedia (OpenAI, Anthropic, OpenRouter, lokal)."},
+    {"id": "9router", "nama": "9router", "perintah": "9router", "paket": "9router", "router": true, "ket": "Router lokal: satu alamat (127.0.0.1:20128) untuk banyak penyedia dan akun; arahkan agen ke sana lewat Penyedia."},
 ]
 fn agen_ai(id) {
     for _, a in AGEN_AI { if a["id"] == id { return Option::Some(a) } }
@@ -924,14 +924,57 @@ fn kutip1(s) { return "'" + str::replace(s, "'", "'\\''") + "'" }
 /// `~/.config/jrg-ide/ai.env` di tiap OS: alamat dan kunci penyedia untuk Claude Code (ANTHROPIC_*) dan agen
 /// ber-API OpenAI (OPENAI_*). Sesi agen dari IDE memuatnya sebelum menjalankan agennya.
 fn tulis_env_ai(a) {
-    if a["url"] == "" { linux::tulis_semua_os("root/.config/jrg-ide/ai.env", "", 384); return }
+    if a["url"] == "" { simpan_env_ai(""); return }
     let u = str::trim_end(a["url"])
     let ub = str::ends_with(u, "/v1") $ u : u + "/v1"
     var t = "# Ditulis JRG IDE (Asisten AI > Penyedia). Dimuat sesi agen yang dibuka dari IDE.\n"
     t = t + "export ANTHROPIC_BASE_URL=" + kutip1(str::ends_with(u, "/v1") $ str::slice(u, 0, str::len(u) - 3) : u) + "\n"
     t = t + "export OPENAI_BASE_URL=" + kutip1(ub) + "\n"
     if a["kunci"] != "" { t = t + "export ANTHROPIC_AUTH_TOKEN=" + kutip1(a["kunci"]) + "\nexport OPENAI_API_KEY=" + kutip1(a["kunci"]) + "\n" }
+    simpan_env_ai(t)
+}
+fn simpan_env_ai(t) {
     linux::tulis_semua_os("root/.config/jrg-ide/ai.env", t, 384)
+    if !komputer::aktif() { return }
+    let d = fs::join(fs::join(lingkungan("HOME", fs::temp_dir()), ".config"), "jrg-ide")
+    if !fs::exists(d) { let _ = fs::mkdir(d) }
+    let f = fs::join(d, "ai.env")
+    if t == "" { let _ = fs::is_file(f) && fs::delete(f); return }
+    fs::write(f, "")
+    kunci::pribadi(f)
+    fs::write(f, t)
+}
+
+/// Agen di komputer: Node 22+ milik pemakai, dipasang ke `komputer::akar_agen()`. "" = siap, selain itu sebabnya.
+fn sebab_agen() {
+    if !ada_di_path("node") || !(ada_di_path("npm") || ada_di_path("npm.cmd")) { return "Agen AI butuh Node.js 22 ke atas. Pasang dari nodejs.org, lalu buka JRG IDE++ lagi." }
+    let v = match proses::keluaran("node", ["-v"], {"batas_ms": 10000}) { Ok(h) => str::trim(h.keluaran), Err(e) => "" }
+    let besar = str::split(str::replace(v, "v", ""), ".")[0]
+    let n = besar != "" && len(besar) < 5 && arr::all(str::chars(besar), |c| str::contains("0123456789", str(c))) $ str::to_int(besar) : 0
+    return n >= 22 $ "" : "Agen AI butuh Node.js 22 ke atas; yang terpasang " + (v == "" $ "tidak menjawab" : v) + "."
+}
+fn pasang_agen_komputer(x) {
+    let sebab = sebab_agen()
+    if sebab != "" { return Err(sebab) }
+    let npm = ["npm", "install", "-g", "--prefix", komputer::akar_agen(), "--no-fund", "--no-audit", x["paket"]]
+    let opsi = {"batas_ms": 3600000, "kelompok": true, "dir": akar_data()}
+    if komputer::windows() { return proses::mulai("cmd.exe", ["/d", "/c"] + npm + ["2>&1", "&&", "echo", "JRG-AGEN-SIAP"], opsi) }
+    return proses::mulai("sh", ["-c", "\"$@\" 2>&1 && echo JRG-AGEN-SIAP", "sh"] + npm, opsi)
+}
+/// Windows belum punya PTY di IDE: agen dibuka di jendela konsolnya sendiri, dengan penyedia lewat env. Judul `start` harus
+/// berspasi supaya dikutip; tanpa kutip ia dibaca sebagai nama program.
+fn jendela_agen(x, dir) {
+    let a = atur_ai()
+    var e = dict::new()
+    if a["url"] != "" && !dict::has(x, "router") {
+        let u = str::trim_end(a["url"])
+        let dasar = str::ends_with(u, "/v1") $ str::slice(u, 0, str::len(u) - 3) : u
+        e["ANTHROPIC_BASE_URL"] = dasar
+        e["OPENAI_BASE_URL"] = dasar + "/v1"
+        if a["kunci"] != "" { e["ANTHROPIC_AUTH_TOKEN"] = a["kunci"]; e["OPENAI_API_KEY"] = a["kunci"] }
+    }
+    let ekor = dict::has(x, "router") $ ["--no-browser", "--skip-update", "-H", "127.0.0.1"] : []
+    return proses::mulai("cmd.exe", ["/d", "/c", "start", "JRG IDE++", "cmd.exe", "/d", "/k", x["perintah"]] + ekor, {"dir": dir, "env": e})
 }
 fn tanda_ai() { return fs::join(lingkungan("HOME", fs::temp_dir()), "jrg-ide-ai-tanda") }
 /// Berkas di folder berkas yang berubah sejak penanda (agen mulai): `find -newer`, karena JRG belum punya waktu ubah
@@ -955,20 +998,34 @@ fn pasang_rute_ai(r) {
     dok::router_get(r, "/api/ai", |req| {
         let a = atur_ai()
         let ada_linux = linux::terpasang()
+        let di_sini = komputer::aktif()
         var agen = []
-        for _, x in AGEN_AI { agen = agen + [dict::set(x, "ada", ada_linux && linux::program([x["perintah"]]) != "")] }
-        return dok::json_response({"linux": ada_linux, "bisa_linux": linux::bisa(), "os": linux::bawaan(), "agen": agen,
+        for _, x in AGEN_AI {
+            let p = x["perintah"]
+            agen = agen + [dict::set(x, "ada", di_sini $ (ada_di_path(p) || (komputer::windows() && ada_di_path(p + ".cmd"))) : (ada_linux && linux::program([p]) != ""))]
+        }
+        return dok::json_response({"komputer": di_sini, "sebab": di_sini $ sebab_agen() : "", "jendela": di_sini && komputer::windows(), "linux": ada_linux, "bisa_linux": linux::bisa(), "os": linux::bawaan(), "agen": agen,
                                    "penyedia": {"url": a["url"], "ada_kunci": a["kunci"] != ""}})
     })
     dok::router_post(r, "/api/ai/pasang", |req| {
         let id = str(isi_badan(req, "id", ""))
-        if agen_ai(id).is_none() { return tolak("agen tidak dikenal") }
+        let x = match agen_ai(id) { Some(a) => a, None => { return tolak("agen tidak dikenal") } }
+        if komputer::aktif() {
+            return match pasang_agen_komputer(x) { Ok(n) => dok::json_response({"id": pantau(n)}), Err(e) => tolak(e) }
+        }
         if !linux::terpasang() { return tolak("agen AI berjalan di Linux; pasang dulu di Lainnya > Linux") }
         let m = match linux::siapkan(akar_data(), folder_linux()) { Ok(x) => x, Err(e) => { return tolak(e) } }
         match proses::mulai(m, ["/bin/sh", "-c", "exec /usr/local/bin/ai-agen pasang " + id + " 2>&1"], {"batas_ms": 3600000, "kelompok": true, "dir": akar_data()}) {
             Ok(n) => { return dok::json_response({"id": pantau(n)}) }
             Err(e) => { return tolak(e) }
         }
+    })
+    dok::router_post(r, "/api/ai/jendela", |req| {
+        let x = match agen_ai(str(isi_badan(req, "id", ""))) { Some(a) => a, None => { return tolak("agen tidak dikenal") } }
+        let dir = str(isi_badan(req, "dir", ""))
+        if !komputer::aktif() || !komputer::windows() { return tolak("agen dijalankan di terminal IDE") }
+        if dir != "" && (!aman(dir) || !fs::is_dir(fs::join(akar_data(), dir))) { return tolak("folder tidak sah") }
+        return match jendela_agen(x, dir == "" $ akar_data() : fs::join(akar_data(), dir)) { Ok(n) => dok::json_response({"id": pantau(n)}), Err(e) => tolak(e) }
     })
     dok::router_post(r, "/api/ai/penyedia", |req| {
         let url = str::trim(str(isi_badan(req, "url", "")))

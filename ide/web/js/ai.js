@@ -22,9 +22,17 @@
       var muat = '[ -f ~/.config/jrg-ide/ai.env ] && . ~/.config/jrg-ide/ai.env; ';
       return a.router ? '9router --no-browser --skip-update -H 127.0.0.1' : 'clear; ' + muat + a.perintah;
     }
-    function jalankan(a) {
+    function jalankan(a, jendela) {
       return folderProyek().then(function (dir) {
         K.tutupLembar();
+        /* Windows: tanpa PTY di IDE, agennya di jendela konsol sendiri; berkas yang diubahnya tetap dilacak. */
+        if (jendela) {
+          return api('/api/ai/tanda', {}).then(function () { return api('/api/ai/jendela', { id: a.id, dir: dir }); }).then(function () {
+            if (a.router) { IDE.toast('9router jalan di 127.0.0.1:20128; isi Penyedia dengan alamat itu'); return; }
+            mulaiLacak(0, a.nama, true);
+            IDE.toast(a.nama + ' dibuka di jendela sendiri. Berkas yang diubahnya muncul di Asisten AI.');
+          });
+        }
         return (a.router ? Promise.resolve() : api('/api/ai/tanda', {})).then(function () { return K.jalankanDiTerminal(dir, perintah(a)); }).then(function (s) {
           if (a.router) { IDE.toast('9router jalan di 127.0.0.1:20128; isi Penyedia dengan alamat itu'); return; }
           mulaiLacak(s.id, a.nama);
@@ -34,11 +42,11 @@
     }
     /* Selagi sesi agennya hidup dan halaman terlihat: tiap 4 dtk, berkas yang berubah sejak ia dimulai; tab yang tidak
        kotor dimuat ulang. */
-    function mulaiLacak(id, nama) {
+    function mulaiLacak(id, nama, jendela) {
       clearInterval(lacak.timer);
-      lacak = { sesi: id, nama: nama, berkas: [], timer: 0 };
+      lacak = { sesi: id, nama: nama, berkas: [], timer: 0, jendela: jendela };
       lacak.timer = setInterval(function () {
-        if (!K.term().adaSesi(id)) { clearInterval(lacak.timer); lacak.sesi = -1; segarkanDaftar(); return; }
+        if (!jendela && !K.term().adaSesi(id)) { clearInterval(lacak.timer); lacak.sesi = -1; segarkanDaftar(); return; }
         /* Aplikasi di latar: tidak memindai (find atas seluruh proyek); yang berubah selama itu tertangkap detak berikutnya. */
         if (document.hidden) return;
         api('/api/ai/berubah').then(function (d) {
@@ -54,7 +62,7 @@
     function segarkanDaftar() { if ($('#ai-ubah')) $('#ai-ubah').innerHTML = gambarUbah(); pasangUbah(); }
     function gambarUbah() {
       if (!lacak.nama) return '<p class="catatan">Belum ada agen yang dijalankan dari sini.</p>';
-      return '<p class="catatan">' + esc(lacak.nama) + (lacak.sesi >= 0 ? ' berjalan' : ' sudah selesai') + '; berkas yang diubahnya sejak dimulai:</p>' +
+      return '<p class="catatan">' + esc(lacak.nama) + (lacak.jendela ? ' di jendela sendiri' : lacak.sesi >= 0 ? ' berjalan' : ' sudah selesai') + '; berkas yang diubahnya sejak dimulai:</p>' +
         (lacak.berkas.length ? lacak.berkas.map(function (n) {
           return '<div class="baris folder berkas"><button class="nm-berkas" data-ai-buka="' + esc(n) + '">' + IDE.ikonBerkas(n) + '<span class="nm"><b>' + esc(n.split('/').pop()) + '</b><span>' +
             esc(n.indexOf('/') > 0 ? n.slice(0, n.lastIndexOf('/')) : 'folder berkas') + '</span></span></button>' +
@@ -71,14 +79,14 @@
       api('/api/ai').then(function (d) {
         var el = $('#ai-isi');
         if (!el) return;
-        var tanpaLinux = !d.linux;
-        el.innerHTML = (tanpaLinux ? '<p class="catatan">Agen AI berjalan di Linux JRG IDE++.' + (d.bisa_linux ? ' Pasang Ubuntu atau Debian dulu.' : IDE.varian === 'terminal' ? ' Linux belum bisa dipasang di perangkat ini.' : ' Linux cuma ada di JRG IDE++.') + '</p>' +
+        var tanpaLinux = !d.linux && !d.komputer;
+        el.innerHTML = (d.sebab ? '<p class="catatan galat">' + esc(d.sebab) + '</p>' : '') + (tanpaLinux ? '<p class="catatan">Agen AI berjalan di Linux JRG IDE++.' + (d.bisa_linux ? ' Pasang Ubuntu atau Debian dulu.' : IDE.varian === 'terminal' ? ' Linux belum bisa dipasang di perangkat ini.' : ' Linux cuma ada di JRG IDE++.') + '</p>' +
             (d.bisa_linux ? '<div class="deret"><button class="tombol utama" id="ai-linux">Buka Linux</button></div>' : '') : '') +
           '<p class="subjudul">Agen</p>' + d.agen.map(function (a) {
             return '<div class="lx-os' + (a.ada ? ' terpasang' : '') + '"><div class="lx-kepala"><b>' + esc(a.nama) + '</b><span>' + (a.ada ? 'terpasang' : 'belum dipasang') + '</span></div>' +
               '<p class="catatan">' + esc(a.ket) + '</p>' +
               (tanpaLinux ? '' : '<div class="deret">' + (a.ada ? '<button class="tombol utama" data-ai-jalan="' + a.id + '">' + (a.router ? 'Jalankan router' : 'Jalankan di proyek ini') + '</button>' : '') +
-                '<button class="tombol" data-ai-pasang="' + a.id + '">' + (a.ada ? 'Perbarui' : 'Pasang') + '</button></div>') + '</div>';
+                (d.sebab ? '' : '<button class="tombol" data-ai-pasang="' + a.id + '">' + (a.ada ? 'Perbarui' : 'Pasang') + '</button>') + '</div>') + '</div>';
           }).join('') +
           '<p class="subjudul">Penyedia</p>' +
           '<p class="catatan">Kosong: tiap agen masuk dengan akunnya sendiri (Claude: <code>claude</code> lalu ikuti petunjuknya). Diisi: agen diarahkan ke alamat ini, ' +
@@ -86,17 +94,17 @@
           '<input class="isian mono" id="ai-url" aria-label="Alamat penyedia" placeholder="http://127.0.0.1:20128" value="' + esc(d.penyedia.url) + '" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="url">' +
           '<input class="isian mono" id="ai-kunci" type="password" aria-label="Kunci API" placeholder="' + (d.penyedia.ada_kunci ? 'kunci tersimpan (kosongkan untuk tetap)' : 'kunci API (boleh kosong)') + '" autocapitalize="off" autocorrect="off" spellcheck="false">' +
           '<div class="deret"><button class="tombol" id="ai-simpan">Simpan penyedia</button>' + (d.penyedia.url ? '<button class="tombol" id="ai-kosong">Kosongkan</button>' : '') + '</div>' +
-          '<p class="catatan">Disimpan di perangkat ini (izin 600) dan di <code>~/.config/jrg-ide/ai.env</code> tiap OS Linux; halaman tidak membaca kuncinya lagi.</p>' +
+          '<p class="catatan">Disimpan di perangkat ini ' + (d.jendela ? '' : '(izin 600) ') + 'dan di <code>~/.config/jrg-ide/ai.env</code>' + (d.komputer ? '' : ' tiap OS Linux') + '; halaman tidak membaca kuncinya lagi.</p>' +
           '<p class="subjudul">Berkas yang diubah AI</p><div id="ai-ubah">' + gambarUbah() + '</div>' + gambarAturBawaan();
         pasangUbah(); pasangAturBawaan();
         if ($('#ai-linux')) $('#ai-linux').onclick = K.lembarLinux;
         U.$$('#lembar [data-ai-jalan]').forEach(function (b) {
-          b.onclick = function () { jalankan(d.agen.filter(function (a) { return a.id === b.getAttribute('data-ai-jalan'); })[0]); };
+          b.onclick = function () { jalankan(d.agen.filter(function (a) { return a.id === b.getAttribute('data-ai-jalan'); })[0], d.jendela); };
         });
         U.$$('#lembar [data-ai-pasang]').forEach(function (b) {
           b.onclick = function () {
             var a = d.agen.filter(function (x) { return x.id === b.getAttribute('data-ai-pasang'); })[0];
-            K.lembarProses('Pasang ' + a.nama, '/api/ai/pasang', { id: a.id }, 'Node 22 (kalau belum) lalu npm install -g, di Linux bawaan', function (log) {
+            K.lembarProses('Pasang ' + a.nama, '/api/ai/pasang', { id: a.id }, d.komputer ? 'npm install ke folder JRG IDE++ sendiri (~/jrg-ide-agen)' : 'Node 22 (kalau belum) lalu npm install -g, di Linux bawaan', function (log) {
               return /JRG-AGEN-SIAP/.test(log) ? a.nama + ' siap. Buka Asisten AI lagi untuk menjalankannya.' : '';
             });
           };

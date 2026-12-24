@@ -3,6 +3,8 @@
 // Rancangannya: ide/README.md, "Terminal".
 package terminal
 
+import "komputer"
+
 extern "C" {
     fn posix_openpt(f: i32) -> i32
     fn grantpt(fd: i32) -> i32
@@ -79,11 +81,32 @@ fn pilih_shell() {
     return "sh"
 }
 
+/// Perintah kebiasaan Termux, cuma di HP: di komputer `apt` dan `pkg` yang asli tidak boleh tertutup.
+fn rc_hp(jalur, shell) {
+    var t = ""
+    // Kebiasaan dari Termux: `pkg install x` = pasang; `penyimpanan` = memori bersama HP (butuh izinnya).
+    t = t + "pkg() {\n  case \"$1\" in\n    install|i|add) shift; for _b in \"$@\"; do pasang \"$_b\" || return; done;;\n    uninstall|remove|rm) shift; for _b in \"$@\"; do copot \"$_b\" || return; done;;\n    list*|search|'') bahasa;;\n    *) echo \"pkg: perintah '$1' tidak ada; yang ada: install, uninstall, list\" >&2; return 2;;\n  esac\n}\nalias apt=pkg\n"
+    // `setup-storage` seperti termux-setup-storage: dialog izin lewat halaman. Tanpa ~/storage: HOME shell ini folder
+    // berkas IDE, dan tautan ke memori HP di sana ikut tampil di pohon berkas.
+    let ss = fs::join(fs::join(fs::dirname(jalur), "bin"), "setup-storage")
+    if !fs::exists(fs::dirname(ss)) { let _ = fs::mkdir(fs::dirname(ss)) }
+    fs::write(ss, "#!" + shell + "\nprintf '\\033]7770;izin;penyimpanan\\007'\nstty -echo 2>/dev/null; IFS= read -r k; stty echo 2>/dev/null\n[ \"$k\" = 0 ] || { [ \"$k\" = 130 ] || echo 'setup-storage: izin penyimpanan tidak diberikan' >&2; exit 1; }\nmkdir -p /sdcard/JRG-bersama 2>/dev/null\necho 'Penyimpanan HP: /sdcard (perintah: penyimpanan); folder tukar dengan Termux: /sdcard/JRG-bersama'\n")
+    fs::chmod(ss, 493)
+    let _ = fs::copy(ss, fs::join(fs::dirname(ss), "termux-setup-storage"))
+    fs::chmod(fs::join(fs::dirname(ss), "termux-setup-storage"), 493)
+    t = t + "penyimpanan() {\n  for _d in /sdcard /storage/emulated/0; do [ -d \"$_d\" ] && { cd \"$_d\" 2>/dev/null && return; }; done\n  echo 'penyimpanan: memori HP tidak bisa dibuka; beri izin Penyimpanan di Lainnya > Perangkat' >&2; return 1\n}\n"
+    return t
+}
+
 /// Berkas rc: fungsi penjalan bahasa, perintah IDE (lewat OSC 7770 yang dibaca halaman), dan prompt.
 /// `penjalan`: [[nama perintah, program]]; `halaman`: perintah yang dijalankan bahasa-halaman.
 fn tulis_rc(jalur, shell, penjalan, halaman) {
     var t = "# Dibuat JRG IDE tiap sesi terminal dimulai; ubahan pribadi taruh di ~/.jrgrc\n"
-    t = t + "export TERM=xterm-256color COLORTERM=truecolor LANG=" + (macos() $ "en_US.UTF-8 BASH_SILENCE_DEPRECATION_WARNING=1" : "C.UTF-8") + " PYTHONUNBUFFERED=1\n"
+    // Di komputer: `--rcfile` menggantikan ~/.bashrc, padahal PATH (nvm), alias, dan bahasanya ada di sana.
+    let di_sini = komputer::aktif()
+    if di_sini { t = t + "[ -n \"$BASH_VERSION\" ] && [ -f ~/.bashrc ] && . ~/.bashrc\n" }
+    let bahasa = macos() $ "en_US.UTF-8" : "C.UTF-8"
+    t = t + "export TERM=xterm-256color COLORTERM=truecolor PYTHONUNBUFFERED=1 LANG=" + (di_sini $ "\"${LANG:-" + bahasa + "}\"" : bahasa) + "\n"
     // Android tidak punya /tmp: tanpa TMPDIR, heredoc mksh dan banyak program gagal membuat berkas sementara.
     let sementara = fs::join(fs::dirname(jalur), "tmp")
     t = t + "[ -d \"${TMPDIR:-/tmp}\" ] && [ -w \"${TMPDIR:-/tmp}\" ] || { mkdir -p " + kutip(sementara) + " 2>/dev/null; export TMPDIR=" + kutip(sementara) + "; }\n"
@@ -109,21 +132,11 @@ fn tulis_rc(jalur, shell, penjalan, halaman) {
     t = t + "_jrg_mutlak() { case \"$1\" in /*) printf '%s' \"$1\";; *) printf '%s/%s' \"$PWD\" \"$1\";; esac; }\n"
     t = t + "buka() {\n  [ $# -gt 0 ] || { echo 'pakai: buka <berkas>...' >&2; return 2; }\n  for _f in \"$@\"; do\n    if [ -f \"$_f\" ]; then printf '\\033]7770;buka;%s\\007' \"$(_jrg_mutlak \"$_f\")\"\n    else echo \"buka: $_f bukan berkas\" >&2; fi\n  done\n}\n"
     t = t + "pasang() { _jrg_ide \"pasang;$1\"; }\ncopot() { _jrg_ide \"copot;$1\"; }\nbahasa() { _jrg_ide bahasa; }\n"
-    // Kebiasaan dari Termux: `pkg install x` = pasang; `penyimpanan` = memori bersama HP (butuh izinnya).
-    t = t + "pkg() {\n  case \"$1\" in\n    install|i|add) shift; for _b in \"$@\"; do pasang \"$_b\" || return; done;;\n    uninstall|remove|rm) shift; for _b in \"$@\"; do copot \"$_b\" || return; done;;\n    list*|search|'') bahasa;;\n    *) echo \"pkg: perintah '$1' tidak ada; yang ada: install, uninstall, list\" >&2; return 2;;\n  esac\n}\nalias apt=pkg\n"
-    // `setup-storage` seperti termux-setup-storage: dialog izin lewat halaman. Tanpa ~/storage: HOME shell ini folder
-    // berkas IDE, dan tautan ke memori HP di sana ikut tampil di pohon berkas.
-    let ss = fs::join(fs::join(fs::dirname(jalur), "bin"), "setup-storage")
-    if !fs::exists(fs::dirname(ss)) { let _ = fs::mkdir(fs::dirname(ss)) }
-    fs::write(ss, "#!" + shell + "\nprintf '\\033]7770;izin;penyimpanan\\007'\nstty -echo 2>/dev/null; IFS= read -r k; stty echo 2>/dev/null\n[ \"$k\" = 0 ] || { [ \"$k\" = 130 ] || echo 'setup-storage: izin penyimpanan tidak diberikan' >&2; exit 1; }\nmkdir -p /sdcard/JRG-bersama 2>/dev/null\necho 'Penyimpanan HP: /sdcard (perintah: penyimpanan); folder tukar dengan Termux: /sdcard/JRG-bersama'\n")
-    fs::chmod(ss, 493)
-    let _ = fs::copy(ss, fs::join(fs::dirname(ss), "termux-setup-storage"))
-    fs::chmod(fs::join(fs::dirname(ss), "termux-setup-storage"), 493)
-    t = t + "penyimpanan() {\n  for _d in /sdcard /storage/emulated/0; do [ -d \"$_d\" ] && { cd \"$_d\" 2>/dev/null && return; }; done\n  echo 'penyimpanan: memori HP tidak bisa dibuka; beri izin Penyimpanan di Lainnya > Perangkat' >&2; return 1\n}\n"
+    if !di_sini { t = t + rc_hp(jalur, shell) }
     for _, h in halaman {
         t = t + h + "() { [ -n \"$1\" ] || { echo 'pakai: " + h + " <berkas>' >&2; return 2; }; _jrg_ide \"jalankan;$(_jrg_mutlak \"$1\")\"; }\n"
     }
-    t = t + "bantuan() {\n  cat <<'X'\nPerintah tambahan JRG IDE:\n  buka <berkas>    buka di penyunting\n  bahasa           daftar bahasa\n  pasang <bahasa>  mis. pasang python\n  copot <bahasa>   copot lagi\n  pkg install <b>  sama dengan pasang\n  penyimpanan      ke memori HP\n  jrgc <f.jrg>     jalankan JRG\nSelebihnya shell biasa: ls, cd, vi, top...\nX\n}\n"
+    t = t + "bantuan() {\n  cat <<'X'\nPerintah tambahan JRG IDE:\n  buka <berkas>    buka di penyunting\n  bahasa           daftar bahasa\n  pasang <bahasa>  mis. pasang python\n  copot <bahasa>   copot lagi\n" + (di_sini $ "" : "  pkg install <b>  sama dengan pasang\n  penyimpanan      ke memori HP\n") + "  jrgc <f.jrg>     jalankan JRG\nSelebihnya shell biasa: ls, cd, vi, top...\nX\n}\n"
     t = t + "alias ll='ls -la' la='ls -A' l='ls -CF' cls=clear bersih=clear\n"
     t = t + "ls --color=auto -d . >/dev/null 2>&1 && alias ls='ls --color=auto'\n"
     t = t + "if [ -n \"$BASH_VERSION\" ]; then\n"
@@ -146,7 +159,8 @@ pub fn siapkan() {
     let _ = signal(3, 0)
 }
 
-/// Sesi baru: PTY `kolom` x `baris`, shell di `dir`. `rumah` jadi $HOME shell (folder berkas pemakai).
+/// Sesi baru: PTY `kolom` x `baris`, shell di `dir`. `rumah` jadi $HOME shell (folder berkas pemakai), kecuali di komputer:
+/// di sana $HOME asli, supaya setelan git, kunci SSH, dan login agen AI terbaca.
 /// `masuk` bukan "": sesi Linux, yang dijalankan skrip itu (bash login di dalam proot), bukan shell Android.
 pub fn buka(kolom, baris, dir, rumah, rc_dir, penjalan, halaman, masuk) {
     if len(ptr::get(SEMUA)["sesi"]) >= MAKS_SESI { return Err("paling banyak " + str(MAKS_SESI) + " sesi; tutup salah satu dulu") }
@@ -168,7 +182,8 @@ pub fn buka(kolom, baris, dir, rumah, rc_dir, penjalan, halaman, masuk) {
     if masuk != "" { jalankan = kutip(masuk) }
     // setsid: shell jadi pemimpin sesi, dan PTY yang dibukanya jadi terminal pengendalinya (Ctrl+C, job control).
     let perintah = "exec " + jalankan + " <>" + kutip(nama) + " >&0 2>&1"
-    var env = {"HOME": rumah, "ENV": rc, "TERM": "xterm-256color", "COLORTERM": "truecolor", "JRG_IDE": "1", "SHELL": shell}
+    var env = {"HOME": komputer::aktif() $ env::get("HOME").unwrap_or(rumah) : rumah, "ENV": rc, "TERM": "xterm-256color", "COLORTERM": "truecolor", "JRG_IDE": "1", "SHELL": shell}
+    if macos() { env["BASH_SILENCE_DEPRECATION_WARNING"] = "1" }
     if masuk != "" { env["JRG_LINUX_LOGIN"] = "1" }
     let opsi = {"dir": dir, "env": env}
     let mulai = macos() $ proses::mulai("/usr/bin/perl", ["-e", SESI_MAC, nama, str(baris), str(kolom), shell, "-c", "exec " + jalankan], opsi) :

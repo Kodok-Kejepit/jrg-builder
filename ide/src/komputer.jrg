@@ -22,7 +22,11 @@ pub fn folder_path() {
 
 /// Windows: HOME = folder pemakai, dan perkakas Unix (sh, grep, find) dari Git for Windows masuk PATH.
 pub fn siapkan() {
-    if !windows() { return }
+    if !windows() {
+        jalur_shell()
+        tambah_path(fs::join(akar_agen(), "bin"))
+        return
+    }
     if env::get("HOME").unwrap_or("") == "" { env::set("HOME", env::get("USERPROFILE").unwrap_or(fs::temp_dir())) }
     var git = []
     for _, k in ["ProgramFiles", "ProgramW6432", "LOCALAPPDATA"] {
@@ -34,7 +38,27 @@ pub fn siapkan() {
         // Di belakang PATH: `find` dan `sort` milik Windows dipakai program lain, jadi yang di sini dipanggil lewat `unix()`.
         env::set("PATH", env::get("PATH").unwrap_or("") + ";" + fs::join(g, "usr\\bin") + ";" + fs::join(g, "cmd"))
         env::set("JRG_IDE_UNIX", fs::join(g, "usr\\bin"))
-        return
+        break
+    }
+    tambah_path(akar_agen())
+}
+
+/// Agen AI yang dipasang dari IDE: awalan npm sendiri, jadi tanpa sudo dan npm global pemakai tidak berubah.
+pub fn akar_agen() { return fs::join(env::get("HOME").unwrap_or(fs::temp_dir()), "jrg-ide-agen") }
+
+// Di belakang: program yang dipasang pemakai sendiri menang.
+fn tambah_path(d) { env::set("PATH", env::get("PATH").unwrap_or("") + (windows() $ ";" : ":") + d) }
+
+/// Dibuka dari ikon, PATH cuma folder sistem: Homebrew dan nvm tidak terlihat. PATH shell login pemakai ditanya sekali.
+fn jalur_shell() {
+    if proses::ada("npm") { return }
+    let sh = env::get("SHELL").unwrap_or("/bin/sh")
+    match proses::keluaran(sh, ["-lic", "printf 'JRGPATH=%s=JRGPATH' \"$PATH\""], {"batas_ms": 5000}) {
+        Ok(h) => {
+            let b = str::split(h.keluaran, "JRGPATH")
+            if len(b) == 3 && str::len(b[1]) > 2 { tambah_path(str::slice(b[1], 1, str::len(b[1]) - 1)) }
+        }
+        Err(e) => {}
     }
 }
 

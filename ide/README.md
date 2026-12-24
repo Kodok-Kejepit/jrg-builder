@@ -395,6 +395,11 @@ dalam `tar.gz` untuk macOS, `zip` untuk Windows. Hasilnya di `ide/target/kompute
 - **Port** 17800 ke atas, dicatat di `HOME/jrg-ide-port`. Dibuka dua kali = pelayan yang sama; kunci cuma dikirim ke port yang tercatat itu.
 - **Berhenti sendiri** lima menit sesudah halamannya ditutup (`JRG_IDE_SEPI`, detik), kecuali masih ada sesi terminal.
 - **Terminal**: PTY di Linux dan macOS. Windows belum punya, jadi panel Konsol memakai konsol berbaris lewat `sh` dari Git for Windows.
+- **Agen AI** langsung di komputer: butuh Node.js 22+ milik pemakai, dipasang `npm install -g --prefix ~/jrg-ide-agen` (tanpa sudo; npm global tidak
+  berubah). Agen yang sudah dipasang pemakai sendiri didahulukan. Di Windows agennya dibuka di jendela konsol sendiri.
+- **Terminal di komputer** memakai `$HOME` asli dan memuat `~/.bashrc`, supaya setelan git, kunci SSH, dan login agen terbaca. Di HP `~` tetap folder
+  berkas. Alias `pkg`/`apt` dan perintah penyimpanan HP tidak dipasang di komputer.
+- **PATH**: dibuka dari ikon, Homebrew dan nvm tidak terlihat, jadi PATH shell login ditanya sekali kalau `npm` tidak ditemukan.
 - Paket macOS dan Windows belum ditandatangani: sistemnya memperingatkan saat pertama dibuka.
 
 ### Berkas yang berubah di luar penyunting

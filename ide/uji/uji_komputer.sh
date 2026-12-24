@@ -17,6 +17,18 @@ akar=$(dirname "$(find "$d/uji paket" -type d -name ide | head -1)")
 [ -d "$akar/ide/src" ] || { echo "GAGAL: isi paket $hasil tidak terbongkar"; exit 1; }
 port=$((47000 + $$ % 900)); u=http://127.0.0.1:$port
 rumah="$d/rumah"; [ -z "$win" ] || rumah=$(cygpath -w "$rumah")
+# npm tiruan (tanpa internet): memasang `gemini` yang menulis alamat penyedia yang diterimanya. Di Windows node-nya asli.
+mkdir -p "$d/alat"
+if [ -n "$win" ]; then
+  printf '@echo off\r\necho agen %%OPENAI_BASE_URL%% >"%%HOME%%\\agen.txt"\r\nexit\r\n' >"$d/alat/gemini.asal"
+  printf '@echo off\r\nmkdir "%%~4" 2>nul\r\ncopy /y "%%~dp0gemini.asal" "%%~4\\gemini.cmd" >nul\r\necho %%*>"%%~dp0npm.txt"\r\n' >"$d/alat/npm.cmd"
+else
+  printf '#!/bin/sh\necho "agen $OPENAI_BASE_URL" >"$HOME/agen.txt"\n' >"$d/alat/gemini.asal"
+  printf '#!/bin/sh\necho v22.1.0\n' >"$d/alat/node"
+  printf '#!/bin/sh\nd=$(dirname "$0"); mkdir -p "$4/bin"; cp "$d/gemini.asal" "$4/bin/gemini"; echo "$*" >"$d/npm.txt"\n' >"$d/alat/npm"
+  chmod 755 "$d/alat/"*
+fi
+PATH="$d/alat:$PATH"; export PATH
 # Peramban tiruan: mencatat alamat yang dibuka, seperti yang diterima peramban sungguhan.
 printf '#!/bin/sh\nprintf %%s "$1" >"%s"\n' "$d/alamat" >"$d/peramban"; chmod 755 "$d/peramban"
 PERAMBAN=tidak
@@ -53,11 +65,28 @@ api tulis -X POST -d "{\"id\":${n:-0},\"teks\":\"ls; echo k\$((40+2))k\\n\"}" >/
 while [ $i -lt 10 ]; do k="$k$(api baca -X POST -d "{\"id\":${n:-0},\"tunggu\":2000}")"; case "$k" in *k42k*|*galat\":\"[a-z]*) break ;; esac; i=$((i + 1)); done
 cek "$(case "$k" in (*halo.jrg*k42k*) echo 1 ;; esac)" "konsol berbaris: shell di folder proyek menjawab"
 [ $gagal = 0 ] || echo "$k" | head -c 900
+# Agen AI langsung di komputer: pasang ke folder sendiri, lalu jalankan dengan alamat penyedia.
+sebelum=$(api ai); n=$(api ai/pasang -X POST -d '{"id":"gemini"}' | sed -n 's/.*"id":\([0-9]*\).*/\1/p'); k=""; i=0
+while [ $i -lt 10 ]; do k="$k$(api baca -X POST -d "{\"id\":${n:-0},\"tunggu\":2000}")"; case "$k" in (*'"selesai":true'*|*'{"galat":"'[a-z]*) break ;; esac; i=$((i + 1)); done
+ada() { echo "$1" | tr '{' '\n' | grep '"id":"gemini"' | grep -c '"ada":true'; }
+cek "$(case "$k" in (*JRG-AGEN-SIAP*) [ "$(ada "$sebelum")$(ada "$(api ai)")" = 01 ] && grep -q '@google/gemini-cli' "$d/alat/npm.txt" && ls "$d/rumah/jrg-ide-agen" >/dev/null && echo 1 ;; esac)" "agen AI dipasang npm ke folder IDE sendiri"
+[ $gagal = 0 ] || echo "$sebelum $k" | tail -c 900
+api ai/penyedia -X POST -d '{"url":"http://127.0.0.1:9/v1","kunci":"k"}' >/dev/null
+if [ -n "$win" ]; then api ai/jendela -X POST -d '{"id":"gemini","dir":"p"}'; echo
+  i=0; while [ $i -lt 40 ] && [ ! -s "$d/rumah/agen.txt" ]; do i=$((i + 1)); sleep 0.25; done
+  cek "$(grep -q 'agen http://127.0.0.1:9/v1' "$d/rumah/agen.txt" && echo 1)" "agen AI jalan di jendela konsol dengan alamat penyedia"
+fi
 if api info | grep -q '"pty":true'; then
+  printf 'export DARI_BASHRC=ya\n' >"$d/rumah/.bashrc"
   s=$(api pty/buka -X POST -d '{"kolom":91,"baris":33}' | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
   tulis() { api pty/tulis -X POST -d "{\"id\":$s,\"teks\":\"$1\"}" >/dev/null; }
   # Seluruh log sesi, ditunggu sampai memuat `$1` (paling lama 10 detik).
   tunggu() { i=0; while [ $i -lt 40 ]; do k=$(api pty/baca -X POST -d "{\"sesi\":[[$s,0]],\"ms\":0}"); case "$k" in *$1*) return 0 ;; esac; i=$((i + 1)); sleep 0.25; done; return 1; }
+  tulis 'echo rc=$DARI_BASHRC apt=$(alias apt >/dev/null 2>&1 && echo x)=; . ~/.config/jrg-ide/ai.env; gemini; echo g$((1+2))g\r'; tunggu g3g
+  cek "$(grep -q 'agen http://127.0.0.1:9/v1' "$d/rumah/agen.txt" && ls -l "$d/rumah/.config/jrg-ide/ai.env" | grep -q '^-rw-------' && echo 1)" "agen AI jalan di terminal dengan alamat penyedia (ai.env cuma terbaca pemiliknya)"
+  # Shell Android (mksh) tidak membaca .bashrc; di sana cuma aliasnya yang diperiksa.
+  rc=ya; [ -x /system/bin/sh ] && rc=""
+  cek "$(case "$k" in (*"rc=$rc apt=="*) echo 1 ;; esac)" "terminal memuat .bashrc pemakai dan tidak menutupi apt"
   tulis 'stty size; echo a$((40+2))b\r'; tunggu a42b
   cek "$(case "$k" in (*"33 91"*a42b*) echo 1 ;; esac)" "terminal PTY: ukuran 33x91 dan perintah jalan"
   api pty/ukuran -X POST -d "{\"id\":$s,\"kolom\":70,\"baris\":20}" >/dev/null
