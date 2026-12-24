@@ -12,8 +12,9 @@ trap '[ -z "$p" ] || kill $p 2>/dev/null; rm -rf "${d:?}"' EXIT
 win=""; case "$(uname -s)" in MINGW*|MSYS*) win=1 ;; esac
 # Folder berspasi: tempat orang menaruhnya tidak bisa dipilih.
 mkdir -p "$d/uji paket" "$d/rumah"
-case "$hasil" in *.zip) unzip -q "$hasil" -d "$d/uji paket" ;; *) tar xzf "$hasil" -C "$d/uji paket" ;; esac
+case "$hasil" in *.zip) powershell -NoProfile -Command "Expand-Archive -LiteralPath '$(cygpath -w "$hasil")' -DestinationPath '$(cygpath -w "$d/uji paket")'" ;; *) tar xzf "$hasil" -C "$d/uji paket" ;; esac
 akar=$(dirname "$(find "$d/uji paket" -type d -name ide | head -1)")
+[ -d "$akar/ide/src" ] || { echo "GAGAL: isi paket $hasil tidak terbongkar"; exit 1; }
 port=$((47000 + $$ % 900)); u=http://127.0.0.1:$port
 rumah="$d/rumah"; [ -z "$win" ] || rumah=$(cygpath -w "$rumah")
 # Peramban tiruan: mencatat alamat yang dibuka, seperti yang diterima peramban sungguhan.
@@ -67,7 +68,9 @@ if api info | grep -q '"pty":true'; then
   api pty/tutup -X POST -d "{\"id\":$s}" >/dev/null
 else echo "dilewati: terminal PTY (belum ada di OS ini; konsol berbaris yang dipakai)"; fi
 # Klik ikon kedua kalinya: memakai pelayan yang sama, bukan membuat yang baru.
-p1=$p; PERAMBAN="$d/peramban"; mulai; wait $p; rc=$?; p=$p1
+p1=$p; PERAMBAN="$d/peramban"
+if [ -n "$win" ]; then HOME="$rumah" JRG_IDE_PERAMBAN=tidak PORT=$port "$akar/JRG IDE++.cmd" </dev/null >>"$d/log" 2>&1; rc=$?
+else mulai; wait $p; rc=$?; p=$p1; fi
 cek "$([ $rc = 0 ] && kill -0 $p 2>/dev/null && [ "$(cat "$d/rumah/jrg-ide-port")" = $port ] && echo 1)" "dibuka dua kali: pelayan yang sama dipakai lagi"
 if [ -z "$win" ]; then
   i=0; while [ $i -lt 20 ] && [ ! -s "$d/alamat" ]; do i=$((i + 1)); sleep 0.25; done
