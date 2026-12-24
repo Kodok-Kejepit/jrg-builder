@@ -532,7 +532,7 @@ impl Codegen {
             Expr::Call { func, args, .. } => self.panggilan_bersih(func, args),
             // Closure: badan dan tangkapannya diperiksa penjaga tingkat program; lingkungannya yang terbawa ke luar
             // putaran membatalkan evakuasi (`jrg_evak_cek`).
-            Expr::Closure { .. } => self.penjaga_program(),
+            Expr::Closure { params, body, .. } => self.closure_di_badan_bersih(params, body),
             // Kirim/terima (arena-rancangan E5b): yang lewat bukan penunjuk ke arena siapa pun — angka disalin bita,
             // penyangga dikirim sebagai pesan bersalinan sendiri. Nilai yang bisa jatuh ke kirim-asli (closure,
             // bertag) tetap ditolak, juga `select`; `make_chan`/`spawn` di badan menuntut mode sepi (`pakai_ko`).
@@ -579,7 +579,8 @@ impl Codegen {
                 // `let f = f(x)` masih memanggil yang dibayangi: dua-duanya harus bersih (#1541).
                 if self.tipe_lokal_badan.contains_key(n) && !self.penjaga_program() { return false; }
                 // Lewat nilai fungsi: penjaga tingkat program (arena-rancangan E3).
-                if let Some((_, t)) = self.lookup_local(n) {
+                if let Some((slot, t)) = self.lookup_local(n) {
+                    if let Some(c) = self.closure_penulis.get(&slot).cloned() { return self.panggilan_langsung_bersih(n, &c); }
                     // Lokal bertag yang dipanggil (parameter tanpa anotasi) juga nilai fungsi saat jalan.
                     return matches!(t, JrgType::Fn(..) | JrgType::Any) && self.penjaga_program();
                 }

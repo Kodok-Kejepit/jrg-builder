@@ -1689,11 +1689,11 @@ impl Codegen {
         if matches!(v.ty, JrgType::Struct(_) | JrgType::Enum(_) | JrgType::Tuple(_))
             || super::codegen_jembatan::mengandung_buram(&v.ty) {
             self.pakai_json_buram = true;
-            let kotak = self.kotak_any(&v, span)?;
+            let kotak = self.kotak_pinjam(&v, span)?;
             return self.json_tulis_kotak(&kotak, indent, span);
         }
         let buram = super::codegen_any::tag_untuk(&v.ty) == Some(super::codegen_any::TAG_BURAM);
-        let kotak = if buram { Err(String::new()) } else { self.kotak_any(&v, span) };
+        let kotak = if buram { Err(String::new()) } else { self.kotak_pinjam(&v, span) };
         // Yang memang TIDAK punya padanan JSON dijawab kalimat dua mesin lain; sisanya celah backend.
         let tak_ada = match &v.ty {
             JrgType::Sinkron(k) => Some((if *k { "mutex" } else { "atomic" }, crate::json_inti::JALAN_PEGANGAN)),
@@ -1772,7 +1772,7 @@ impl Codegen {
     /// `jrg_json_ada_buram`), selain itu penyandi `jrgc` lewat jembatan sebagai cadangan.
     fn json_tulis_cadangan(&mut self, v: &Val, indent: Option<Option<&Expr>>, span: Span) -> Result<Val, String> {
         let slot = self.alloca_typed("jcs.", &JrgType::Str);
-        let kotak = self.kotak_any(v, span)?;
+        let kotak = self.kotak_pinjam(v, span)?;
         let tk = self.spill_to_place(&kotak);
         self.ensure_extern("declare i32 @jrg_json_ada_buram(ptr)", "jrg_json_ada_buram");
         let (r, c) = (self.fresh("jcs."), self.fresh("jcs."));

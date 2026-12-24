@@ -79,32 +79,46 @@ impl Codegen {
         Ok(Val { text: acc, ty })
     }
 
+    /// Bulat sebagai 128 bit: `u128` tetap tak bertanda (`true`) — dulu 2^127 ke atas jadi negatif (#1572).
+    fn lajur_128(&mut self, v: &Val) -> (Val, bool) {
+        if v.ty == JrgType::U128 { (v.clone(), true) } else { (self.coerce_longgar(v, &JrgType::I128), false) }
+    }
+
     /// Satu argumen jadi isi lajur `i` (teks LLVM bertipe `lajur`), dengan aturan `simd::Lajur::tulis`.
     fn isi_lajur(&mut self, j: Jenis, nama: &str, ke: &Ke, v: &Val, lajur: &JrgType) -> String {
         match (&v.ty, j.isi) {
             (t, Isi::Pecahan) if t.is_int() => {
-                let w = self.coerce_longgar(v, &JrgType::I128);
+                let (w, tak) = self.lajur_128(v);
                 let f = self.fresh("vkf.");
-                self.emit(format!("{} = sitofp i128 {} to {}", f, w.text, lajur.llvm_ty()));
+                self.emit(format!("{} = {} i128 {} to {}", f, if tak { "uitofp" } else { "sitofp" }, w.text, lajur.llvm_ty()));
                 let kembali = self.fresh("vkb.");
-                let sufiks = if j.lebar == 32 { "f32" } else { "f64" };
-                self.ensure_extern(&format!("declare i128 @llvm.fptosi.sat.i128.{0}({1})", sufiks, lajur.llvm_ty()),
-                    &format!("llvm.fptosi.sat.i128.{}", sufiks));
-                self.emit(format!("{} = call i128 @llvm.fptosi.sat.i128.{}({} {})", kembali, sufiks, lajur.llvm_ty(), f));
-                let c = self.fresh("vkc.");
-                self.emit(format!("{} = icmp ne i128 {}, {}", c, kembali, w.text));
+                let balik = format!("llvm.{}.sat.i128.{}", if tak { "fptoui" } else { "fptosi" },
+                    if j.lebar == 32 { "f32" } else { "f64" });
+                self.ensure_extern(&format!("declare i128 @{}({})", balik, lajur.llvm_ty()), &balik);
+                self.emit(format!("{} = call i128 @{}({} {})", kembali, balik, lajur.llvm_ty(), f));
+                // Baliknya jenuh, jadi 2^127/2^128 (hasil membulatkan `i128`/`u128` terbesar) ditolak dari batasnya.
+                let batas = match (tak, j.lebar) {
+                    (false, _) => "0x47E0000000000000",
+                    (true, 32) => "0x7FF0000000000000",
+                    (true, _) => "0x47F0000000000000",
+                };
+                let (beda, luar, c) = (self.fresh("vkc."), self.fresh("vkc."), self.fresh("vkc."));
+                self.emit(format!("{} = icmp ne i128 {}, {}", beda, kembali, w.text));
+                self.emit(format!("{} = fcmp oge {} {}, {}", luar, lajur.llvm_ty(), f, batas));
+                self.emit(format!("{} = or i1 {}, {}", c, beda, luar));
                 let apa = simd::apa_tak_tepat(PENANDA);
                 self.gagal_bila(&c, |cg| cg.panik_lajur(nama, ke, &apa, Some(&w)));
                 f
             }
             (t, Isi::Bulat | Isi::TakBertanda) if t.is_int() => {
-                let w = self.coerce_longgar(v, &JrgType::I128);
+                let (w, tak) = self.lajur_128(v);
                 let (lo, hi): (i128, i128) = if j.isi == Isi::Bulat {
                     (-(1i128 << (j.lebar - 1)), (1i128 << (j.lebar - 1)) - 1)
                 } else { (0, if j.lebar == 64 { u64::MAX as i128 } else { (1i128 << j.lebar) - 1 }) };
                 let (a, b, c) = (self.fresh("vkl."), self.fresh("vkh."), self.fresh("vkc."));
-                self.emit(format!("{} = icmp slt i128 {}, {}", a, w.text, lo));
-                self.emit(format!("{} = icmp sgt i128 {}, {}", b, w.text, hi));
+                if tak { self.emit(format!("{} = icmp ult i128 {}, 0", a, w.text)); }
+                else { self.emit(format!("{} = icmp slt i128 {}, {}", a, w.text, lo)); }
+                self.emit(format!("{} = icmp {} i128 {}, {}", b, if tak { "ugt" } else { "sgt" }, w.text, hi));
                 self.emit(format!("{} = or i1 {}, {}", c, a, b));
                 let apa = simd::apa_di_luar(j, PENANDA);
                 self.gagal_bila(&c, |cg| cg.panik_lajur(nama, ke, &apa, Some(&w)));
@@ -177,8 +191,8 @@ impl Codegen {
                 let (lo, hi) = self.split_i128(w);
                 self.ensure_extern("declare void @jrg_panic_sisip_bulat(ptr, i64, i64, i64, i32, ptr, i64) cold noreturn",
                     "jrg_panic_sisip_bulat");
-                self.emit(format!("call void @jrg_panic_sisip_bulat(ptr {}, i64 {}, i64 {}, i64 {}, i32 0, ptr {}, i64 {})",
-                    dp, dl, lo, hi, bp, bl));
+                self.emit(format!("call void @jrg_panic_sisip_bulat(ptr {}, i64 {}, i64 {}, i64 {}, i32 {}, ptr {}, i64 {})",
+                    dp, dl, lo, hi, u8::from(w.ty.is_unsigned_int()), bp, bl));
                 self.terminate("unreachable".to_string());
             }
             None => {

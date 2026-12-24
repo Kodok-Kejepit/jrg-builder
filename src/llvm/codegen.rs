@@ -53,6 +53,8 @@ pub struct CodegenOptions {
     /// `+ - * /` dan bandingan `f128` lewat `fadd fp128` dkk. (`__addtf3` compiler-rt/libgcc) — cuma sasaran yang pasti
     /// punya builtins TF (Linux/Android x86_64/aarch64, wasm32, `--bebas`); lainnya `pecahan128.c`.
     pub fp128_bawaan: bool,
+    /// `-g`: instruksi dan kepala fungsi ditandai tempatnya untuk `debug::isi_debug`.
+    pub debug: bool,
     /// N3 (rencana-rilis-nol-overhead): Linux/Android native — panggilan rekursif tidak menulis `jrg_rekursi`; fungsinya
     /// di seksi `jrgrek` + tabel `jrg_rek_fungsi`, dan penjaga sinyal mencari fungsinya dari alamat di stack yang meluap.
     pub rekursi_tabel: bool,
@@ -374,7 +376,9 @@ pub struct Codegen {
 
     /// Slot kapasitas tiap variabel yang pernah ditumbuhkan di tempat: slot variabel -> slot
     /// `{ pemilik, kap }`. Lihat `codegen_tumbuh.rs`.
-    pub(crate) kap_tumbuh: HashMap<String, String>,
+    /// Slot `let f = |..| ..` yang menulis tangkapannya (`codegen_arena_penjaga`).
+    pub(crate) closure_penulis: HashMap<String, std::rc::Rc<super::codegen_arena_penjaga::ClosurePenulis>>,
+    pub(crate) kap_tumbuh: std::collections::BTreeMap<String, String>,
     /// Penjaga pemulihan arena: tipe lokal badan loop dari anotasinya (`var a: []int`) — lokal itu belum ada saat
     /// badannya diperiksa. `None` = nama itu dideklarasikan dengan tipe berbeda (tidak diketahui).
     pub(crate) tipe_lokal_badan: HashMap<String, Option<JrgType>>,
@@ -423,6 +427,8 @@ pub struct Codegen {
     /// Nama yang disebut di dalam closure fungsi ini (bagian `tangkapan` yang bisa ditulis lewat panggilan).
     pub(crate) ditangkap_closure: std::collections::HashSet<String>,
     pub(crate) lit_milik: bool,
+    /// Kotak berikutnya cuma dibaca (`kotak_pinjam`): isi buramnya tidak disalin.
+    pub(crate) kotak_dibaca: bool,
     /// `x = E::V(.., x, ..)` (juga lewat `Some(..)`, literal struct, varian ber-field): nama yang dipindahkan dan span
     /// konstruktor yang boleh memakainya (ekspresi dan fungsinya: jalur `E::V(..)` diturunkan dengan span JALURNYA); `ktor_terpakai` dinyalakan konstruktor yang memakainya (#1386).
     pub(crate) ktor_pindah: Option<(String, [Span; 2])>,
@@ -601,7 +607,8 @@ impl Codegen {
             jembatan_cadangan: false,
             pakai_sama_buram: false,
             pakai_aritas_buram: false,
-            kap_tumbuh: HashMap::new(),
+            closure_penulis: HashMap::new(),
+            kap_tumbuh: std::collections::BTreeMap::new(),
             tipe_lokal_badan: HashMap::new(),
             opsi_tertunda: Default::default(),
             anotasi_tertunda: Default::default(),
@@ -623,6 +630,7 @@ impl Codegen {
             elemen_pindah: None,
             ditangkap_closure: std::collections::HashSet::new(),
             lit_milik: false,
+            kotak_dibaca: false,
             ktor_pindah: None,
             ktor_terpakai: false,
             urut_untuk_sort: None,
@@ -742,9 +750,25 @@ impl Codegen {
 
     // ── instruction emission / block management ────────────────────────
 
+    /// `-g`: tempelkan tempat ekspresi yang sedang diturunkan sebagai komentar IR; tanpa `-g` tidak dipanggil.
+    fn tandai(&self, baris: &mut String) {
+        let Some(sp) = self.span_kini else { return };
+        if Some(self.unit_kini) == self.unit_lapis || (sp.lo.0 == 0 && sp.hi.0 == 0) || sp.hi.0 < sp.lo.0 { return; }
+        baris.push_str(&super::debug::tanda(sp.lo.0, self.unit_berkas.get(self.unit_kini).copied().unwrap_or(0)));
+    }
+
+    /// `-g`: komentar kepala fungsi untuk `debug::isi_debug`; kosong tanpa `-g`.
+    pub(crate) fn kepala_debug(&self, nama: &str, sp: Option<Span>) -> String {
+        if !self.options.debug { return String::new(); }
+        let sp = sp.filter(|s| Some(self.unit_kini) != self.unit_lapis && s.hi.0 > s.lo.0);
+        super::debug::kepala(&crate::ruang_tipe::bersih(nama),
+            sp.map(|s| (s.lo.0, self.unit_berkas.get(self.unit_kini).copied().unwrap_or(0))))
+    }
+
     pub fn emit(&mut self, line: impl Into<String>) {
         if self.terminated { return; }
-        let line = line.into();
+        let mut line = line.into();
+        if self.options.debug { self.tandai(&mut line); }
         // Panggilan panik (selalu di blok dingin) didahului nomor situsnya, supaya galatnya berlokasi.
         // Panik tanpa situs (lapis, `defer`, `?` di `main`) menolkan situsnya: tidak mewarisi panggilan lama.
         if self.warisi_situs { self.cur_lines.push(format!("  {}", line)); return; }
@@ -796,7 +820,9 @@ impl Codegen {
 
     pub fn terminate(&mut self, line: impl Into<String>) {
         if self.terminated { return; }
-        self.cur_lines.push(format!("  {}", line.into()));
+        let mut line = line.into();
+        if self.options.debug { self.tandai(&mut line); }
+        self.cur_lines.push(format!("  {}", line));
         self.terminated = true;
     }
 
@@ -867,23 +893,27 @@ impl Codegen {
         let lebar = |t: &str| -> Option<u64> { Some(match t { "i8" | "i1" => 1, "i16" => 2, "i32" | "float" => 4,
             "i64" | "double" | "ptr" => 8, "i128" | "fp128" => 16, _ => return None }) };
         let baris: Vec<&str> = body.lines().collect();
+        // Penanda posisi `-g` (` ;@lo:berkas`) bukan bagian operan; yang ikut memcpy penanda milik `store`-nya.
+        let pisah = |l: &str| l.split_once(" ;@").map_or((l.to_string(), String::new()), |(k, t)| (k.to_string(), format!(" ;@{}", t)));
         let mut keluar = String::with_capacity(body.len());
         let mut ganti = false;
         let mut i = 0;
         while i < baris.len() {
             let parsed = (|| {
-                let (x, kanan) = baris[i].trim_start().split_once(" = load [")?;
+                if !baris[i].contains(" = load [") { return None; }
+                let (muat, simpan) = (pisah(baris[i].trim_start()).0, pisah(baris.get(i + 1)?.trim_start()));
+                let (x, kanan) = muat.split_once(" = load [")?;
                 let (ty, src) = kanan.split_once("], ptr ")?;
                 let (n, el) = ty.split_once(" x ")?;
                 let byte = n.parse::<u64>().ok()? * lebar(el)?;
-                let dst = baris.get(i + 1)?.trim_start().strip_prefix(&format!("store [{}] {}, ptr ", ty, x))?;
+                let dst = simpan.0.strip_prefix(&format!("store [{}] {}, ptr ", ty, x))?;
                 let dipakai = body.match_indices(x).filter(|(k, _)| {
                     !body[k + x.len()..].starts_with(|c: char| c.is_alphanumeric() || c == '.' || c == '_')
                 }).count();
-                (byte >= 256 && dipakai == 2 && !src.contains(',') && !dst.contains(',')).then(|| (byte, src.to_string(), dst.to_string()))
+                (byte >= 256 && dipakai == 2 && !src.contains(',') && !dst.contains(',')).then(|| (byte, src.to_string(), dst.to_string(), simpan.1.clone()))
             })();
-            if let Some((byte, src, dst)) = parsed {
-                keluar.push_str(&format!("  call void @llvm.memcpy.p0.p0.i64(ptr {}, ptr {}, i64 {}, i1 false)\n", dst, src, byte));
+            if let Some((byte, src, dst, tanda)) = parsed {
+                keluar.push_str(&format!("  call void @llvm.memcpy.p0.p0.i64(ptr {}, ptr {}, i64 {}, i1 false){}\n", dst, src, byte, tanda));
                 ganti = true;
                 i += 2;
                 continue;

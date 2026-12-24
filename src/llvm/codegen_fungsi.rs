@@ -319,8 +319,9 @@ impl Codegen {
             self.rekursi_fungsi.push((mangled.to_string(), rek));
             " section \"jrgrek\""
         } else { "" };
+        let kepala = self.kepala_debug(&decl.name, Some(decl.span));
         let def = format!(
-            "define {} {} @{}({}) local_unnamed_addr nounwind{} {{\n{}}}\n",
+            "define {} {} @{}({}) local_unnamed_addr nounwind{} {{\n{kepala}{}}}\n",
             linkage,
             ret_spelling,
             llvm_quoted_ident(mangled),
@@ -424,7 +425,7 @@ impl Codegen {
                 Some(e) => {
                     let val = self.codegen_expr(e, want.as_ref())
                         .map_err(|e| super::galat::beri_span_bila_kosong(e, v.span))?;
-                    let val = self.ambil_milik(e, val)?;
+                    let val = self.milik_sebagai(e, val, want.as_ref())?;
                     match &want {
                         Some(t) => self.coerce(&val, t),
                         None => val,
@@ -474,7 +475,7 @@ impl Codegen {
                     // Skalar tingkat modul yang tipenya berganti.
                     lain if super::infer::skalar_global_bentrok(self, &v.name, lain) =>
                         JrgType::Any,
-                    lain @ JrgType::Dict(_) => super::infer::dict_global_ditulis(self, &v.name, lain)
+                    lain @ (JrgType::Dict(_) | JrgType::DictCampur(_)) => super::infer::dict_global_ditulis(self, &v.name, lain)
                         .unwrap_or_else(|| lain.clone()),
                     lain => lain.clone(),
                 },

@@ -64,10 +64,27 @@ CAMPUR = """
 fn campur(k: int) -> dict { EF += 1
     return {"a": [k, k + 1, 7], "n": k, "t": "teks", "d": {"x": [k], "y": 2}} }"""
 
+URUT = """var UA: []int = [1, 2]
+var UB: [][]int = [[1, 2], [3]]
+var UD: dict<string, []int> = {"x": [1, 2]}
+var US: S = S { n: 1, xs: [1, 2], t: "u" }
+fn u_a() -> int { UA[0] += 100
+    return UA[0] }
+fn u_b() -> int { UB[0][0] += 100
+    return UB[0][0] }
+fn u_d() -> int { UD["x"][0] += 100
+    return UD["x"][0] }
+fn u_s() -> int { US.xs[0] += 100
+    US.n += 1
+    return US.xs[0] }
+fn pas(a, b) { return (a, b) }"""
+
 
 class Pembuat:
-    def __init__(self, benih):
+    def __init__(self, benih, bayang=0.0, urut=0.0):
         self.r = random.Random(benih)
+        self.bayang = bayang    # peluang tiap pengikat memakai nama yang sudah terlihat; 0 = keluaran benih lama tetap
+        self.urut = urut        # peluang pernyataan `urutan` (dibaca lalu ditulis di ekspresi yang sama); 0 = seperti dulu
         self.no = 0
         self.fungsi = []        # (nama, [tipe param], tipe hasil)
         self.modul = []         # (nama, tipe, bisa ditulis)
@@ -84,6 +101,14 @@ class Pembuat:
     def baru(self, awal):
         self.no += 1
         return f"{awal}{self.no}"
+
+    def pengikat(self, awal, kecuali=()):
+        """Nama untuk pengikat baru: biasanya segar, dengan `--bayang` sering nama yang sudah terlihat."""
+        if self.bayang and self.ada(self.bayang):
+            lama = [n for n in self.terlihat() if n not in kecuali]
+            if lama:
+                return self.r.choice(lama)
+        return self.baru(awal)
 
     def ada(self, p):
         return self.r.random() < p
@@ -359,7 +384,7 @@ class Pembuat:
     def deklarasi(self):
         t = self.r.choice(self.tipe)
         x = self.simpan(t, 3)
-        n = self.baru("v")
+        n = self.pengikat("v")
         lama = [m for m, (_, _, i) in self.terlihat().items() if i < self.awal_blok]
         if lama and self.ada(0.2):
             n = self.r.choice(lama)     # membayangi nama luar, biasanya dengan tipe lain
@@ -418,6 +443,40 @@ class Pembuat:
         self.lingkup.append((k, "[]int", False))
         return h
 
+    def terbungkus(self, m, d):
+        """`m` di dalam bungkus acak yang masih menunjuk penyangganya."""
+        if d <= 0:
+            return m
+        x = self.terbungkus(m, d - 1)
+        x = f"({x})" if x[0] == "{" else x      # `{ {"x": 1} }` bukan blok berisi dict
+        return self.r.choice([f"[{x}]", f"({x}, 1)", f"Some({x})", f"(EF >= 0 $ {x} : {x})", f"{{ {x} }}", f'{{"x": {x}}}',
+                              f"[{x}].last()", f"[{x}][0]", f"[{x}, {x}][0:1]", f"dict::values({{\"y\": {x}}})", f"[{x}].map(|v| v)",
+                              f"(if EF >= 0 {{ {x} }} else {{ {x} }})", f'[({x}, 1), "z"]', f'{{"p": Some({x}), "q": 1}}', x])
+
+    def urutan(self):
+        """Nilai yang sudah dibaca tidak boleh ikut berubah saat ekspresi sesudahnya menulis asalnya (#1573, #1564)."""
+        if self.ada(0.25):
+            n = self.baru("b")
+            awal = self.r.choice(['{"a": 1, "b": 2}', '{"a": 1, "b": "t"}', '{"a": {"p": 1, "q": "r"}, "b": [1, 2]}'])
+            kanan = lambda: self.r.choice([n, f"len({n})", f'{n}["a"]', f"[{n}]", f"({n}, 1)", f"dict::keys({n})"])
+            return [f"var {n} = {awal}"] + [f'{n}["{self.r.choice("abcz")}"] = {kanan()}' for _ in range(2)] + [f"wok({n}, len({n}))"]
+        if self.ada(0.2):       # dikotakkan, dibuka, lalu ditulis (#1574)
+            b, k, v = self.baru("b"), self.baru("k"), self.r.randint(1, 99)
+            t, asal, tulis, efek = self.r.choice([("S", "US", ".xs[0]", "u_s()"), ("([]int, int)", "(UA, 1)", ".0[0]", "u_a()"),
+                                                  ("K", 'K { s: US, d: {"k": 1}, o: None, ys: UB }', ".ys[0][0]", "u_b()")])
+            return [f'let {b} = [{asal}, "z"]', f"wok({efek}, {b})", f"var {k}: {t} = {b}[0]", f"{k}{tulis} = {v}", f"wok({b}, {k})"]
+        m, w = self.r.choice([("UA", "u_a()"), ("UB", "u_b()"), ("UD", "u_d()"), ("US", "u_s()"), ("US.xs", "u_s()")])
+        kepala = []
+        if m == "UA" and self.ada(0.4):
+            m, w = self.baru("u"), self.baru("c")
+            kepala = [f"var {m} = l_ai([1, 2])", f"let {w} = || {{ {m}[0] += 100\n{m}[0] }}"]
+            w += "()"
+        x, y = (self.terbungkus(m, self.r.randint(0, 2)) for _ in range(2))
+        return kepala + [self.r.choice([
+            f"wok(({x}, {w}))", f"wok(pas({x}, {w}))", f"wok([{x}] == [{x}], ({y}, {w}, {x}))", f"wok(({w}, {x}, {w}, {y}))",
+            f'wok({{"a": pas({x}, {w}), "b": pas({y}, {w})}})', f"wok(str({x}) + str({w}) + str({y}))",
+            f"let {self.baru('u')} = (Some({x}), {w})", f"wok(({m}, {w}).0 == {m}, ({x}, {w}))"])]
+
     def cetak(self):
         t = self.r.choice(self.tipe)
         return [f"wok({', '.join(self.e(x, 2) for x in self.r.choices([t] + T_DASAR, k=self.r.randint(1, 2)))})"]
@@ -445,20 +504,20 @@ class Pembuat:
             return self.tugas()
         self.dalam_loop += 1
         k = len(self.lingkup)
-        i = self.baru("i")
+        i = self.pengikat("i")
         b = self.r.random()
         if b < 0.4:
             kepala = f"for {i} in 0..{self.r.randint(1, 5)} {{"
             self.lingkup.append((i, "int", False))
         elif b < 0.8:
             t, el = self.r.choice([("[]int", "int"), ("[][]int", "[]int"), ("[]S", "S"), ("[]string", "string")])
-            x = self.baru("x")
+            x = self.pengikat("x", (i,))
             sumber = self.e(t, 1)
             kepala = f"for {i}, {x} in ({sumber}) {{"
             self.lingkup += [(i, "int", False), (x, el, True)]
         else:
             t = self.e("dict<string, int>", 1)
-            x = self.baru("x")
+            x = self.pengikat("x", (i,))
             kepala = f"for {i}, {x} in ({t}) {{"
             self.lingkup += [(i, "string", False), (x, "int", True)]
         isi = self.blok(self.r.randint(1, 4), d - 1)
@@ -471,13 +530,13 @@ class Pembuat:
     def cocok(self, d):
         """`match` yang mengikat payload berpenyangga lalu menulisinya."""
         if self.ada(0.5):
-            q = self.baru("q")
+            q = self.pengikat("q")
             kepala = f"match ({self.e('Option<[]int>', 2)}) {{ Some({q}) => {{"
             self.lingkup.append((q, "[]int", True))
             isi = self.blok(2, d - 1)
             self.lingkup.pop()
             return [[kepala, isi, "}, None => {} }"]]
-        q = self.baru("q")
+        q = self.pengikat("q")
         kepala = f"match ({self.e('P', 2)}) {{ P::Isi({q}) => {{"
         self.lingkup.append((q, "[]int", True))
         isi = self.blok(2, d - 1)
@@ -487,7 +546,7 @@ class Pembuat:
     def buat_closure(self, d):
         n = self.baru("c")
         t, hasil = self.r.choice(["int", "[]int", "S"]), self.r.choice(["int", "[]int", "string", "S"])
-        x = self.baru("a")
+        x = self.pengikat("a")
         k, lama = len(self.lingkup), self.dalam_loop
         luar, self.closure = self.closure, []   # tidak memanggil closure lain: kedalamannya terbatas
         self.lingkup.append((x, t, True))
@@ -500,6 +559,8 @@ class Pembuat:
         return [[f"let {n} = {'move ' if self.ada(0.2) else ''}|{x}: {t}| {{", isi, "}"]]
 
     def p(self, d):
+        if self.urut and self.ada(self.urut):
+            return self.urutan()
         b = self.r.random()
         if b < 0.25: return self.deklarasi()
         if b < 0.52: return self.tugas()
@@ -518,7 +579,9 @@ class Pembuat:
     # ── program ──────────────────────────────────────────────────────────
     def buat_fungsi(self):
         n, hasil = self.baru("f"), self.r.choice(self.tipe)
-        par = [(self.baru("p"), self.r.choice(self.tipe), True) for _ in range(self.r.randint(0, 3))]
+        par = []
+        for _ in range(self.r.randint(0, 3)):
+            par.append((self.pengikat("p", [a for a, _, _ in par]), self.r.choice(self.tipe), True))
         self.lingkup, self.closure = list(par), []
         k = self.r.randint(2, 6)
         isi = []
@@ -535,6 +598,8 @@ class Pembuat:
         self.efek = self.ada(0.4)
         impl = re.sub(r"^(fn l_\w+\(.*\{) return a \}", r"\1 EF += 1\n    return a }", IMPL, flags=re.M) if self.efek else IMPL
         pohon = ["package main", KEPALA, impl + CAMPUR, "var EF = 0"]
+        if self.urut:
+            pohon.append(URUT)
         for _ in range(self.r.randint(2, 5)):
             t = self.r.choice(self.tipe)
             n = self.baru("G")

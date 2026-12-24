@@ -389,8 +389,9 @@ impl Codegen {
         self.pancarkan_diam();
 
         let badan = self.take_function_body();
+        let kepala = self.kepala_debug("<closure>", Some(body.span()));
         self.tambah_definisi(format!(
-            "define internal {} @{}({}) local_unnamed_addr nounwind {{\n{}}}\n",
+            "define internal {} @{}({}) local_unnamed_addr nounwind {{\n{kepala}{}}}\n",
             ret.llvm_ret_ty(), super::mangle::llvm_quoted_ident(nama), sig.join(", "), badan));
         self.selesai_fungsi_kosong();
         self.tangkap_masuk = masuk_lama;

@@ -64,7 +64,7 @@ impl Codegen {
 
     fn kirim_ke(&mut self, cv: &Val, ety: &JrgType, val: &Expr) -> Result<String, String> {
         let vv = self.codegen_expr(val, Some(ety))?;
-        let vv = self.ambil_milik(val, vv)?;
+        let vv = self.milik_sebagai(val, vv, Some(ety))?;
         let vv = self.coerce(&vv, ety);
         if vv.ty != *ety {
             return Err(format!("nilai bertipe `{}` tidak bisa dikirim ke `{}`", vv.ty.display_name(), cv.ty.display_name()));

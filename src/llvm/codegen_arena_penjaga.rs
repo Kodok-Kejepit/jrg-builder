@@ -30,6 +30,11 @@ struct Pindai {
     /// `ns::item` di posisi nilai.
     jalur: Vec<Vec<String>>,
     closure: Vec<(Vec<FnParam>, Expr)>,
+    /// Closure `let f = |..| ..` yang menulis lokal pembungkusnya dan cuma pernah DIPANGGIL langsung dengan namanya (`f(..)`):
+    /// ia tidak pernah jadi nilai, jadi tulisannya diperiksa di tiap loop yang memanggilnya (`panggilan_langsung_bersih`).
+    langsung: Vec<(Vec<FnParam>, Expr)>,
+    /// Nama yang disebut di badan `spawn` dan `defer`: jalannya bukan di tempat ia ditulis.
+    tertunda: HashSet<String>,
     /// Nama yang diikat (parameter, `let`/`var`, variabel `for`, pola) per lingkup leksikal, urut tulis: nama di posisi
     /// nilai cuma lokal kalau terikat di lingkup yang AKTIF di titik itu (dulu satu himpunan datar — `let f` di blok anak
     /// membuat fungsi `f` di luarnya lolos tanpa diperiksa).
@@ -74,9 +79,29 @@ impl Pindai {
 
     fn blok(&mut self, b: &Block) {
         self.dalam(|t| {
-            for s in &b.stmts { t.stmt(s); }
+            for (i, s) in b.stmts.iter().enumerate() {
+                let ke = t.closure.len();
+                let langsung = t.closure_langsung(s, &b.stmts[i + 1..], b.tail.as_deref());
+                t.stmt(s);
+                // Closure terluarnya dicatat lebih dulu dari yang bersarang di dalamnya.
+                if langsung { let c = t.closure.remove(ke); t.langsung.push(c); }
+            }
             if let Some(x) = &b.tail { t.expr(x, false); }
         })
+    }
+
+    /// `let f = |..| ..` yang tulisannya cuma ke lokal yang terlihat di sini, dan sesudahnya cuma dipanggil `f(..)` di badan yang
+    /// sama (bukan nilai, bukan di closure, `spawn`, `defer`, atau `fn` bersarang) tanpa pernah dibayangi.
+    fn closure_langsung(&self, s: &Stmt, sisa: &[Stmt], ekor: Option<&Expr>) -> bool {
+        let Some((n, params, body)) = let_closure(s) else { return false };
+        let mut t = Tulisan::baru(params);
+        t.expr(body);
+        if t.luar || t.nama.is_empty() || !t.nama.iter().all(|x| self.lokal(x)) { return false; }
+        let mut p = Pindai::default();
+        for s in sisa { p.stmt(s); }
+        if let Some(x) = ekor { p.expr(x, false); }
+        !p.terlarang && !p.nilai.contains(&n) && !p.semua.contains(&n) && !p.tertunda.contains(&n)
+            && p.closure.iter().chain(&p.langsung).all(|(_, b)| !crate::interpreter::capture::names_mentioned(b).contains(&n))
     }
 
     fn stmt(&mut self, s: &Stmt) {
@@ -102,10 +127,10 @@ impl Pindai {
             Stmt::Loop(l) => self.blok(&l.body),
             Stmt::Match(m) => { self.expr(&m.scrutinee, false); for a in &m.arms { self.lengan(a); } }
             Stmt::Return(r) => { for e in &r.values { self.expr(e, false); } }
-            Stmt::Defer(d) => self.expr(&d.expr, false),
+            Stmt::Defer(d) => { self.tertunda.extend(crate::interpreter::capture::names_mentioned(&d.expr)); self.expr(&d.expr, false) }
             Stmt::Block(b) => self.blok(b),
             // `fn` bersarang: badannya tidak ikut diperiksa di tempat lain, jadi nilainya tidak bisa dijamin.
-            Stmt::Spawn(p) => self.blok(&p.body),
+            Stmt::Spawn(p) => { crate::interpreter::capture::kumpul_nama_blok(&p.body, &mut self.tertunda); self.blok(&p.body) }
             Stmt::Select(_) | Stmt::Fn(_) | Stmt::Error(_) => self.terlarang = true,
             Stmt::Break(_) | Stmt::Continue(_) => {}
         }
@@ -210,11 +235,26 @@ impl Pindai {
 /// Tulisan closure ke nama di LUAR dirinya. Deklarasi dilacak per lingkup dan urut tulis (`let x` di blok anak tidak
 /// melindungi `x = ..` di luarnya — AGI-20261215-01), dan tiap bentuk ekspresi ditelusuri; yang tidak dikenal dianggap
 /// menulis ke luar, jadi kesalahan penjaga ini menolak pemulihan, tidak pernah meloloskan nilai berumur putaran.
-struct Tulisan { luar: bool, lingkup: Vec<HashSet<String>> }
+struct Tulisan {
+    luar: bool,
+    /// Nama luar yang ditulis; `luar` untuk tulisan yang sasarannya tidak dikenal.
+    nama: HashSet<String>,
+    lingkup: Vec<HashSet<String>>,
+}
+
+/// `let f = |..| ..` yang tidak bisa ditugasi ulang dan bukan `move`: nama, parameter, badan.
+fn let_closure(s: &Stmt) -> Option<(String, &[FnParam], &Expr)> {
+    let Stmt::Let(l) = s else { return None };
+    let (false, Expr::Closure { params, body, is_move: false, .. }) = (l.is_mut, &*l.init) else { return None };
+    Some((super::codegen::pattern_simple_name(&l.pattern)?, params, body))
+}
+
+/// Closure lokal yang menulis tangkapannya: badannya dan slot tiap tangkapan saat ia dibuat.
+pub(crate) struct ClosurePenulis { params: Vec<FnParam>, body: Expr, slot: HashMap<String, String> }
 
 impl Tulisan {
     fn baru(params: &[FnParam]) -> Self {
-        let mut t = Tulisan { luar: false, lingkup: vec![HashSet::new()] };
+        let mut t = Tulisan { luar: false, nama: HashSet::new(), lingkup: vec![HashSet::new()] };
         for p in params { t.ikat(&p.pattern); }
         t
     }
@@ -259,7 +299,7 @@ impl Tulisan {
                     loop {
                         match x {
                             Expr::Field { obj, .. } | Expr::Index { obj, .. } => x = obj,
-                            Expr::Ident(n, _) => { if n != "_" && !self.lokal(n) { self.luar = true; } break; }
+                            Expr::Ident(n, _) => { if n != "_" && !self.lokal(n) { self.nama.insert(n.clone()); } break; }
                             _ => { self.luar = true; break; }
                         }
                     }
@@ -469,6 +509,12 @@ impl Codegen {
     pub(crate) fn pasti_mengalokasi(&self, b: &Block) -> bool {
         let mut p = Pindai::default();
         p.blok(b);
+        for n in &p.panggil {
+            let Some(c) = self.lookup_local(n).and_then(|(slot, _)| self.closure_penulis.get(&slot)) else { continue };
+            let mut q = Pindai::default();
+            q.expr(&c.body, false);
+            if q.alok { return true; }
+        }
         let mut antre = vec![(self.unit_kini, p)];
         let mut sudah: HashSet<String> = HashSet::new();
         while let Some((u, p)) = antre.pop() {
@@ -489,6 +535,44 @@ impl Codegen {
             }
         }
         false
+    }
+
+    /// Catat `let f = |..| ..` yang baru diikat kalau ia menulis tangkapannya.
+    pub(crate) fn catat_closure_penulis(&mut self, l: &LetStmt) {
+        let (false, Expr::Closure { params, body, is_move: false, .. }) = (l.is_mut, &*l.init) else { return };
+        let Some((ptr, _)) = super::codegen::pattern_simple_name(&l.pattern).and_then(|n| self.lookup_local(&n)) else { return };
+        let mut t = Tulisan::baru(params);
+        t.expr(body);
+        if t.nama.is_empty() { return; }
+        let slot = crate::interpreter::capture::names_mentioned(body).into_iter()
+            .filter_map(|n| self.lookup_local(&n).map(|(s, _)| (n, s))).collect();
+        self.closure_penulis.insert(ptr, std::rc::Rc::new(ClosurePenulis { params: params.clone(), body: (**body).clone(), slot }));
+    }
+
+    /// `f(..)` atas closure lokal yang menulis tangkapannya: badannya diperiksa seperti ditulis di tempat, jadi lokal yang
+    /// ditulisnya ikut dibawa loop ini. Tiap nama yang disebutnya wajib berarti hal yang sama di sini dan saat ia dibuat.
+    pub(crate) fn panggilan_langsung_bersih(&mut self, n: &str, c: &ClosurePenulis) -> bool {
+        if self.tipe_lokal_badan.contains_key(n) || !self.penjaga_program() { return false; }
+        let param: HashSet<String> = c.params.iter().filter_map(|p| super::codegen::pattern_simple_name(&p.pattern)).collect();
+        for x in crate::interpreter::capture::names_mentioned(&c.body) {
+            if param.contains(&x) { continue; }
+            if self.tipe_lokal_badan.contains_key(&x) || self.lookup_local(&x).map(|(s, _)| s).as_ref() != c.slot.get(&x) {
+                super::codegen_arena::catat_pulih(|| format!("closure `{}`: `{}` dibayangi di sini", n, x));
+                return false;
+            }
+        }
+        let nama = self.nama_badan_closure(&c.params, &c.body, false);
+        let lama = std::mem::replace(&mut self.tipe_lokal_badan, nama);
+        let r = self.expr_bersih(&c.body);
+        self.tipe_lokal_badan = lama;
+        r
+    }
+
+    /// Closure yang DIBUAT di badan yang diperiksa: tulisannya tidak boleh mengenai lokal di luar badan itu.
+    pub(crate) fn closure_di_badan_bersih(&mut self, params: &[FnParam], body: &Expr) -> bool {
+        let mut t = Tulisan::baru(params);
+        t.expr(body);
+        t.nama.iter().all(|n| self.lookup_local(n).is_none()) && self.penjaga_program()
     }
 
     fn hitung_penjaga(&mut self) -> bool {
@@ -539,6 +623,7 @@ impl Codegen {
                 p.nilai.iter().all(|n| { let b = cg.nilai_nama_aman(n); if !b { super::codegen_arena::catat_pulih(|| format!("penjaga: nilai `{}` (unit {})", n, u)); } b })
                     && p.jalur.iter().all(|j| { let b = cg.nilai_jalur_aman(j); if !b { super::codegen_arena::catat_pulih(|| format!("penjaga: jalur {:?} (unit {})", j, u)); } b })
                     && p.closure.iter().all(|(ps, b)| { let k = cg.closure_aman(ps, b); if !k { super::codegen_arena::catat_pulih(|| format!("penjaga: closure (unit {})", u)); } k })
+                    && p.langsung.iter().all(|(ps, b)| cg.badan_closure_bersih(ps, b))
             });
             if !ok { return false; }
         }
@@ -594,7 +679,12 @@ impl Codegen {
     fn closure_aman(&mut self, params: &[FnParam], body: &Expr) -> bool {
         let mut t = Tulisan::baru(params);
         t.expr(body);
-        if t.luar { return false; }
+        if t.luar || !t.nama.is_empty() { return false; }
+        self.badan_closure_bersih(params, body)
+    }
+
+    /// Badan closure yang nama bebasnya milik fungsi yang tidak sedang diturunkan.
+    fn badan_closure_bersih(&mut self, params: &[FnParam], body: &Expr) -> bool {
         let nama = self.nama_badan_closure(params, body, true);
         let lama = std::mem::replace(&mut self.tipe_lokal_badan, nama);
         let r = self.expr_bersih(body);

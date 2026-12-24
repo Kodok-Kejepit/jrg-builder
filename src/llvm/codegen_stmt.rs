@@ -180,7 +180,7 @@ impl Codegen {
             && expected.as_ref().map_or(true, |t| *t == v.ty))
             .and_then(|n| self.sumber_bagi_nilai(&l.init, &v.ty).map(|b| (n, b)));
         // Nama baru = pemilik baru. Lihat `ambil_milik`.
-        let v = if bagi.is_some() { v } else { self.ambil_milik(&l.init, v)? };
+        let v = if bagi.is_some() { v } else { self.milik_sebagai(&l.init, v, lebih.as_ref().or(expected.as_ref()))? };
         // Anotasi struct induk atas nilai struct turunan tidak memotongnya: acuan menyimpan nilai aslinya (AGI-20261120-22).
         let expected = if lebih.is_some() { lebih } else { expected.filter(|t| !self.turunan_dari(&v.ty, t)) };
         let final_ty = expected.unwrap_or(v.ty.clone());
@@ -193,6 +193,7 @@ impl Codegen {
         if let (false, Expr::Closure { params, .. }, Some(n)) = (l.is_mut, &*l.init, pattern_simple_name(&l.pattern)) {
             if let Some((ptr, _)) = self.lookup_local(&n) { self.param_closure.insert(ptr, params.clone()); }
         }
+        self.catat_closure_penulis(l);
         if let (Some(t), Some(n)) = (typeof_pasti, pattern_simple_name(&l.pattern)) {
             if let Some((ptr, _)) = self.lookup_local(&n) { self.typeof_lokal.insert(ptr, t); }
         }
@@ -221,7 +222,7 @@ impl Codegen {
                 if warisan { hasil } else if sama_tipe && self.akan_berbendera(&v.name, &hasil.ty) && self.sumber_bagi_nilai(e, &hasil.ty).is_some() {
                     hasil
                 } else {
-                    self.ambil_milik(e, hasil)?
+                    self.milik_sebagai(e, hasil, lebih.as_ref().or(expected.as_ref()))?
                 }
             }
             None => {
@@ -443,8 +444,22 @@ impl Codegen {
         if let Expr::Field { obj, .. } | Expr::Index { obj, .. } = e {
             if self.tipe_jalur(obj).is_some_and(|t| Self::nama_handle_pustaka(&t).is_some()) { return None; }
         }
-        if let Expr::Index { obj, .. } = e {
-            if let Some(JrgType::Dict(v)) = self.tipe_jalur(obj) { return Some(*v); }
+        self.tipe_jalur_isi(e)
+    }
+
+    /// `tipe_jalur` yang juga menembus dict, di kedalaman mana pun. Tempat di dalam dict WAJIB dicari sesudah sisi kanan:
+    /// membaca dict bisa menggeser pasangannya, jadi `z["c"] = z` dulu menulis ke kunci lain tanpa suara (#1564).
+    pub(crate) fn tipe_jalur_isi(&self, e: &Expr) -> Option<JrgType> {
+        if let Expr::Index { obj, .. } | Expr::Field { obj, .. } = e {
+            match self.tipe_jalur_isi(obj) {
+                Some(JrgType::Dict(v)) => return Some(*v),
+                Some(JrgType::DictCampur(_)) => return Some(JrgType::Any),
+                Some(JrgType::Slice(v) | JrgType::Array(v, _)) if matches!(e, Expr::Index { .. }) => return Some(*v),
+                Some(JrgType::Struct(n)) => if let Expr::Field { field, .. } = e {
+                    return self.types.structs.get(&n)?.field_type(field).map(|t| t.tanpa_kotak());
+                },
+                _ => {}
+            }
         }
         self.tipe_jalur(e)
     }
@@ -571,7 +586,7 @@ impl Codegen {
                 if self.lookup_local(nama).is_none() && self.var_global.get(&self.k(nama)).is_some_and(|g| g.1 == JrgType::Any) {
                     return self.tulis_indeks_bertag(obj, index, nilai, *span);
                 }
-            } else if matches!(**obj, Expr::Index { .. } | Expr::Field { .. }) && self.akar_lokal_polos(obj)
+            } else if matches!(**obj, Expr::Index { .. } | Expr::Field { .. }) && Self::nama_akar(obj).is_some()
                 // `m.isi[i][j] = v` atas field `array` juga: tipenya terbaca dari tempatnya walau tidak dari
                 // penyimpul (golongan K, dulu ditolak saat kompilasi).
                 && (self.tempat_bertag(obj) || self.tipe_jalur(obj) == Some(JrgType::Any)) {
@@ -612,6 +627,17 @@ impl Codegen {
             Expr::Index { .. } | Expr::Field { .. } if banyak => Some(self.tipe_tempat(t)),
             _ => None,
         }).collect();
+        // Struct hasil `json::merge` (isinya dict) dan indeks yang memanggil fungsi: sesudah sisi kanan juga.
+        let tunda_ya = tunda_ya || matches!((a.targets.as_slice(), a.values.len()),
+            ([Expr::Field { obj, .. } | Expr::Index { obj, .. }], 1)
+                if self.tipe_jalur_isi(obj).is_some_and(|t| self.asal_lebih(&t).is_some()))
+            || matches!((a.targets.as_slice(), a.values.len()),
+                ([Expr::Index { idx, .. }], 1) if crate::interpreter::capture::ada_panggilan(idx));
+        if !tunda_ya && std::env::var_os("JRGC_LOG_TEMPAT").is_some() {
+            if let [t @ (Expr::Index { .. } | Expr::Field { .. })] = a.targets.as_slice() {
+                eprintln!("[tempat] dicari sebelum sisi kanan: {:?}", t.span());
+            }
+        }
         let mut place_ptrs: Vec<Option<(String, JrgType)>> = Vec::with_capacity(a.targets.len());
         for (t, tunda_t) in a.targets.iter().zip(&tunda_per) {
             // `_` membuang nilainya: tidak ada tempat untuk ditulis (membacanya ditolak parser).
@@ -648,7 +674,8 @@ impl Codegen {
             let v = v?;
             let milik = std::mem::take(&mut self.lit_milik) | std::mem::take(&mut self.hasil_pindah_milik)
                 | matches!(val_expr, Expr::Ident(n, _) if self.pola_pindah.as_deref() == Some(n.as_str()));
-            let v = if milik || tanpa_salin { v } else { self.ambil_milik(val_expr, v)? };
+            let v = if milik || tanpa_salin { v }
+                else { self.milik_sebagai(val_expr, v, expected.as_ref().filter(|_| matches!(a.op, AssignOp::Eq)))? };
             new_vals.push(v);
         }
         if tunda_ya { place_ptrs[0] = Some(self.tempat_tulis(&a.targets[0])?); }

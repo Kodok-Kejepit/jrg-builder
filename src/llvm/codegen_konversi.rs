@@ -15,6 +15,19 @@ use super::types::JrgType;
 /// muncul di kalimat mana pun, jadi pemisahannya tidak bisa meleset.
 pub(crate) const PENANDA: &str = "\u{E000}";
 
+/// `pesan` tanpa label nama; tempat sisipannya sendiri (penanda tanpa nomor) tetap.
+fn tanpa_label(pesan: &str) -> std::borrow::Cow<'_, str> {
+    if pesan.matches(PENANDA).count() < 2 { return pesan.into(); }
+    let mut bagian = pesan.split(PENANDA);
+    let mut hasil = bagian.next().unwrap_or("").to_string();
+    for b in bagian {
+        let sisa = b.trim_start_matches(|c: char| c.is_ascii_digit());
+        if sisa.len() == b.len() { hasil.push_str(PENANDA); }
+        hasil.push_str(sisa);
+    }
+    hasil.into()
+}
+
 /// Sasaran sebuah konversi eksplisit.
 #[derive(Clone)]
 pub enum Sasaran {
@@ -769,6 +782,9 @@ impl Codegen {
     /// Gagal dengan `pesan`, nilainya disisipkan di tempat penanda. Kalimat
     /// tanpa penanda (mis. teks kosong) dicetak apa adanya.
     pub(crate) fn panik_sisip(&mut self, pesan: &str, cetak: &Cetak) {
+        // Nama berlabel (`ruang_tipe`, `nama_lokal`) memakai penanda yang sama, tapi selalu diikuti nomor.
+        let polos = tanpa_label(pesan);
+        let pesan: &str = &polos;
         let Some((pre, suf)) = pesan.split_once(PENANDA) else {
             self.panik(pesan);
             return;

@@ -491,8 +491,7 @@ impl Codegen {
         } else {
             let lv = self.codegen_expr(lhs, None)?;
             // Operan kiri milik `var` modul disalin dulu bila operan kanan bisa menulisnya.
-            let lv = if (Self::punya_penunjuk(&lv.ty) || self.isi_dalam_perlu_salin(&lv.ty))
-                && self.akar_var_modul(lhs) && self.bisa_menulis_akar(lhs, rhs) { self.salin_dalam(&lv) } else { lv };
+            let lv = self.salin_bila_ditulis_sesudahnya(lhs, lv, std::iter::once(rhs));
             let h = Self::petunjuk_biner(&lv.ty);
             let h = h.filter(|t| !Self::literal_larik_lain(op, rhs, t) && !self.elemen_bertanda_ke_tak_bertanda(op, rhs, t))
                 .and_then(|t| isi_tanpa_lebar_pecahan(&t, rhs)).map(|t| petunjuk_tanpa_panjang(&t, rhs));
@@ -533,35 +532,7 @@ impl Codegen {
             let rv = if lv.ty == JrgType::Any { self.literal_lawan_kotak(rhs, rv, &lv, span)? } else { rv };
             (lv, rv)
         } else { (lv, rv) };
-        // Bulat lawan pecahan dibandingkan TEPAT, bukan lewat `sitofp` yang membulatkan di atas 2^53 (AGI-20261202-03).
-        let bulat_64 = |t: &JrgType| t.is_int() && t.int_bits().is_some_and(|b| b < 64 || (b == 64 && t.is_signed_int()));
-        let banding = matches!(op, BinaryOp::Eq | BinaryOp::Ne | BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge);
-        if banding && ((bulat_64(&lv.ty) && rv.ty.is_float()) || (lv.ty.is_float() && bulat_64(&rv.ty))) {
-            let kiri_bulat = lv.ty.is_int();
-            let (iv, fv) = if kiri_bulat { (&lv, &rv) } else { (&rv, &lv) };
-            let i = self.coerce_longgar(iv, &JrgType::lebar_mesin());
-            let f = self.coerce_longgar(fv, &JrgType::F64);
-            self.ensure_extern("declare i32 @jrg_banding_if(i64, double)", "jrg_banding_if");
-            let r = self.fresh("bif.");
-            self.emit(format!("{} = call i32 @jrg_banding_if(i64 {}, double {})", r, i.text, f.text));
-            // `s` = urutan kiri lawan kanan; NaN (2) jadi ±2, jadi tidak pernah -1/0/1.
-            let s = if kiri_bulat { r } else { let n = self.fresh("bif."); self.emit(format!("{} = sub i32 0, {}", n, r)); n };
-            let h = self.fresh("bif.");
-            match op {
-                BinaryOp::Eq => self.emit(format!("{} = icmp eq i32 {}, 0", h, s)),
-                BinaryOp::Ne => self.emit(format!("{} = icmp ne i32 {}, 0", h, s)),
-                BinaryOp::Lt => self.emit(format!("{} = icmp eq i32 {}, -1", h, s)),
-                BinaryOp::Gt => self.emit(format!("{} = icmp eq i32 {}, 1", h, s)),
-                _ => {
-                    // `<=`: -1 atau 0; `>=`: 0 atau 1.
-                    let geser = self.fresh("bif.");
-                    let tambah = if matches!(op, BinaryOp::Le) { 1 } else { 0 };
-                    self.emit(format!("{} = add i32 {}, {}", geser, s, tambah));
-                    self.emit(format!("{} = icmp ult i32 {}, 2", h, geser));
-                }
-            }
-            return Ok(self.from_i1(&h));
-        }
+        if let Some(h) = self.banding_bulat_pecahan(op, &lv, &rv) { return Ok(h); }
 
         let (lv, rv) = self.naikkan_campuran(lv, rv);
         if *op == BinaryOp::Pow && lv.ty.is_int() && rv.ty.is_int() {
@@ -574,6 +545,69 @@ impl Codegen {
         }
         if let Some(v) = Self::banding_beda_golongan(op, &lv.ty, &rv.ty) { return Ok(v); }
         self.gabung_nilai(op, lv, rv, span)
+    }
+
+    /// Bulat lawan pecahan dibandingkan TEPAT, bukan lewat `sitofp` yang membulatkan di atas 2^53 (AGI-20261202-03,
+    /// semua lebar sejak #1571); juga dipakai `arr::contains`. `None`: bukan pasangan itu.
+    pub(crate) fn banding_bulat_pecahan(&mut self, op: &BinaryOp, lv: &Val, rv: &Val) -> Option<Val> {
+        let banding = matches!(op, BinaryOp::Eq | BinaryOp::Ne | BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge);
+        if !banding || !((lv.ty.is_int() && rv.ty.is_float()) || (lv.ty.is_float() && rv.ty.is_int())) { return None; }
+        let kiri_bulat = lv.ty.is_int();
+        let (iv, fv) = if kiri_bulat { (lv, rv) } else { (rv, lv) };
+        let f = self.coerce_longgar(fv, &JrgType::F64);
+        let r = if iv.ty.int_bits().is_some_and(|b| b < 64 || (b == 64 && iv.ty.is_signed_int())) {
+            let i = self.coerce_longgar(iv, &JrgType::lebar_mesin());
+            self.ensure_extern("declare i32 @jrg_banding_if(i64, double)", "jrg_banding_if");
+            let r = self.fresh("bif.");
+            self.emit(format!("{} = call i32 @jrg_banding_if(i64 {}, double {})", r, i.text, f.text));
+            r
+        } else { self.banding_bulat_lebar(iv, &f.text) };
+        // `s` = urutan kiri lawan kanan; NaN (2) jadi ±2, jadi tidak pernah -1/0/1.
+        let s = if kiri_bulat { r } else { let n = self.fresh("bif."); self.emit(format!("{} = sub i32 0, {}", n, r)); n };
+        let h = self.fresh("bif.");
+        match op {
+            BinaryOp::Eq => self.emit(format!("{} = icmp eq i32 {}, 0", h, s)),
+            BinaryOp::Ne => self.emit(format!("{} = icmp ne i32 {}, 0", h, s)),
+            BinaryOp::Lt => self.emit(format!("{} = icmp eq i32 {}, -1", h, s)),
+            BinaryOp::Gt => self.emit(format!("{} = icmp eq i32 {}, 1", h, s)),
+            _ => {
+                // `<=`: -1 atau 0; `>=`: 0 atau 1.
+                let geser = self.fresh("bif.");
+                let tambah = if matches!(op, BinaryOp::Le) { 1 } else { 0 };
+                self.emit(format!("{} = add i32 {}, {}", geser, s, tambah));
+                self.emit(format!("{} = icmp ult i32 {}, 2", h, geser));
+            }
+        }
+        Some(self.from_i1(&h))
+    }
+
+    /// `jrg_banding_if` untuk `u64`/`i128`/`u128`: -1/0/1 urutan bulat lawan pecahan, 2 untuk NaN. Pecahan di luar
+    /// jangkauan 128 bit diputuskan dari batasnya; di dalamnya bagian bulatnya tepat, lalu sisa pecahannya.
+    fn banding_bulat_lebar(&mut self, iv: &Val, f: &str) -> String {
+        let tak = iv.ty == JrgType::U128;
+        let i = if tak { iv.clone() } else { self.coerce_longgar(iv, &JrgType::I128) };
+        // Konstanta heksa: -2^127, 2^127, 2^128 sebagai `double`.
+        let (fungsi, bawah, atas, lt, gt) = if tak { ("fptoui", "0.0", "0x47F0000000000000", "ult", "ugt") }
+            else { ("fptosi", "0xC7E0000000000000", "0x47E0000000000000", "slt", "sgt") };
+        let nama = format!("llvm.{}.sat.i128.f64", fungsi);
+        self.ensure_extern(&format!("declare i128 @{}(double)", nama), &nama);
+        self.ensure_extern("declare double @llvm.trunc.f64(double)", "llvm.trunc.f64");
+        let e = |cg: &mut Self, isi: String| { let r = cg.fresh("bil."); cg.emit(format!("{} = {}", r, isi)); r };
+        let c = e(self, format!("call i128 @{}(double {})", nama, f));
+        let t = e(self, format!("call double @llvm.trunc.f64(double {})", f));
+        let (sisa_plus, sisa_min) = (e(self, format!("fcmp ogt double {}, {}", f, t)), e(self, format!("fcmp olt double {}, {}", f, t)));
+        let a = e(self, format!("select i1 {}, i32 1, i32 0", sisa_min));
+        let a = e(self, format!("select i1 {}, i32 -1, i32 {}", sisa_plus, a));
+        let kecil = e(self, format!("icmp {} i128 {}, {}", lt, i.text, c));
+        let besar = e(self, format!("icmp {} i128 {}, {}", gt, i.text, c));
+        let a = e(self, format!("select i1 {}, i32 -1, i32 {}", kecil, a));
+        let a = e(self, format!("select i1 {}, i32 1, i32 {}", besar, a));
+        let di_bawah = e(self, format!("fcmp olt double {}, {}", f, bawah));
+        let di_atas = e(self, format!("fcmp oge double {}, {}", f, atas));
+        let nan = e(self, format!("fcmp uno double {}, 0.0", f));
+        let a = e(self, format!("select i1 {}, i32 1, i32 {}", di_bawah, a));
+        let a = e(self, format!("select i1 {}, i32 -1, i32 {}", di_atas, a));
+        e(self, format!("select i1 {}, i32 2, i32 {}", nan, a))
     }
 
     /// Uji `lv == lit` dengan definisi `==` yang sama dengan operator `==` biner.
@@ -855,8 +889,8 @@ impl Codegen {
         // Salah satu sisi bertag: yang lain dikotak, lalu keduanya dibandingkan
         // lewat jalur kotak — yang membandingkan TAG dulu, baru isinya sesuai …
         let (lv, rv) = if lv.ty == JrgType::Any || rv.ty == JrgType::Any {
-            let l = self.coerce(&lv, &JrgType::Any);
-            let r = self.coerce(&rv, &JrgType::Any);
+            let l = self.coerce_pinjam(&lv);
+            let r = self.coerce_pinjam(&rv);
             (l, r)
         } else { (lv, rv) };
 
@@ -889,13 +923,13 @@ impl Codegen {
                 let (la, rb) = (self.coerce_longgar(&lv, &a), self.coerce_longgar(&rv, &b));
                 match (self.ubah_tiap_elemen(&la, &ea, &t), self.ubah_tiap_elemen(&rb, &eb, &t)) {
                     (Some(x), Some(y)) => (x, y),
-                    _ => (self.coerce(&lv, &JrgType::Any), self.coerce(&rv, &JrgType::Any)),
+                    _ => (self.coerce_pinjam(&lv), self.coerce_pinjam(&rv)),
                 }
             }
             // Elemen berjenis lain (`[2] > [1.5]`, `[1] != ["a"]`): dibandingkan lewat jalur kotak per elemen, seperti
             // acuan — dulu ditolak saat kompilasi ("`float` sebagai `int`").
             (Some(a), Some(b)) if a != b && matches!(op, BinaryOp::Eq | BinaryOp::Ne | BinaryOp::Lt | BinaryOp::Le
-                | BinaryOp::Gt | BinaryOp::Ge) => (self.coerce(&lv, &JrgType::Any), self.coerce(&rv, &JrgType::Any)),
+                | BinaryOp::Gt | BinaryOp::Ge) => (self.coerce_pinjam(&lv), self.coerce_pinjam(&rv)),
             _ => (lv, rv),
         };
 
@@ -1036,7 +1070,7 @@ impl Codegen {
         // acuan, lewat jalur nilai bertag — dulu ditolak saat kompilasi, jadi `tangkap(|| a / b)` tak bisa ditulis.
         if matches!(lv.ty, JrgType::Struct(_) | JrgType::Enum(_)) || matches!(rv.ty, JrgType::Struct(_) | JrgType::Enum(_)) {
             let span = self.span_kini.unwrap_or_else(crate::lexer::Span::dummy);
-            let (l, r) = (self.kotak_any(lv, span)?, self.kotak_any(rv, span)?);
+            let (l, r) = (self.kotak_pinjam(lv, span)?, self.kotak_pinjam(rv, span)?);
             let lt = self.tag_any(&l);
             self.panik_op_any(op, &l, &r, &lt);
             let lanjut = self.fresh_label("sesudah_panik.");
@@ -1848,6 +1882,32 @@ runtime:\n  %r = call i64 @jrg_upow_u64(i64 %b, i64 %e) cold\n  ret i64 %r\n}\n"
             return Ok(v);
         }
         Ok(self.salin_dalam(&v))
+    }
+
+    /// `ambil_milik` untuk tempat bertipe `t`. Nilai bertag dibuka DULU baru disalin: menyalin kotaknya berbagi isi
+    /// buramnya (#1574). Yang menuju kotak tidak disalin di sini, karena mengotakkannya sudah menyalin.
+    pub(crate) fn milik_sebagai(&mut self, e: &Expr, v: Val, t: Option<&JrgType>) -> Result<Val, String> {
+        let Some(t) = t.filter(|t| **t != v.ty) else { return self.ambil_milik(e, v) };
+        if *t == JrgType::Any && super::codegen_any::tag_untuk(&v.ty) == Some(super::codegen_any::TAG_BURAM) { return Ok(v); }
+        if Self::membuka_kotak(&v.ty, t) && self.butuh_salin(t) {
+            let lama = self.masuk_span(e.span());
+            let b = self.coerce(&v, t);
+            self.pulih_span(lama);
+            if b.ty == *t { return Ok(self.salin_dalam(&b)); }
+        }
+        self.ambil_milik(e, v)
+    }
+
+    /// Apakah koersi `dari` ke `ke` membuka nilai bertag di suatu tempat? Peluruhan `[N]any` ke `[]any` tidak.
+    fn membuka_kotak(dari: &JrgType, ke: &JrgType) -> bool {
+        match (dari, ke) {
+            (JrgType::Any, k) => *k != JrgType::Any,
+            (JrgType::DictCampur(_), JrgType::Dict(k)) => **k != JrgType::Any,
+            (JrgType::Slice(d) | JrgType::Array(d, _), JrgType::Slice(k) | JrgType::Array(k, _)) | (JrgType::Dict(d), JrgType::Dict(k)) =>
+                Self::membuka_kotak(d, k),
+            (JrgType::Tuple(d), JrgType::Tuple(k)) => d.iter().zip(k).any(|(d, k)| Self::membuka_kotak(d, k)),
+            _ => false,
+        }
     }
 
     /// Apakah tipe ini SENDIRI sebuah penunjuk ke buffer yang bisa dibagi?

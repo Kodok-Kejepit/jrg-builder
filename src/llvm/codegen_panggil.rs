@@ -191,7 +191,8 @@ impl Codegen {
     }
 
     /// `a` (nama/field/elemen) berakar `var` modul atau tangkapan closure yang bisa ditulis salah satu `sesudah`.
-    pub(crate) fn ditulis_sesudahnya(&mut self, a: &Expr, sesudah: &[Expr]) -> bool {
+    pub(crate) fn ditulis_sesudahnya<'e>(&mut self, a: &Expr, sesudah: impl IntoIterator<Item = &'e Expr>) -> bool {
+        let sesudah: Vec<&Expr> = sesudah.into_iter().collect();
         if !matches!(a, Expr::Ident(..) | Expr::Field { .. } | Expr::Index { .. }) { return false; }
         let n = Self::nama_akar(a).map(str::to_string);
         let tertangkap = n.as_deref().is_some_and(|n| self.lookup_local(n).is_some()
@@ -455,6 +456,25 @@ impl Codegen {
                 if ns == "arr" && item == "insert" && args.len() == 3
                     && !matches!(&args[0], Expr::Array { elems, .. } if elems.is_empty()) {
                     let a = self.codegen_expr(&args[0], None)?;
+                    let a = self.salin_bila_ditulis_sesudahnya(&args[0], a, args[1..].iter());
+                    // Nilai bertag dibuka jadi `[]any` SESUDAH semua argumen dihitung; yang bukan array gagal saat jalan.
+                    if a.ty == JrgType::Any {
+                        let i = self.codegen_expr(&args[1], Some(&JrgType::int_bawaan()))?;
+                        let v = self.codegen_expr(&args[2], Some(&JrgType::Any))?;
+                        let v = self.kotak_any(&v, span)?;
+                        let (tag, c) = (self.tag_any(&a), self.fresh("ins."));
+                        self.emit(format!("{} = icmp ne i32 {}, {}", c, tag.text, super::codegen_any::TAG_SLICE));
+                        let isi = a.clone();
+                        self.gagal_bila(&c, |cg| cg.panik_tipe_any(&isi, |t| crate::interpreter::pesan_arg_harus_array("arr::insert", 1, t)));
+                        let a = self.buka_any(&a, &JrgType::Slice(Box::new(JrgType::Any)), span)?;
+                        let mut baru = Vec::new();
+                        for x in [a, i, v] {
+                            let (ty, ptr) = (x.ty.clone(), self.spill_to_place(&x));
+                            baru.push(self.lokal_sementara(ptr, ty, span));
+                        }
+                        let kunci = self.kunci_lapis_menurut(ns, item, Some(&JrgType::Slice(Box::new(JrgType::Any)))).unwrap_or(kunci);
+                        return self.call_named_function(&kunci, &baru, expected, span);
+                    }
                     if let JrgType::Array(e, _) | JrgType::Slice(e) = a.ty.clone() {
                         let i = self.codegen_expr(&args[1], Some(&JrgType::int_bawaan()))?;
                         let v = self.codegen_expr(&args[2], Some(&e))?;
@@ -490,17 +510,41 @@ impl Codegen {
         Err(format!("[{}:{}] path pemanggilan fungsi dengan lebih dari 2 segmen belum didukung", span.lo.0, span.hi.0))
     }
 
+    /// Ekspresi yang tipenya tidak lengkap dari dirinya sendiri: wadah kosong, `None`, separuh `Result`, closure.
+    fn isi_belum_bertipe(e: &Expr) -> bool {
+        match e {
+            Expr::Array { elems, .. } => elems.iter().all(Self::isi_belum_bertipe),
+            Expr::Closure { .. } | Expr::PathExpr { .. } => true,
+            Expr::Ident(n, _) => n == "None",
+            Expr::Call { func, args, .. } => match &**func {
+                Expr::Ident(n, _) if n == "Some" => args.iter().all(Self::isi_belum_bertipe),
+                Expr::Ident(n, _) => matches!(n.as_str(), "Ok" | "Err"),
+                Expr::PathExpr { .. } => args.is_empty(),
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
     /// Tipe `Result`/`Option` lengkap untuk sebuah argumen konstruktor, kalau
     /// kedua paruhnya terbaca dari situs-situs panggilan fungsi ini.
     pub(crate) fn petunjuk_paruh(&mut self, name: &str, i: usize, arg: &Expr) -> Option<JrgType> {
-        let konstruktor = match arg {
+        let (konstruktor, isi) = match arg {
             Expr::Call { func, args, .. } if args.len() == 1 => match &**func {
-                Expr::Ident(n, _) if matches!(n.as_str(), "Ok" | "Err" | "Some") => n.clone(),
+                Expr::Ident(n, _) if matches!(n.as_str(), "Ok" | "Err" | "Some") => (n.clone(), &args[0]),
                 _ => return None,
             },
             _ => return None,
         };
-        let (t, e) = self.paruh_result.get(&(name.to_string(), i)).cloned()?;
+        // Tipe isinya sendiri menang atas situs lain: `f(Some(1))` lalu `f(Some("x"))` dua instans (#1576).
+        if konstruktor == "Some" && !Self::isi_belum_bertipe(isi) { return None; }
+        let (mut t, mut e) = self.paruh_result.get(&(name.to_string(), i)).cloned()?;
+        if konstruktor != "Some" && !Self::isi_belum_bertipe(isi) {
+            if let Some(kini) = self.peek_expr_type(isi) {
+                let paruh = if konstruktor == "Ok" { &mut t } else { &mut e };
+                *paruh = Some(super::codegen_any::luruh(&kini));
+            }
+        }
         match konstruktor.as_str() {
             "Some" => Some(JrgType::Enum(self.instantiate_option(&t?))),
             _ => Some(JrgType::Enum(self.instantiate_result(&t?, &e?))),
@@ -540,7 +584,8 @@ impl Codegen {
         let variadic = params.last().is_some_and(|p| p.is_variadic);
         if variadic && name == "terap_bernama" { return None; }
         let param: Vec<String> = params.iter().map(|p| match &p.pattern {
-            Pattern::Ident { name, .. } => name.clone(),
+            // Argumen bernama ditulis pemakai: dicocokkan tanpa nomor `nama_lokal`.
+            Pattern::Ident { name, .. } => crate::ruang_tipe::bersihkan(name.clone()),
             _ => String::new(),
         }).collect();
         let fungsi = Expr::Ident(fnama.clone(), *fspan);
@@ -923,11 +968,12 @@ impl Codegen {
                 } else {
                     self.satukan(&p.ty, &v.ty, &generik, &mut subst);
                 }
-                arg_vals[i] = Some(v);
+                arg_vals[i] = Some(self.salin_bila_ditulis_sesudahnya(&args[i], v, args[i + 1..].iter()));
             } else {
                 // Argumen parameter bertipe juga diturunkan di posisinya: dulu sesudah semua yang tak bertipe, jadi
                 // `f(tick(1), tick(2))` atas `fn f(a: int, b)` menjalankan `tick(2)` lebih dulu (AGI-20261120-07).
-                arg_vals[i] = Some(self.codegen_expr(&args[i], concrete_tys[i].as_ref())?);
+                let v = self.codegen_expr(&args[i], concrete_tys[i].as_ref())?;
+                arg_vals[i] = Some(self.salin_bila_ditulis_sesudahnya(&args[i], v, args[i + 1..].iter()));
             }
         }
         // Parameter tipe yang cuma muncul di tipe KEMBALIAN (`fn baru<T>() -> Kotak<T>`) diikat

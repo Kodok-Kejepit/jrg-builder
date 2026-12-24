@@ -110,6 +110,10 @@ impl SourceMap {
         self.locate(span).map(|l| l.line_no)
     }
 
+    pub fn baris_kolom(&self, span: Span) -> Option<(usize, usize)> { self.locate(span).map(|l| (l.line_no, l.col)) }
+
+    pub fn nama_berkas(&self, id: u32) -> Option<&str> { self.file(id).map(|f| f.name.as_str()) }
+
     /// Baris (1-based), kolom (1-based, dihitung per karakter bukan per
     /// byte supaya sumber ber-Unicode tetap menunjuk ke tempat yang benar),
     /// dan teks baris itu tanpa newline.

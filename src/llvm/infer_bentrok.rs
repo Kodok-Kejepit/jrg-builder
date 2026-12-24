@@ -42,6 +42,16 @@ pub fn larik_global_ganti_wujud(cg: &Codegen, nama: &str) -> bool {
     tipe_ditugaskan_global(cg, nama).iter().any(|t| !matches!(t, JrgType::Array(..) | JrgType::Slice(_) | JrgType::Any))
 }
 
+/// Nilai tiap sasaran penugasan: `a, b = f()` membongkar tuple, jadi sasaran ke-i mendapat `f().i`, bukan tuple-nya
+/// (dulu `q, n = dua(q, 1)` membuat `q` tampak berganti jenis jadi tuple, lalu bertag).
+fn nilai_per_sasaran(a: &crate::parser::AssignStmt) -> Vec<crate::parser::Expr> {
+    match a.values.as_slice() {
+        [v] if a.targets.len() > 1 => (0..a.targets.len()).map(|i| crate::parser::Expr::Field {
+            obj: Box::new(v.clone()), field: i.to_string(), span: a.span }).collect(),
+        vs => vs.to_vec(),
+    }
+}
+
 /// Tipe tiap nilai yang ditugaskan ke `var` modul `nama` (`=` dan bentuk gabungan) di semua fungsi dan method.
 fn tipe_ditugaskan_global(cg: &Codegen, nama: &str) -> Vec<JrgType> {
     let subst = TypeSubst::new();
@@ -56,7 +66,7 @@ fn tipe_ditugaskan_global(cg: &Codegen, nama: &str) -> Vec<JrgType> {
         for st in &b.stmts {
             match st {
                 Stmt::Assign(a) => {
-                    for (t, val) in a.targets.iter().zip(a.values.iter()) {
+                    for (t, val) in a.targets.iter().zip(nilai_per_sasaran(a).iter()) {
                         let Expr::Ident(n, _) = t else { continue };
                         if n != nama { continue; }
                         if let Some(ty) = cg.tipe_ekspresi(val, &lokal, subst, "") {
@@ -196,7 +206,7 @@ pub fn lokal_skalar_bentrok(
                     }
                 }
                 Stmt::Assign(a) => {
-                    for (t, val) in a.targets.iter().zip(a.values.iter()) {
+                    for (t, val) in a.targets.iter().zip(nilai_per_sasaran(a).iter()) {
                         let Expr::Ident(n, _) = t else { continue };
                         if !lahir.contains(n) { continue; }
                         let harapan = lokal.get(n);
@@ -334,8 +344,11 @@ pub fn dict_ditulis_jenis_lain(cg: &Codegen, b: &crate::parser::Block, subst: &T
             (JrgType::Dict(v), Some(tab)) if **v == JrgType::Any => JrgType::DictCampur(std::rc::Rc::new(tab)),
             _ => awal,
         };
-        let akhir = tulis.iter().filter(|(t, _, _, _)| t == n).fold(awal.clone(), |ty, (_, d, k, v)|
-            cg.tipe_ekspresi(v, &lokal, subst, "").and_then(|vt| isi_berganti(&ty, *d, k.as_deref(), &vt)).unwrap_or(ty));
+        let akhir = tulis.iter().filter(|(t, _, _, _)| t == n).fold(awal.clone(), |ty, (_, d, k, v)| if *d == 0 {
+            diganti_utuh(cg, n, &ty, v, &lokal, subst).unwrap_or(ty)
+        } else {
+            cg.tipe_ekspresi(v, &lokal, subst, "").and_then(|vt| isi_berganti(&ty, *d, k.as_deref(), &vt)).unwrap_or(ty)
+        });
         if akhir != awal { hasil.push((n.clone(), akhir)); }
     }
     hasil
@@ -382,9 +395,26 @@ fn tabel_literal_campur(cg: &Codegen, e: &crate::parser::Expr, lokal: &Lokal, su
     (!tab.is_empty()).then_some(tab)
 }
 
+/// `d = e` atas dict campur `n`: tipe per kunci dari literal pertamanya tidak berlaku lagi kalau susunan `e` lain, jadi
+/// tempatnya `dict<any>` sejak awal (AGI-20261223-06; dulu "`dict<campur>` sebagai `dict<campur>`").
+fn diganti_utuh(cg: &Codegen, n: &str, ty: &JrgType, e: &crate::parser::Expr, lokal: &Lokal, subst: &TypeSubst) -> Option<JrgType> {
+    use crate::parser::Expr;
+    let JrgType::DictCampur(tabel) = ty else { return None };
+    // `d = dict::set(d, ..)` sudah tercatat sebagai tulisan kedalaman 1.
+    if matches!(e, Expr::Call { args, .. } if matches!(args.first(), Some(Expr::Ident(m, _)) if m == n)) { return None; }
+    let luruh = |t: &[(String, JrgType)]| {
+        let mut v: Vec<(String, JrgType)> = t.iter().map(|(k, t)| (k.clone(), super::codegen_any::luruh(t))).collect();
+        v.sort_by(|a, b| a.0.cmp(&b.0));
+        v
+    };
+    if tabel_literal_campur(cg, e, lokal, subst).is_some_and(|t| luruh(&t) == luruh(tabel)) { return None; }
+    matches!(cg.tipe_ekspresi(e, lokal, subst, ""), None | Some(JrgType::Dict(_) | JrgType::DictCampur(_)))
+        .then(|| JrgType::Dict(Box::new(JrgType::Any)))
+}
+
 /// `var` modul bertipe dict atau array yang ditulisi nilai berjenis lain dari fungsi mana pun.
 pub fn dict_global_ditulis(cg: &Codegen, nama: &str, awal: &JrgType) -> Option<JrgType> {
-    if !matches!(awal, JrgType::Dict(_) | JrgType::Array(..) | JrgType::Slice(_)) { return None; }
+    if !matches!(awal, JrgType::Dict(_) | JrgType::DictCampur(_) | JrgType::Array(..) | JrgType::Slice(_)) { return None; }
     let mut fs: Vec<_> = cg.tables.functions.values().cloned().collect();
     for m in cg.tables.impls.values() { fs.extend(m.values().cloned()); }
     fs.sort_by(|a, b| a.name.cmp(&b.name));
@@ -397,6 +427,10 @@ pub fn dict_global_ditulis(cg: &Codegen, nama: &str, awal: &JrgType) -> Option<J
         // Lokal bernama sama membayangi `var` modulnya.
         if lahir.iter().any(|(n, _)| n == nama) { continue; }
         for (_, d, k, v) in tulis.iter().filter(|(t, _, _, _)| t == nama) {
+            if *d == 0 {
+                if let Some(t) = diganti_utuh(cg, nama, &ty, v, &lokal, &subst) { ty = t; }
+                continue;
+            }
             if let Some(t) = cg.tipe_ekspresi(v, &lokal, &subst, "").and_then(|vt| isi_berganti(&ty, *d, k.as_deref(), &vt)) { ty = t; }
         }
     }
@@ -478,9 +512,11 @@ fn tulisan_dict(b: &crate::parser::Block, lahir: &mut Vec<(String, crate::parser
                 if let (Some(init), None) = (&v.init, &v.ty) { lahir.push((v.name.clone(), (**init).clone())); }
                 if let Some(init) = &v.init { di_closure(init, tulis); }
             }
-            Stmt::Assign(a) => for (t, val) in a.targets.iter().zip(a.values.iter()) {
+            Stmt::Assign(a) => for (t, val) in a.targets.iter().zip(nilai_per_sasaran(a).iter()) {
                 di_closure(val, tulis);
                 if let Some((n, d)) = akar(t, 0) { tulis.push((n, d, kunci_luar(t), val.clone())); }
+                // Kedalaman 0: seluruh isinya diganti (`d = {..}`).
+                if let (Expr::Ident(n, _), crate::parser::AssignOp::Eq) = (t, &a.op) { tulis.push((n.clone(), 0, None, val.clone())); }
                 // `d = dict::set(d, k, v)` menulis `v` ke isi `d`, sama dengan `d[k] = v`.
                 if let (Expr::Ident(n, _), Expr::Call { func, args, .. }) = (t, val) {
                     let set = matches!(&**func, Expr::PathExpr { segments, .. }
@@ -573,7 +609,7 @@ pub fn dict_kosong_yang_diisi(
                     }
                 }
                 Stmt::Assign(a) => {
-                    for (t, val) in a.targets.iter().zip(a.values.iter()) {
+                    for (t, val) in a.targets.iter().zip(nilai_per_sasaran(a).iter()) {
                         if let Expr::Index { obj, .. } = t {
                             if let Expr::Ident(n, _) = &**obj {
                                 if asal(lokal, val).as_deref() == Some(n.as_str()) { continue; }
@@ -1220,7 +1256,7 @@ impl Codegen {
         }
         for st in &body.stmts {
             let Stmt::Assign(a) = st else { continue };
-            for (t, val) in a.targets.iter().zip(a.values.iter()) {
+            for (t, val) in a.targets.iter().zip(nilai_per_sasaran(a).iter()) {
                 let Expr::Ident(n, _) = t else { continue };
                 if !nil_var.contains(n) || hasil.contains_key(n) { continue; }
                 let Expr::Closure { params, body: cb, span, .. } = val else { continue };
@@ -1398,7 +1434,7 @@ impl Codegen {
                         lokal.insert(v.name.clone(), t);
                     },
                     Stmt::Assign(a) if matches!(a.op, AssignOp::Eq | AssignOp::PlusEq) => {
-                        for (t, val) in a.targets.iter().zip(a.values.iter()) {
+                        for (t, val) in a.targets.iter().zip(nilai_per_sasaran(a).iter()) {
                             let Expr::Field { field, .. } = t else { continue };
                             let mut ts = Vec::new();
                             daun(cg, val, lokal, subst, &mut ts);

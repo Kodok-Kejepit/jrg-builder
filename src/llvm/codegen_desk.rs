@@ -30,7 +30,7 @@ pub(crate) struct SitusBernama {
 }
 
 fn nama_param(p: &FnParam, i: usize) -> String {
-    super::codegen_closure::pola_nama(&p.pattern).unwrap_or_else(|| format!("_arg{}", i))
+    super::codegen_closure::pola_nama(&p.pattern).map(crate::ruang_tipe::bersihkan).unwrap_or_else(|| format!("_arg{}", i))
 }
 
 impl Codegen {

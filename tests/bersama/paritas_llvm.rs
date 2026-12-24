@@ -8718,6 +8718,353 @@ pub fn main() {
     wok(tiga(N, G[0], Some(u())), N)
 }
 "#),
+    // Satu nama internal per variabel lokal (`src/llvm/nama_lokal.rs`): analisis per nama tidak lagi mencampur dua lokal.
+    ("lokal yang membayangi lokal lain dengan tipe lain", r#"package main
+fn l(a: []int) -> []int { return a }
+pub fn main() {
+ var v = l([1])
+ if true { var v = 1
+ v = 2
+ wok(v) }
+ wok(arr::insert(v, 0, 5))
+}
+"#),
+    ("nama yang dibayangi di tiap posisi pengikat", r#"package main
+var G: int = 7
+var T: []string = ["a"]
+const K = 3
+struct S { pub n: int, pub f: float = 1.5 }
+enum E { A, B(int), C { x: int } }
+fn tambah(G: int, k: int = G + 1) -> int { return G * 10 + k }
+fn bersarang(v: int) -> int {
+  fn v2(v: int) -> int { return v * 2 }
+  let v = v2(v) + 1
+  { let v = "dalam"; wok(v) }
+  return v
+}
+fn pola(e: E) -> string {
+  let x = "luar"
+  let r = match e { E::A => x, E::B(x) if x > 5 => str(x), E::B(x) => str(-x), E::C { x } => str(x * 100) }
+  return r + x
+}
+fn atau(p: (int, int)) -> int { let a = 9
+  return match p { (1, a) | (a, 1) => a, _ => a } }
+pub fn main() {
+  let v = 1
+  let v = v + 1
+  let v = str(v) + "!"
+  wok(v)
+  var G = "bayang"
+  G += "an"
+  wok(G, tambah(4), tambah(G: 5), tambah(k: 1, G: 2))
+  wok(bersarang(5), pola(E::A), pola(E::B(9)), pola(E::B(2)), pola(E::C { x: 4 }), atau((1, 5)), atau((6, 1)), atau((3, 3)))
+  let len = |a, b| a + b
+  wok(len(2, 3), ::len("abcd"))
+  for i in 0..2 { let i = i * 10; wok(i) }
+  for i, v in ["p", "q"] { let i = str(i) + v; wok(i) }
+  var fs = []
+  for i, x in [1, 2, 3] { let x = x * 2; fs = arr::push(fs, |y: int| x + y) }
+  for _, f in fs { wok(f(1)) }
+  var a = 1
+  let g = || { a += 1; let a = "tutup"; a }
+  wok(g(), a)
+  let S2 = S { n: a }
+  let n = S2.n
+  { let n = S2; wok(n.n, n.f) }
+  wok(n)
+  let kali = |G: int, a: int| G * a
+  wok(kali(a: 3, G: 4))
+  if let_ok(3) { let T = 5.5; wok(T) } else { let T = nil; wok(T) }
+  wok(T, K)
+  let K = 2
+  var l: [2]int
+  l[1] = 4
+  wok(l, """${v} ${K} ${{ let v = 8; v + 1 }}""")
+  var aa = 0
+  let (a, b) = (b_awal(), "bb")
+  a2, b2 := (a, b)
+  wok(a, b, a2, b2)
+  let [p, ...q] = [1, 2, 3] else { return }
+  let q = q + [p]
+  wok(p, q)
+  c := make_chan(int, 2)
+  c <- 5
+  c <- 6
+  select { case a := <-c: { wok(a + 1) } }
+  var z = 0
+  select { case z = <-c: { wok(z) } }
+  wok(z, a)
+  let hasil = make_chan(int, 3)
+  for i in 0..3 { let i = i + 100
+    spawn |i: int, hasil: chan int| { hasil <- i * 2; let i = "dalam" } }
+  wok(<-hasil + <-hasil + <-hasil)
+  defer wok("tunda", v)
+  let v = 99
+  while aa < 2 { aa += 1; let a = 1; wok(a) }
+  let None_ = Some(3)
+  match None_ { Some(v) => wok(v), None => wok("kosong") }
+  wok(v)
+}
+fn let_ok(n: int) -> bool { return n > 2 }
+fn b_awal() -> int { return -3 }
+"#),
+    ("bulat lawan pecahan dibandingkan tepat di semua lebar", r#"package main
+pub fn main() {
+  let f = 9007199254740992.0
+  let i: int = 9007199254740993
+  let a = 9007199254740993 as u64
+  let b = 9007199254740993 as i128
+  wok(i == f, a == f, b == f, a > f, b > f, a <= f, f < b, f != a)
+  wok(arr::contains([f], i), arr::contains([i], f), arr::contains([a], f), arr::contains([f], b))
+  wok(arr::index_of([a], f), arr::index_of([b], f), arr::contains([1, 2], 2.0), arr::contains([1.0, 2.5], 1))
+  wok(arr::contains([math::NAN], 1), arr::contains([1.5 as f32], 1), arr::contains([2.0 as f32], 2))
+  let k = -9007199254740993 as i128
+  wok(k < -9007199254740992.0, k == -9007199254740992.0, k <= -9007199254740993.5, k >= math::NAN, k != math::NAN)
+  let z = 0 as u64
+  wok(z > -0.5, z == -0.0, z < 0.5, z > -1e300, z < math::INF, 18446744073709551615.0 > z)
+}
+"#),
+    ("literal meminjam var modul yang ditulis field sesudahnya", r#"package main
+struct K { pub a: int, pub ys: []int }
+struct P { pub ys: []int, pub a: int }
+enum E { V { ys: []int, a: int } }
+var M: []int = [1, 2]
+fn w() -> int { M[0] += 100
+ return M[0] }
+fn id(a: []int) -> []int { return a }
+pub fn main() {
+ let s1 = K { a: w(), ...K { a: 0, ys: M } }
+ let b = P { ys: M, a: w() }
+ let c = (M, w())
+ let d = [M, [w()]]
+ let e = {"x": M, "y": [w()]}
+ let f = (Some(M), w())
+ let g = E::V { ys: M, a: w() }
+ let h = P { ys: id(M), a: w() }
+ let i = K { a: w(), ...(true $ K { a: 0, ys: M } : s1) }
+ let k = K { a: w(), ...K { a: 0, ys: id(M) } }
+ wok(s1.ys, b.ys, c.0, d[0], e["x"], f.0, h.ys, i.ys, k.ys)
+ wok(g)
+ wok(M, w(), K { a: w(), ...K { a: 0, ys: M } }, (M, w()))
+}
+"#),
+    ("nilai terbungkus dibaca sebelum argumen sesudahnya menulis asalnya", r#"package main
+struct K { pub a: int, pub ys: []int }
+struct Q { pub ys: []int, pub a: int = w() }
+struct R { pub ys: [][]int, pub a: int }
+var M: []int = [1, 2]
+var D: dict<string, []int> = {"x": [1]}
+fn w() -> int { M[0] += 100
+ D["x"][0] += 100
+ return M[0] }
+fn dua(a: (int, []int), n: int) -> string { return str(a) }
+fn tiga(a: [][]int, n: int) -> string { return str(a) }
+pub fn main() {
+ wok(1, dua((1, M), w()))
+ wok(2, tiga([M], w()))
+ wok(3, Q { ys: M })
+ wok(4, (M[0:2], w()))
+ wok(5, ({ M }, w()))
+ wok(6, ((if true { M } else { [0] }), w()))
+ wok(7, ((match 1 { 1 => M, _ => [0] }), w()))
+ wok(8, (arr::take(M, 2), w()))
+ wok(9, ([M].last(), w()))
+ wok(10, dict { a: w(), ...D })
+ wok(11, (D.get("x"), w()))
+ wok(12, (Some(M).unwrap_or([0]), w()))
+ wok(13, (dict::values(D), w()))
+ wok(14, R { ys: [M], a: w() })
+ wok(15, [[M], [[w()]]])
+ wok(16, (1, M) == (1, [w(), 2]))
+ wok(17, [M] + [[w()]])
+ wok(18, arr::concat([M], [[w()]]))
+ let t = |a: []int| (a, w())
+ wok(19, t(M))
+ wok(20, (M.map(|x| x), w()))
+ let q = (1, M)
+ M[0] = 5
+ wok(21, q, [(M, w())], ((M, 3), w()))
+ wok(22, (M |> arr::first, w()), (Some(M) ?? [0], w()))
+ var loc = [1, 2]
+ let g = || { loc[0] += 100
+ loc[0] }
+ wok(23, (Some(loc), g()), K { a: g(), ...K { a: 0, ys: loc } })
+}
+"#),
+    ("nilai buram yang dikotakkan tidak berbagi isi dengan asalnya", r#"package main
+struct K { pub ys: []int }
+struct T { pub isi: K, pub n: int }
+enum E { V([]int), N }
+var M: []int = [1, 2]
+var B: K = K { ys: [1, 2] }
+fn l(a: []int) -> []int { return a }
+fn f(q: []int) -> string { let a = [(q, 1), "z"]
+ M[0] += 1
+ return str(a) }
+fn ubah(k: K) -> K { k.ys[0] = 555
+ return k }
+fn simpan(x) { let y = [x, "z"]
+ return y }
+pub fn main() {
+ var q = l([3, 4])
+ let lokal = [(q, 1), "z"]
+ q[0] = 99
+ wok("lokal", lokal)
+ let a = [(M, 1), "z"]
+ let b = [K { ys: M }, "z"]
+ let c = [Some(M), "z"]
+ let d = [B, "z"]
+ let e = [E::V(M), "z"]
+ let g = {"a": (M, 1), "b": 2}
+ var h = {"a": 1, "b": "t"}
+ h["c"] = (M, 7)
+ var x = nil
+ x = (M, 1)
+ let s = simpan((M, 3))
+ let t = [T { isi: B, n: 1 }, 5]
+ let r = f(M)
+ var sambung = [1, "a"]
+ sambung = sambung + [(M, 1)]
+ M[0] = 98
+ B.ys[0] = 97
+ wok("a", a)
+ wok("b", b)
+ wok("c", c)
+ wok("d", d)
+ wok("e", e)
+ wok("g", g)
+ wok("h", h)
+ wok("x", x)
+ wok("s", s, r)
+ wok("t", t)
+ wok("sambung", sambung)
+ var k: K = d[0]
+ k.ys[0] = 5
+ let m = ubah(d[0])
+ wok("buka", d, k, m)
+ var salin = b
+ salin[0] = K { ys: [7] }
+ wok("salin", b, salin)
+ let u = [(M, 1), "z"]
+ wok("sama", u == [(M, 1), "z"], u[0] == (M, 1), a == u)
+}
+"#),
+    ("nilai buram yang dibuka dari kotak lalu ditulis", r#"package main
+struct K { pub ys: []int }
+struct W { pub k: K }
+enum E { V([]int), N }
+var G: K = K { ys: [0] }
+fn ubah(k: K) -> K { k.ys[0] = 555
+ return k }
+pub fn main() {
+ let d = [K { ys: [1, 2] }, "z"]
+ var k: K = d[0]
+ k.ys[0] = 5
+ wok("let", d, k)
+ var k2 = K { ys: [] }
+ k2 = d[0]
+ k2.ys[0] = 6
+ wok("tugas", d, k2)
+ G = d[0]
+ G.ys[0] = 7
+ wok("modul", d, G)
+ var w = W { k: d[0] }
+ w.k.ys[0] = 8
+ wok("field", d, w)
+ var a: []K = [d[0]]
+ a[0].ys[0] = 9
+ wok("elemen", d, a)
+ a = a.push(d[0])
+ a[1].ys[0] = 10
+ wok("push", d, a)
+ let m = ubah(d[0])
+ wok("arg", d, m)
+ var t: (K, int) = (d[0], 1)
+ t.0.ys[0] = 11
+ wok("tup", d, t)
+ var x = nil
+ x = K { ys: [3] }
+ var k3: K = x
+ k3.ys[0] = 12
+ wok("nil", x, k3)
+ var z = d
+ var k4: K = z[0]
+ k4.ys = k4.ys.push(1)
+ k4.ys[0] = 13
+ wok("push2", d, z, k4)
+ let c = |q: K| { q.ys[0] = 14
+  q }
+ wok("closure", c(d[0]), d)
+}
+"#),
+    ("nilai buram dibuka lewat metode, pola, channel, dan for", r#"package main
+struct K { pub ys: []int }
+impl K { pub fn ganti(self, v: int) -> K { self.ys[0] = v
+  return self } }
+enum E { V([]int), N }
+var A = [K { ys: [1, 2] }, "z"]
+fn l(a: []int) -> []int { return a }
+fn ambil() -> K { let d = A
+ return d[0] }
+pub fn main() {
+ let d = [K { ys: [1, 2] }, "z"]
+ let h = d[0].ganti(20)
+ wok("metode", d, h)
+ var k = ambil()
+ k.ys[0] = 21
+ wok("hasil", A, k)
+ wok("rantai", ambil().ganti(22), A)
+ let e = [E::V(l([1, 2])), "z"]
+ var x: E = e[0]
+ match x { E::V(ys) => { var zs = ys
+   zs[0] = 23
+   wok("pola", e, x, zs) }, _ => {} }
+ let ada = [Some(l([1, 2])), "z"]
+ match ada[0] { Some(ys) => { ys[0] = 24
+   wok("pola2", ada, ys) }, _ => {} }
+ let t = [(l([1, 2]), 1), "z"]
+ var p: ([]int, int) = t[0]
+ p.0[0] = 25
+ wok("tup", t, p)
+ let c = make_chan(K, 1)
+ c <- d[0]
+ var q = <-c
+ q.ys[0] = 26
+ wok("chan", d, q)
+ let f = {"a": K { ys: [1] }, "b": 1}
+ var g: K = f["a"]
+ g.ys[0] = 27
+ wok("dict", f, g)
+ for i, v in d { if i == 0 { var w: K = v
+   w.ys[0] = 28
+   wok("for", d, w) } }
+}
+"#),
+    ("potongan larik bersarang di dalam Some, Ok, dan Err", r#"
+package main
+struct S { pub xs: []int }
+var U: S = S { xs: [1, 2] }
+fn w() -> int { U.xs[0] += 100
+ return U.xs[0] }
+pub fn main() {
+ let a = Some([[1, 2], [3, 4]][0:1])
+ wok(a)
+ wok(Some([[[1], [2]], [[3], [4]]][0:1]), (Some([[U], [U]][0:1]), w()))
+ let b: Result<[][]int, [][]int> = Ok([[1, 2], [3, 4]][1:2])
+ let c: Result<[][]int, [][]int> = Err([[5, 6], [7, 8]][0:1])
+ wok(b, c, match a { Some(x) => x.push([9]), None => [] })
+}
+"#),
+    ("fungsi tak bertipe dipanggil dengan Option dan Result berisi jenis lain", r#"
+package main
+fn pas(a, b) { return (a, b) }
+fn buka(r) { return match r { Ok(v) => str(v), Err(e) => "galat " + str(e) } }
+pub fn main() {
+ wok(pas(Some(1), 1), pas(Some("x"), 1), pas(Some([[6]]), 1), pas(Some(Some([5])), 1), pas(Some(Some("y")), 1))
+ wok(pas(Some([]), 1), pas(Some(None), 2))
+ wok(buka(Ok(1)), buka(Err("a")), buka(Ok("dua")), buka(Err(3)))
+}
+"#),
     ("arena: indeks dict loop luar dibuat di loop dalam", r#"package main
 pub fn main() {
     var total = 0
@@ -8884,6 +9231,370 @@ pub fn main() {
         None => {}
     }
     wok([[1, 2]].push([3]), arr::push([["a"]], ["b", "c"]))
+}
+"#),
+    ("closure yang menulis tangkapannya: dibayangi, jadi nilai, move, dibuat di loop, di goroutine", r#"
+package main
+struct Titik { pub nama: string, pub isi: []string }
+fn panggil(f: fn(int) -> int, n: int) -> int { return f(n) }
+fn sampah(n: int) -> int { var t = 0; for k in 0..n { t += len(str::repeat("q", 3000) + str(k)) }; return t }
+fn bayang(n: int) {
+    var log = "luar"
+    let catat = |x: int| { log = "b" + str(x) + str::repeat("z", 40) }
+    var kumpul = "-"
+    for i in 0..n {
+        let log = "dalam" + str(i)
+        catat(i)
+        if i % 997 == 0 { kumpul = log }
+    }
+    wok("bayang", log, kumpul)
+}
+fn jadi_nilai(n: int) {
+    var log = "awal"
+    let f = |x: int| { log = "n" + str(x) + str::repeat("y", 40); len(log) }
+    var t = 0
+    for i in 0..n { t += panggil(f, i) }
+    wok("nilai", log, t)
+}
+fn pindah(n: int) {
+    var log = "awal"
+    let f = move |x: int| { log = log[0:3] + str(x) + str::repeat("m", 40); log }
+    var akhir = ""
+    for i in 0..n { akhir = f(i) }
+    wok("move", log, akhir)
+}
+fn dalam_loop(n: int) {
+    var log = "awal"
+    var t = 0
+    for i in 0..n {
+        let f = |x: int| { log = "d" + str(x) + str::repeat("w", 40) }
+        f(i)
+        var sini = "s"
+        let g = |x: int| { sini = sini + str(x) }
+        g(i); g(i + 1)
+        t += len(sini) + len(log)
+    }
+    wok("dalam", log, t)
+}
+fn larik(n: int) {
+    var isi: []string = []
+    var peta = {"a": "0"}
+    var tk = Titik { nama: "x", isi: [] }
+    let tambah = |x: int| {
+        isi = isi + ["s" + str(x)]
+        if len(isi) > 50 { isi = isi[40:] }
+        peta["k" + str(x % 9)] = "v" + str(x)
+        tk.nama = "tk" + str(x)
+        tk.isi = arr::push(tk.isi, "i" + str(x))
+        if len(tk.isi) > 30 { tk.isi = [] }
+    }
+    for i in 0..n {
+        tambah(i)
+        isi = isi + ["l" + str(i)]
+        if isi[len(isi) - 1] != "l" + str(i) || isi[len(isi) - 2] != "s" + str(i) { wok("SALAH", i, isi) }
+    }
+    wok("larik", isi, peta, tk.nama, tk.isi)
+}
+fn balik(n: int) {
+    var akhir = "-"
+    var kali = 0
+    let f = |x: string| { let lama = akhir; akhir = x + str(kali); kali += 1; lama }
+    var simpan: []string = []
+    for i in 0..n { let s = f("isi" + str(i)); if i % 20011 == 0 { simpan = simpan + [s, akhir] } }
+    wok("balik", simpan, kali)
+}
+fn sarang(n: int) {
+    var log = "awal"
+    let f = |x: int| { for k in 0..3 { log = "r" + str(x * k) + str::repeat("u", 20) } }
+    let h = |x: int| { x + 1 }
+    for i in 0..n { for j in 0..2 { f(i + j) }; f(h(i)) }
+    let teks = log
+    f(7)
+    wok("sarang", log, teks)
+}
+fn param_sama(n: int) {
+    var log = ""
+    let f = |i: int| { log = "p" + str(i) }
+    for i in 0..n { f(i) }
+    wok("param", log)
+}
+fn gorutin(n: int) {
+    let c = make_chan(string, 1)
+    spawn {
+        var log = "g"
+        let f = |x: int| { log = "g" + str(x) + str::repeat("h", 30) }
+        for i in 0..n { f(i) }
+        c <- log
+    }
+    var log2 = "u"
+    let g = |x: int| { log2 = "u" + str(x) + str::repeat("t", 30) }
+    for i in 0..n { g(i); if i % 5000 == 0 { time::sleep_ms(0) } }
+    wok("gorutin", <-c, log2)
+}
+pub fn main() {
+    let n = 6000
+    bayang(n); jadi_nilai(n); pindah(n); dalam_loop(n); larik(n); balik(n); sarang(n); param_sama(n); gorutin(n)
+    wok(sampah(10))
+}
+"#),
+    ("closure yang menulis tangkapannya dipanggil langsung: syarat while, di badan loop, larik yang sudah tumbuh, break, return, Option", r#"
+package main
+struct K { pub nama: string }
+fn syarat(n: int) {
+    var log = "s"
+    var i = 0
+    let lagi = |x: int| { log = "w" + str(x) + str::repeat("c", 30); x < n }
+    while lagi(i) { i += 1; if len(log) < 30 { wok("SALAH") } }
+    wok("syarat", log, i)
+}
+fn di_badan(n: int) {
+    var hasil: []string = []
+    for i in 0..n {
+        var sini = "m" + str(i)
+        var kum: []string = []
+        let g = |x: int| { sini = "g" + str(x) + str::repeat("k", 10); kum = kum + [sini] }
+        for j in 0..4 { g(i + j) }
+        if sini != "g" + str(i + 3) + "kkkkkkkkkk" || len(kum) != 4 || kum[0] != "g" + str(i) + "kkkkkkkkkk" { wok("SALAH", i, sini, kum) }
+        if i % 7001 == 0 { hasil = hasil + [sini, kum[1]] }
+    }
+    wok("badan", hasil)
+}
+fn dulu(n: int) {
+    var isi: []string = []
+    for i in 0..10 { isi = isi + ["d" + str(i)] }
+    let tambah = |x: int| { isi = isi + ["s" + str(x)]; if len(isi) > 60 { isi = isi[50:] } }
+    for i in 0..n { tambah(i) }
+    for i in 0..10 { isi = isi + ["e" + str(i)] }
+    for i in 0..n { isi = isi + ["f" + str(i)]; tambah(i); if isi[len(isi) - 1] != "s" + str(i) { wok("SALAH", i) } }
+    wok("dulu", isi)
+}
+fn dua(n: int) {
+    var a = "a"
+    var b = K { nama: "b" }
+    let pa = |x: int| { a = b.nama + str(x % 10) }
+    let pb = |x: int| { b = K { nama: a[0:1] + str(x % 7) } }
+    for i in 0..n { pa(i); if i % 3 == 0 { pb(i) }; if i % 11 == 0 { continue }; if i == n - 2 { break } }
+    wok("dua", a, b)
+}
+fn pulang(n: int) -> string {
+    var a = "a"
+    let pa = |x: int| { a = "p" + str(x) + str::repeat("l", 20) }
+    for i in 0..n { pa(i); if i == n - 5 { return a } }
+    return "-"
+}
+fn opsi(n: int) {
+    var o: Option<string> = None
+    var t = ("a", 1)
+    let f = |x: int| { o = Some("o" + str(x)); t = ("t" + str(x), x) }
+    for i in 0..n { f(i); match o { Some(v) => { if v != "o" + str(i) { wok("SALAH", v) } } None => { wok("SALAH") } } }
+    wok("opsi", o, t)
+}
+fn tunda(n: int) {
+    var a = "a"
+    defer wok("tunda selesai")
+    let f = |x: int| { a = "q" + str(x) }
+    for i in 0..n { f(i) }
+    for _, s in ["x", "y"] { f(len(s)); wok(a) }
+}
+pub fn main() {
+    let n = 6000
+    syarat(n); di_badan(n); dulu(n); dua(n); wok(pulang(n)); opsi(n); tunda(n)
+("dict yang dibaca sisi kanannya sendiri: campur, bersarang, field struct, json::merge", r#"
+package main
+fn jalan_s1() { var x = {"a": 1}
+ var y = {"a": {"b": 1}}
+ var z = {"p": 1, "q": "r"}
+ z["c"] = z
+ z["d"] = 5
+ wok(z)
+ var l = [[1], [2]]
+ l[0] = l[1]
+ l[1][0] = 9
+ wok(l, x, y) }
+fn jalan_s2() { var z = {"p": 1, "q": "r"}
+ var y = z
+ y["c"] = z
+ z["n"] = 1
+ wok(y, z)
+ var m = ["a", 1]
+ m[0] = m
+ m[1] = 7
+ wok(m)
+ var d = {"k": [1, "x"]}
+ d["k"][0] = d["k"]
+ wok(d) }
+fn g_s3(z: dict) -> dict { var h = z
+ h["me"] = h
+ h["z"] = 1
+ return h }
+fn jalan_s3() { var z = {"p": 1, "q": "r"}
+ z.c = z
+ z["p"] = [z, z]
+ wok(z, g_s3(z)) 
+ var w = z
+ z = dict::set(z, "s", z)
+ z["t"] = 3
+ wok(z, w) }
+fn jalan_n1() { var d = {"a": {"p": {"x": 1}, "q": {"y": 2}}}
+ d["a"]["c"] = d["a"]["q"]
+ d["a"]["b"] = {"n": len(d["a"]), "z": 7}
+ d["b"] = d["a"]
+ d["b"]["a"] = d["b"]["q"]
+ d["b"]["q"]["w"] = 5
+ for k, v in d { for k2, v2 in v { wok(k, k2, v2) } }
+ var e = {"m": [1, 2], "z": [3]}
+ e["b"] = e["z"].concat(e["m"])
+ e["b"][0] = e["b"][1] + len(e)
+ e["a"] = e.b
+ wok(e) }
+struct SN3 { pub d: dict, pub xs: array }
+fn jalan_n3() { var s = SN3 { d: {"p": 1, "q": "r"}, xs: [1, "a"] }
+ s.d["c"] = s.d
+ s.d["a"] = len(s.d)
+ s.xs[0] = s.xs
+ wok(s)
+ var xs = [{"p": 1, "q": "r"}, {"z": 2, "y": "k"}]
+ xs[0]["a"] = xs[0]
+ xs[1]["b"] = xs
+ wok(xs)
+ var t = ({"p": 1, "q": "r"}, 3)
+ t.0["a"] = t.0
+ wok(t) }
+struct PJ1 { pub x: int, pub y: string }
+fn jalan_j1() { let p = PJ1 { x: 1, y: "a" }
+ var e = json::merge(p, {"z": 2, "k": [1]})
+ e.z = e
+ e.k = [len(str(e))]
+ wok(e) }
+pub fn main() {
+    jalan_s1()
+    jalan_s2()
+    jalan_s3()
+    jalan_n1()
+    jalan_n3()
+    jalan_j1()
+}
+"#),
+("dict campur diganti seluruhnya, tulis lewat indeks yang memanggil fungsi, arr::insert bertag", r#"
+package main
+fn jalan_a5() { let xs = [[1, 2], "hi"]
+ let a = xs[0]
+ wok(arr::insert(a, 1, 99), arr::insert(a, 0, "z")) 
+ let b = xs[1]
+ wok(tangkap(|| arr::insert(b, 0, 1)).is_err()) }
+var a_a5m = [1, 2]
+fn ubah_a5m() -> int { a_a5m[0] = 99
+ return 3 }
+fn jalan_a5m() { let r = arr::insert(a_a5m, 1, ubah_a5m())
+ wok("r:", r, "a:", a_a5m) }
+var d_a6i = {a: [1, 2], b: "x"}
+fn k0_a6i() -> int { return 0 }
+fn jalan_a6i() { d_a6i["a"][k0_a6i()] = 42
+ var e = {a: [1, 2], b: "x"}
+ e["a"][k0_a6i()] = 7
+ e["a"][1] = "q"
+ wok(d_a6i, e) }
+fn jalan_a6l() { var dl = {a: [1, 2], b: "x"}
+ wok(dl["a"][0], dl)
+ dl = {a: 99, b: "y"}
+ wok("dl:", dl, dl["a"], dl.b) 
+ dl = {c: 1.5}
+ wok(dl, len(dl)) }
+var dm_a6m = {a: [1, 2], b: "x"}
+fn g_a6m() { dm_a6m = {a: 99, b: "y"} }
+fn jalan_a6m() { wok(dm_a6m["a"], dm_a6m)
+ g_a6m()
+ wok(dm_a6m, dm_a6m["b"]) }
+fn jalan_a6s() { var dl = {a: [1, 2], b: "x"}
+ wok(len(dl["a"]))
+ dl = {a: [3], b: "y"}
+ wok(dl["a"][0] + 1, dl) }
+fn t_n2(s: string, k: string) -> string { wok_(s + " ")
+ return k }
+fn v_n2(n: int) -> int { wok_("v_n2 ")
+ return n }
+var g_n2 = {"a": [1, 2], "b": "x"}
+fn jalan_n2() { var d = {"a": {"p": 1, "q": "s"}, "b": "x"}
+ d[t_n2("satu", "a")][t_n2("dua", "p")] = v_n2(9)
+ wok(d)
+ g_n2[t_n2("satu", "a")][v_n2(1)] = v_n2(8)
+ wok(g_n2)
+ var h = {"z": 1, "b": "x"}
+ h[t_n2("k", "a")] = v_n2(len(h))
+ wok(h)
+ let f = || { h["z"] = [1, "q"]
+  h["z"][0] = 5 }
+ f()
+ wok(h) }
+fn jalan_n6() { var d = {"a": 1, "b": "x"}
+ for i in 0..3 { d = {"a": i, "b": "y"}
+  wok(d["a"] + 1, d.b) }
+ d = dict::remove(d, "a")
+ wok(d)
+ var e = {"a": 1, "b": "x"}
+ let ganti = || { e = {"a": [1], "c": "x"} }
+ ganti()
+ wok(e, len(e["a"]))
+ if true { e = {"a": "k"} }
+ wok(e["a"] + "!") }
+fn v_j2(n: int) -> int { wok_("v_j2 ")
+ return n }
+fn i_j2(n: int) -> int { wok_("i_j2 ")
+ return n }
+struct PJ2 { pub x: int, pub y: int }
+fn s_j2(k: string) -> string { wok_("s_j2 ")
+ return k }
+fn jalan_j2() { var t = (1, 2)
+ t[i_j2(1)] = v_j2(5)
+ wok(t)
+ var p = PJ2 { x: 1, y: 2 }
+ p["y"] = v_j2(3)
+ wok(p) }
+pub fn main() {
+    jalan_a5()
+    jalan_a5m()
+    jalan_a6i()
+    jalan_a6l()
+    jalan_a6m()
+    jalan_a6s()
+    jalan_n2()
+    jalan_n6()
+    jalan_j2()
+}
+"#),
+("bongkar tuple ke lokal yang sudah ada tidak mengganti jenisnya", r#"
+package main
+fn dua_n5(a: []int, n: int) -> ([]int, int) { return (a.push(n), n + 1) }
+fn dd_n5(d: dict<string, int>, k: string) -> (dict<string, int>, bool) { return (dict::set(d, k, 1), true) }
+fn jalan_n5() { var q = [0]
+ var n = 5
+ var ok = false
+ var m = {"a": 1}
+ for i in 0..3 { q, n = dua_n5(q, n)
+  m, ok = dd_n5(m, str(i)) }
+ wok(q, n, typeof(q), arr::sum(q), m, ok, m["2"] + 1)
+ var a = 1
+ var b = "x"
+ a, b = (b, a)
+ wok(a, b) }
+fn w_b1(a: []int) -> []int { return a }
+fn l_b1(d: dict<string, []int>) -> dict<string, []int> { return d }
+fn dua_b1(a: []int, n: int) -> ([]int, int) { return (a, n) }
+fn f_b1(a: (int, []int), G1: []int) -> int { return 1 }
+fn jalan_b1() {
+ var q = w_b1([1])
+ var d = l_b1({"k": w_b1(q), "q": q})
+ var n = 0
+ q, n = dua_b1(q, 1)
+ wok(d, q)
+}
+fn w_b2(a: []int) -> []int { return a }
+fn jalan_b2() { let b = true
+ wok([1, 2] + (b $ w_b2([3]) : [4])) }
+pub fn main() {
+    jalan_n5()
+    jalan_b1()
+    jalan_b2()
 }
 "#),
 ];

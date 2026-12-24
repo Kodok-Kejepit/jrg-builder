@@ -188,14 +188,14 @@ impl Codegen {
     pub(crate) fn tempat_bertag(&self, e: &Expr) -> bool {
         let bertag = |t: &JrgType| matches!(t, JrgType::Any);
         match e {
-            Expr::Index { obj, .. } => match self.peek_expr_type(obj) {
+            Expr::Index { obj, .. } => match self.tipe_jalur_isi(obj) {
                 // Struct hasil `json::merge`: tiap field-nya nilai bertag di dict isinya.
                 Some(t) if self.asal_lebih(&t).is_some() => true,
                 Some(JrgType::DictCampur(_)) => true,
                 Some(JrgType::Dict(v) | JrgType::Slice(v) | JrgType::Array(v, _)) => bertag(&v),
                 _ => false,
             },
-            Expr::Field { obj, field, .. } => match self.peek_expr_type(obj) {
+            Expr::Field { obj, field, .. } => match self.tipe_jalur_isi(obj) {
                 Some(t) if self.asal_lebih(&t).is_some() => field != super::codegen_gabung::ISI_LEBIH,
                 Some(JrgType::DictCampur(_)) => true,
                 Some(JrgType::Dict(v)) => bertag(&v),
@@ -205,6 +205,25 @@ impl Codegen {
             },
             _ => false,
         }
+    }
+
+    /// Indeks yang memuat panggilan dihitung sekarang ke lokal sementara; yang murni dibiarkan.
+    fn angkat_murni(&mut self, i: &Expr) -> Result<Expr, String> {
+        if !crate::interpreter::capture::ada_panggilan(i) { return Ok(i.clone()); }
+        let v = self.codegen_expr(i, None)?;
+        let (ty, ptr) = (v.ty.clone(), self.spill_to_place(&v));
+        Ok(self.lokal_sementara(ptr, ty, i.span()))
+    }
+
+    fn angkat_indeks(&mut self, e: &Expr) -> Result<Expr, String> {
+        Ok(match e {
+            Expr::Index { obj, idx, span } => {
+                let obj = Box::new(self.angkat_indeks(obj)?);
+                Expr::Index { obj, idx: Box::new(self.angkat_murni(idx)?), span: *span }
+            }
+            Expr::Field { obj, field, span } => Expr::Field { obj: Box::new(self.angkat_indeks(obj)?), field: field.clone(), span: *span },
+            e => e.clone(),
+        })
     }
 
     /// `x[i] = v` atas lokal bertag atau tempat antara bertag (`d[k][i] = v`, dicari sesudah sisi kanan): isinya
@@ -218,6 +237,9 @@ impl Codegen {
         let vk = self.kotak_any(&v, span)?;
         let nilai_slot = self.alloca_typed("tbn.", &JrgType::Any);
         self.emit(format!("store %JrgAny {}, ptr {}", vk.text, nilai_slot));
+        // Semua indeks dihitung dulu, urut dari akar: yang memanggil fungsi bisa mengganti wadahnya, dan tempat di dalam
+        // wadah yang sudah diganti tidak boleh dipegang (AGI-20261223-06).
+        let (wadah, indeks) = (&self.angkat_indeks(wadah)?, &self.angkat_murni(indeks)?);
         let slot = match wadah {
             // Tangkapan closure tinggal di sel heap-nya: tempatnya dari `get_place`, bukan slot lokalnya.
             Expr::Ident(nama, _) if self.lookup_local(nama).is_some() && !self.tangkapan.contains(nama) =>

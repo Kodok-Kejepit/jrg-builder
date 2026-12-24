@@ -302,6 +302,22 @@ impl Codegen {
         Some((tag as u32 | bit << 8) as i32)
     }
 
+    /// `kotak_any` untuk kotak yang cuma DIBACA (operand, tampil): isi buramnya dipinjam, tidak disalin.
+    pub(crate) fn kotak_pinjam(&mut self, v: &Val, span: Span) -> Result<Val, String> {
+        let lama = std::mem::replace(&mut self.kotak_dibaca, true);
+        let k = self.kotak_any(v, span);
+        self.kotak_dibaca = lama;
+        k
+    }
+
+    /// `coerce` ke `any` dengan aturan `kotak_pinjam`.
+    pub(crate) fn coerce_pinjam(&mut self, v: &Val) -> Val {
+        let lama = std::mem::replace(&mut self.kotak_dibaca, true);
+        let k = self.coerce(v, &JrgType::Any);
+        self.kotak_dibaca = lama;
+        k
+    }
+
     /// Masukkan sebuah nilai ke dalam kotak bertag.
     pub fn kotak_any(&mut self, v: &Val, span: Span) -> Result<Val, String> {
         if v.ty == JrgType::Any { return Ok(v.clone()); }
@@ -348,7 +364,10 @@ impl Codegen {
         self.emit(format!("store [2 x i64] zeroinitializer, ptr {}", mp));
 
         if tag == TAG_BURAM {
-            // Nilainya disalin ke heap; kotaknya memegang penunjuknya.
+            // Nilainya disalin ke heap; kotaknya memegang penunjuknya. Isinya disalin SAMPAI DALAM di sini, karena
+            // menyalin kotaknya nanti (`jrg_any_salin`) cuma berbagi penunjuk itu (#1574).
+            let salinan;
+            let v = if !self.kotak_dibaca && self.butuh_salin(&v.ty) { salinan = self.salin_dalam(v); &salinan } else { v };
             let uk = self.types.sizeof(&v.ty).max(1);
             let al = self.types.alignof(&v.ty).max(1);
             self.ensure_extern("declare ptr @jrg_alloc(i64, i64)", "jrg_alloc");
@@ -1116,7 +1135,7 @@ impl Codegen {
     /// bukan angka gagal dengan `pola` acuan (penanda `PENANDA` diganti tipenya).
     pub(crate) fn angka_any(&mut self, v: &Val, span: Span, pola: &str,
                             op: impl Fn(&mut Self, &Val) -> Result<Val, String>) -> Result<Val, String> {
-        let k = self.kotak_any(v, span)?;
+        let k = self.kotak_pinjam(v, span)?;
         let tag = self.tag_any(&k);
         let slot = self.alloca_typed("nany.", &JrgType::Any);
         let gab = self.fresh_label("nany.gab.");
@@ -1147,8 +1166,9 @@ impl Codegen {
     ) -> Result<Val, String> {
         // Sisi yang belum berupa kotak dikotak dulu, supaya cuma ada satu
         // bentuk yang perlu ditangani di bawah.
-        let l = self.kotak_any(lv, span)?;
-        let r = self.kotak_any(rv, span)?;
+        // `+` bisa menyambung larik, jadi hasilnya memegang isi operandnya; yang lain cuma membaca.
+        let (l, r) = if matches!(op, crate::parser::BinaryOp::Add) { (self.kotak_any(lv, span)?, self.kotak_any(rv, span)?) }
+            else { (self.kotak_pinjam(lv, span)?, self.kotak_pinjam(rv, span)?) };
         let lt = self.tag_any(&l);
         let rt = self.tag_any(&r);
 
@@ -1425,8 +1445,8 @@ impl Codegen {
     pub fn urut_any(
         &mut self, op: &crate::parser::BinaryOp, lv: &Val, rv: &Val, span: Span,
     ) -> Result<Val, String> {
-        let l = self.kotak_any(lv, span)?;
-        let r = self.kotak_any(rv, span)?;
+        let l = self.kotak_pinjam(lv, span)?;
+        let r = self.kotak_pinjam(rv, span)?;
         let lt = self.tag_any(&l);
         let rt = self.tag_any(&r);
 

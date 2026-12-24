@@ -289,8 +289,13 @@ impl Codegen {
         self.emit("store i8 0, ptr ".to_string() + &slot);
         self.loop_koleksi(&ptr, &len, &elem, |cg, nilai| {
             let nilai = match &bersama { Some(t) => cg.coerce_longgar(&nilai, t), None => nilai };
-            let (kiri, kanan) = cg.naikkan_campuran(nilai, x.clone());
-            let sama = cg.gabung_nilai(&BinaryOp::Eq, kiri, kanan, span)?;
+            let sama = match cg.banding_bulat_pecahan(&BinaryOp::Eq, &nilai, &x) {
+                Some(h) => h,
+                None => {
+                    let (kiri, kanan) = cg.naikkan_campuran(nilai, x.clone());
+                    cg.gabung_nilai(&BinaryOp::Eq, kiri, kanan, span)?
+                }
+            };
             let lama = cg.fresh("hasl.");
             cg.emit(format!("{} = load i8, ptr {}", lama, slot));
             let baru = cg.fresh("hasn.");

@@ -61,16 +61,19 @@ pub mod infer_bentrok;
 /// Error backend ini, dengan lokasinya — lihat berkasnya untuk alasan
 /// kenapa penandanya diurai alih-alih tipenya diganti.
 pub mod galat;
+pub(crate) mod debug;
 pub mod situs;
 mod terjemah;
 mod codegen_bagi;
 mod codegen_arena;
 mod codegen_arena_penjaga;
 pub use situs::isi_situs;
+pub use debug::isi_debug;
 pub mod modul;
 pub mod generik;
 mod codegen_tumbuh;
 mod isi_pasti;
+mod nama_lokal;
 pub mod codegen_asli;
 mod codegen_statis;
 mod codegen_sambung;
@@ -313,6 +316,8 @@ pub struct NativeCompileOptions {
     pub fast_math: bool,
     pub gc_sections: bool,
     pub strip: bool,
+    /// `-g`: info debug tidak dibuang penaut.
+    pub debug: bool,
     pub lto: LtoMode,
     pub linker: LinkerMode,
     pub pgo: PgoMode,
@@ -329,6 +334,7 @@ impl Default for NativeCompileOptions {
             fast_math: false,
             gc_sections: true,
             strip: false,
+            debug: false,
             lto: LtoMode::Off,
             linker: LinkerMode::AutoLld,
             pgo: PgoMode::Off,
@@ -853,7 +859,7 @@ pub fn compile_ir_to_native(
                 cmd.arg("-s");
             }
         }
-    } else if linker_flavor == TargetLinkerFlavor::Elf && options.pgo == PgoMode::Off {
+    } else if linker_flavor == TargetLinkerFlavor::Elf && options.pgo == PgoMode::Off && !options.debug {
         // N4: info debug pustaka runtime Rust (±300 KB dari 440 KB biner bawaan) tidak dipakai apa pun — lokasi galat dari
         // tabel situs sendiri, runtime `panic = abort`; simbol tetap ada untuk `perf`/`gdb`.
         cmd.arg("-Wl,--strip-debug");
@@ -1268,7 +1274,7 @@ mod tests {
         let ir = generate_ir_with_options(
             &file,
             CodegenOptions {
-                fast_math: true,
+                fast_math: true, debug: false,
                 full_buffered_stdout: true,
                 ptr32: false,
                 bebas: false,

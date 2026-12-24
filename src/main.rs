@@ -206,10 +206,15 @@ struct Cli {
           hide_short_help = true, help_heading = "Kompilasi native (--emit-llvm)")]
     output: PathBuf,
 
-    /// Level optimisasi 0-3
-    #[arg(short = 'O', default_value_t = 3,
+    /// Level optimisasi 0-3 (bawaan 3; dengan `-g` 0)
+    #[arg(short = 'O',
           hide_short_help = true, help_heading = "Kompilasi native (--emit-llvm)")]
-    opt_level: u8,
+    opt_level: Option<u8>,
+
+    /// Info debug untuk gdb/perf: nama fungsi dan baris JRG di biner
+    #[arg(short = 'g', conflicts_with_all = ["emit_wasm", "bebas", "apk", "strip"],
+          hide_short_help = true, help_heading = "Kompilasi native (--emit-llvm)")]
+    debug: bool,
 
     /// Target triple untuk cross-compile
     #[arg(long = "target", hide_short_help = true,
@@ -401,7 +406,7 @@ fn run_sumber(nama: &str, src: String, dir: PathBuf, cli: &Cli) -> Result<(), Ve
         } else { &ast };
         let effective_fast_math = cli.fast_math || cli.full_power;
         let effective_full_buffered_stdout = cli.full_buffered_stdout || cli.full_power;
-        let effective_opt_level = if cli.full_power || cli.release { 3 } else { cli.opt_level };
+        let effective_opt_level = if cli.full_power || cli.release { 3 } else { cli.opt_level.unwrap_or(if cli.debug { 0 } else { 3 }) };
         if cli.verbose {
             jrgc::ecetak_t!("[jrgc] backend LLVM aktif — lowering AST ke LLVM IR...");
         }
@@ -414,6 +419,7 @@ fn run_sumber(nama: &str, src: String, dir: PathBuf, cli: &Cli) -> Result<(), Ve
                 full_buffered_stdout: effective_full_buffered_stdout,
                 ptr32: cli.emit_wasm,
                 bebas: cli.bebas,
+                debug: cli.debug,
                 fp128_bawaan: cli.emit_wasm || cli.bebas || cli.apk.is_some() || match &cli.target {
                     None => cfg!(all(any(target_os = "linux", target_os = "android"), any(target_arch = "x86_64", target_arch = "aarch64"))),
                     Some(t) => (t.starts_with("x86_64") || t.starts_with("aarch64")) && t.contains("linux"),
@@ -434,6 +440,7 @@ fn run_sumber(nama: &str, src: String, dir: PathBuf, cli: &Cli) -> Result<(), Ve
             Vec::new()
         })?;
         let ir = llvm::isi_situs(ir, &mut source_map);
+        let ir = if cli.debug { llvm::isi_debug(ir, &mut source_map, effective_opt_level > 0) } else { ir };
 
         if cli.emit_wasm {
             // `-o` bawaan (`a.out`) jadi `<nama-sumber>.wasm` di folder kerja.
@@ -520,7 +527,8 @@ fn run_sumber(nama: &str, src: String, dir: PathBuf, cli: &Cli) -> Result<(), Ve
             aggressive: cli.aggressive || cli.full_power || cli.release,
             fast_math: effective_fast_math,
             gc_sections: !cli.no_gc_sections,
-            strip: cli.strip || cli.full_power || cli.release,
+            strip: (cli.strip || cli.full_power || cli.release) && !cli.debug,
+            debug: cli.debug,
             lto,
             linker: if cli.lld {
                 llvm::LinkerMode::RequireLld

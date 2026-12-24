@@ -1,6 +1,10 @@
 // Tabel bersama `tests/llvm_parity.rs` dan `tests/jit_parity.rs`; disisipkan lewat `include!`.
 
 const GAGAL_SAAT_JALAN: &[(&str, &str, &str, &str)] = &[
+    // AGI-20261223-05: jenisnya baru diketahui saat jalan, sesudah semua argumen dihitung.
+    ("arr::insert atas nilai bertag yang bukan array", "package main\nfn f() -> int {\n    wok(\"argumen\")\n    return 1\n}\n\
+     pub fn main() {\n    let xs = [[1, 2], \"hi\"]\n    let a = xs[1]\n    wok(arr::insert(a, f(), 99))\n}",
+     "argumen", "arr::insert: argumen ke-1 harus array, dapat `string`"),
     // N3 (rencana-rilis-nol-overhead): tanpa tulisan per panggilan, nama fungsi dan lokasi satu-situsnya tetap disebut.
     ("stack habis menyebut fungsi rekursif satu situs", "package main\nfn turun(n: int) -> int { return turun(n + 1) + 1 }\npub fn main() {\n wok(\"mulai\")\n wok(turun(0))\n}\n",
      "mulai", "rekursi terlalu dalam di fungsi `turun`"),

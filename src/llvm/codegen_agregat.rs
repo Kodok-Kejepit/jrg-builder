@@ -107,6 +107,15 @@ impl Codegen {
         let mut set_mask = vec![false; layout.fields.len()];
         if let Some(sp) = spread {
             let (sptr, spty) = self.get_place(sp)?;
+            // Basis dihitung dulu; field tertulis dan nilai default sesudahnya bisa menulis yang dipinjamnya (#1573).
+            let bawaan: Vec<Expr> = self.tables.field_rata(&sname).iter()
+                .filter(|(n, _)| !fields.iter().any(|f| f.name == *n)).filter_map(|(_, f)| f.default.as_deref().cloned()).collect();
+            let sesudah: Vec<&Expr> = fields.iter().map(|f| &f.value).chain(&bawaan).collect();
+            let sptr = if self.butuh_salin(&spty) && self.pinjaman_ditulis(sp, &sesudah) {
+                let v = self.load_place(&sptr, &spty);
+                let v = self.salin_dalam(&v);
+                self.spill_to_place(&v)
+            } else { sptr };
             if let JrgType::Enum(en) = &spty {
                 return self.sebar_varian_ke_struct(ty, &sname, &sty, &layout, fields, &sptr, en, expected, span);
             }
@@ -172,6 +181,9 @@ impl Codegen {
         let pindah = if spread.is_none() && siap.is_empty() {
             self.ktor_mode(span, &fields.iter().map(|f| &f.value).collect::<Vec<_>>())
         } else { None };
+        let bawaan: Vec<Expr> = self.tables.field_rata(&sname).iter().zip(&set_mask)
+            .filter(|((n, _), terisi)| !**terisi && !fields.iter().any(|f| f.name == *n))
+            .filter_map(|((_, f), _)| f.default.as_deref().cloned()).collect();
         for (k, fi) in fields.iter().enumerate() {
             let idx = layout.field_index(&fi.name).ok_or_else(|| format!("struct `{}` tidak punya field `{}`", sname, fi.name))?;
             let slot_ty = layout.fields[idx].1.clone();
@@ -189,7 +201,8 @@ impl Codegen {
                 Some(v) => v,
                 None => self.codegen_expr(&fi.value, Some(&fty))?,
             };
-            let v = self.salin_bila_ditulis_sesudahnya(&fi.value, v, fields[k + 1..].iter().map(|f| &f.value));
+            let v = self.salin_bila_ditulis_sesudahnya(&fi.value, v,
+                fields[k + 1..].iter().map(|f| &f.value).chain(&bawaan));
             let v = self.coerce(&v, &fty);
             self.emit(format!("{} = getelementptr {}, ptr {}, i32 0, i32 {}", dst, sty.llvm_ty(), slot, idx));
             self.simpan_slot(&dst, &slot_ty, &v);
@@ -453,17 +466,29 @@ impl Codegen {
         Ok(Val { text: agg, ty: tty })
     }
 
-    /// Elemen literal berakar `var` modul (atau lokal tertangkap closure) disalin kalau ekspresi sesudahnya bisa
+    /// Nilai `e` yang menumpang `var` modul (atau lokal tertangkap closure) disalin kalau ekspresi sesudahnya bisa
     /// menulisnya (`(g, ubah())`, `[loc, ubah_loc()]`): tanpa itu yang sudah dihitung ikut berubah (AGI-20261202-16,
     /// AGI-20261203-07), aturan `codegen_binary`.
     pub(crate) fn salin_bila_ditulis_sesudahnya<'e>(&mut self, e: &Expr, v: Val, sesudah: impl Iterator<Item = &'e Expr>) -> Val {
         if !(Self::punya_penunjuk(&v.ty) || self.isi_dalam_perlu_salin(&v.ty)) { return v; }
         let sesudah: Vec<&Expr> = sesudah.collect();
-        let tertangkap = Self::nama_akar(e).is_some_and(|n| self.lookup_local(n).is_some()
-            && (self.tangkapan.contains(n) || self.tangkap_masuk.contains(n)));
-        let tulis = (self.akar_var_modul(e) && sesudah.iter().any(|x| self.bisa_menulis_akar(e, x)))
-            || (tertangkap && sesudah.iter().any(|x| crate::interpreter::capture::ada_panggilan(x)));
-        if tulis { self.salin_dalam(&v) } else { v }
+        if self.pinjaman_ditulis(e, &sesudah) { self.salin_dalam(&v) } else { v }
+    }
+
+    /// Apakah salah satu nama yang DISEBUT `e` bisa ditulis `sesudah`? Bukan cuma akarnya: `[M]`, `Some(M)`, ternary dan
+    /// basis sebar sama-sama masih menunjuk isi `M` (#1573). Hasil fungsi milik program sudah milik sendiri.
+    pub(crate) fn pinjaman_ditulis(&mut self, e: &Expr, sesudah: &[&Expr]) -> bool {
+        let sesudah: Vec<&Expr> = sesudah.iter().copied().filter(|x| !matches!(x, Expr::Literal(..) | Expr::Ident(..))).collect();
+        if sesudah.is_empty() || matches!(e, Expr::Literal(..)) { return false; }
+        if let Expr::Call { func, .. } = e {
+            if matches!(&**func, Expr::Ident(n, _) if self.lookup_local(n).is_none()
+                && self.tables.functions.contains_key(&self.k(n))) { return false; }
+        }
+        let nama: Vec<String> = match Self::nama_akar(e) {
+            Some(n) => vec![n.to_string()],
+            None => crate::interpreter::capture::names_mentioned(e).into_iter().collect(),
+        };
+        nama.into_iter().any(|n| self.ditulis_sesudahnya(&Expr::Ident(n, e.span()), sesudah.iter().copied()))
     }
 
     // ── enum construction ────────────────────────────────────────────────
@@ -524,6 +549,7 @@ impl Codegen {
         // Basis struct: field-nya (yang privat juga, seperti acuan) jadi pasangan di DEPAN field
         // tertulis, yang menang; basisnya dievaluasi dulu.
         let v = self.codegen_expr(basis, None)?;
+        let v = self.salin_bila_ditulis_sesudahnya(basis, v, fields.iter().map(|f| &f.value));
         // Struct hasil `json::merge`: basisnya dict isinya, field tambahan ikut.
         let v = if self.asal_lebih(&v.ty).is_some() { self.isi_lebih(&v) } else { v };
         let tempat = self.spill_to_place(&v);
@@ -702,12 +728,13 @@ impl Codegen {
             return Ok(hasil);
         }
         let mut tempat: HashMap<String, Expr> = HashMap::new();
-        for fi in fields {
+        for (k, fi) in fields.iter().enumerate() {
             let Some(i) = v.payload.field_index_by_name(&fi.name) else {
                 return Err(tandai(format!("varian `{}::{}` tidak punya field `{}` (yang ada: {})", en, varian, fi.name, nama.join(", "))));
             };
             let harap_isi = (!generik || matches!(&harap, Some(JrgType::Enum(_)))).then(|| tipe[i].clone());
             let nilai = self.codegen_expr(&fi.value, harap_isi.as_ref())?;
+            let nilai = self.salin_bila_ditulis_sesudahnya(&fi.value, nilai, fields[k + 1..].iter().map(|f| &f.value));
             let nilai = if generik { nilai } else { self.coerce(&nilai, &tipe[i]) };
             let ty = nilai.ty.clone();
             let p = self.spill_to_place(&nilai);
@@ -751,6 +778,7 @@ impl Codegen {
         let milik = v.payload.field_names();
         let sebutan = format!("varian `{}::{}`", super::modul::tampil(tampil), varian);
         let b = self.codegen_expr(basis, None)?;
+        let b = self.salin_bila_ditulis_sesudahnya(basis, b, fields.iter().map(|f| &f.value));
         let bty = b.ty.clone();
         let tempat_b = self.spill_to_place(&b);
         // Isi satu varian sasaran dari daftar field basis yang diketahui di cabang ini.
@@ -1031,7 +1059,8 @@ impl Codegen {
                     Some(n) => self.ktor_arg(n, &args[0], false, |cg| cg.codegen_expr(&args[0], t_hint.as_ref()))?,
                     None => (self.codegen_expr(&args[0], t_hint.as_ref())?, false),
                 };
-                let t = t_hint.unwrap_or_else(|| v.ty.clone());
+                // Diluruhkan seperti isi yang didaftarkan `instantiate_option`: `[][2]int` mentah terbaca sebagai `[][]int` (#1575).
+                let t = super::codegen_any::luruh(&t_hint.unwrap_or_else(|| v.ty.clone()));
                 let v = self.coerce(&v, &t);
                 let en = self.instantiate_option(&t);
                 let layout = self.types.enums.get(&en).cloned().unwrap();
@@ -1068,7 +1097,7 @@ impl Codegen {
                 let v = self.codegen_expr(&args[0], t_hint.as_ref());
                 self.di_kembali = kembali;
                 let v = v?;
-                let t = t_hint.unwrap_or_else(|| v.ty.clone());
+                let t = super::codegen_any::luruh(&t_hint.unwrap_or_else(|| v.ty.clone()));
                 let v = self.coerce(&v, &t);
                 if e_hint.is_none() && self.mode_duga && kembali {
                     Self::catat_separuh(&mut self.separuh_duga.0, t);
@@ -1091,7 +1120,7 @@ impl Codegen {
                 let v = self.codegen_expr(&args[0], e_hint.as_ref());
                 self.di_kembali = kembali;
                 let v = v?;
-                let e = e_hint.unwrap_or_else(|| v.ty.clone());
+                let e = super::codegen_any::luruh(&e_hint.unwrap_or_else(|| v.ty.clone()));
                 let v = self.coerce(&v, &e);
                 if t_hint.is_none() && self.mode_duga && kembali {
                     Self::catat_separuh(&mut self.separuh_duga.1, e);

@@ -49,6 +49,7 @@ examples_projects/*/venv/
 # Cache Python
 __pycache__/
 *.pyc
+/inti/target/
 /jembatan/target/
 # Pustaka gabungan runtime + jembatan untuk `--emit-wasm` (`wasm-rt/`), dibangun otomatis seperti `jrgrt`.
 /wasm-rt/target/

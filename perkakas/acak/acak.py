@@ -202,6 +202,8 @@ def utama():
     a.add_argument("--kerja", type=int, default=2)
     a.add_argument("--detik", type=int, default=0, help="berhenti memulai program baru sesudah sekian detik (0 = tanpa batas)")
     a.add_argument("--bendera", default="", help="bendera tambahan untuk --emit-llvm, mis. --bendera=-g")
+    a.add_argument("--bayang", type=float, default=0.0, help="peluang tiap pengikat membayangi nama yang terlihat, mis. 0.5")
+    a.add_argument("--urut", type=float, default=0.0, help="peluang pernyataan yang membaca lalu menulis asalnya, mis. 0.3")
     a.add_argument("--jrgc", default=AKAR + "/bin/jrgc")
     a.add_argument("--simpan", default="")
     a.add_argument("--kecil", action="store_true", help="kecilkan satu contoh per golongan")
@@ -210,7 +212,7 @@ def utama():
     o = a.parse_args()
     BENDERA[:] = o.bendera.split()
     o.jrgc = os.path.abspath(o.jrgc)
-    buat = lambda b: Pembuat(b).program()
+    buat = lambda b: Pembuat(b, o.bayang, o.urut).program()
     if o.cetak:
         print(tulis(buat(o.benih)))
         return 0

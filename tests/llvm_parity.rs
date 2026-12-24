@@ -885,6 +885,10 @@ fn ir_sama_tiap_kompilasi() {
         let p = format!("{}/tests/conformance/{}.jrg", env!("CARGO_MANIFEST_DIR"), nama);
         korpus.push((nama.into(), std::fs::read_to_string(&p).expect("baca konformans")));
     }
+    // Dua larik yang tumbuh di satu loop: slot kapasitasnya dulu dinolkan dalam urutan tabel hash.
+    korpus.push(("dua larik tumbuh".into(), "package main\nfn f(n: int) -> int {\n    var j = 0\n    for i in 0..n {\n        \
+        var a = [i]\n        var b = [i]\n        var c = [i]\n        for k in 0..3 { a = a + [k]\n b = b + [k]\n c = c + [k] }\n        \
+        j = j + len(a) + len(b) + len(c)\n    }\n    return j\n}\npub fn main() { wok(f(4)) }\n".into()));
     let mut temuan = Vec::new();
     for (nama, src) in &korpus {
         let file = dir.join("p.jrg");
@@ -900,6 +904,73 @@ fn ir_sama_tiap_kompilasi() {
     }
     let _ = std::fs::remove_dir_all(&dir);
     assert!(temuan.is_empty(), "IR backend LLVM tidak tetap:\n{}", temuan.join("\n"));
+}
+
+/// IR `-g` tanpa penanda dan metadata debugnya: harus persis IR tanpa `-g`.
+fn buang_debug(ir: &str) -> String {
+    let badan = ir.split("\n!llvm.dbg.cu").next().unwrap_or(ir);
+    badan.lines().map(|l| match l.split_once(" !dbg !").filter(|(_, x)| x.trim_end_matches(" {").bytes().all(|b| b.is_ascii_digit())) {
+        Some((k, x)) => format!("{}{}", k.trim_end_matches(','), if x.ends_with('{') { " {" } else { "" }),
+        None => l.to_string(),
+    }).collect::<Vec<_>>().join("\n").trim_end().to_string()
+}
+
+/// `-g` cuma menambah: instruksi yang dihasilkan sama persis, dan IR-nya diterima pemeriksa LLVM.
+#[test]
+fn info_debug_tidak_mengubah_kode() {
+    if !ada_clang() { eprintln!("lewati: clang tidak ada"); return; }
+    let dir = dir_uji("debug-ir");
+    let kerja = std::sync::Mutex::new(PARITAS_LLVM.iter().enumerate().collect::<Vec<_>>());
+    let temuan = std::sync::Mutex::new(Vec::new());
+    std::thread::scope(|s| for _ in 0..4 { s.spawn(|| loop {
+        let Some((i, (nama, src))) = kerja.lock().unwrap().pop() else { break };
+        let file = dir.join(format!("{}.jrg", i));
+        std::fs::write(&file, src).expect("tulis sumber");
+        let ir = |g: &[&str]| {
+            let ll = dir.join(format!("{}{}.ll", i, g.len()));
+            let _ = Command::new(jrgc()).arg(&file).arg("--emit-llvm").args(g).arg("-o").arg(&ll).output();
+            (std::fs::read_to_string(&ll).unwrap_or_default(), ll)
+        };
+        let ((polos, a), (debug, b)) = (ir(&[]), ir(&["-g"]));
+        if polos.is_empty() || !debug.contains("!llvm.dbg.cu") { temuan.lock().unwrap().push(format!("  {}: IR tidak tertulis", nama)); }
+        else if polos.trim_end() != buang_debug(&debug) { temuan.lock().unwrap().push(format!("  {}: `-g` mengubah kodenya", nama)); }
+        else if i % 6 == 0 {
+            let c = Command::new("clang").args(["-Wno-override-module", "-O0", "-c", "-x", "ir"]).arg(&b).arg("-o").arg(dir.join(format!("{}.o", i)))
+                .output().expect("clang");
+            if !c.status.success() || !c.stderr.is_empty() {
+                temuan.lock().unwrap().push(format!("  {}: {}", nama, String::from_utf8_lossy(&c.stderr)));
+            }
+        }
+        for f in [a, b, file, dir.join(format!("{}.o", i))] { let _ = std::fs::remove_file(f); }
+    }); });
+    let _ = std::fs::remove_dir_all(&dir);
+    let temuan = temuan.into_inner().unwrap();
+    assert!(temuan.is_empty(), "{} program:\n{}", temuan.len(), temuan.join("\n"));
+}
+
+/// Nama fungsi dan baris JRG terbaca dari biner `-g` lewat `addr2line`; tanpa `-g` tidak ada.
+#[test]
+fn info_debug_menunjuk_baris_jrg() {
+    let ada = |p: &str| Command::new(p).arg("--version").output().is_ok_and(|o| o.status.success());
+    if !ada_clang() || !ada("nm") || !ada("addr2line") { eprintln!("lewati: clang/nm/addr2line tidak ada"); return; }
+    let dir = dir_uji("debug-baris");
+    let file = dir.join("p.jrg");
+    std::fs::write(&file, "package main\nstruct T { pub x: int }\nimpl T {\n    fn dua(self) -> int { return self.x * 2 }\n}\n\
+        fn faktorial(n: int) -> int {\n    if n < 2 { return 1 }\n    return n * faktorial(n - 1)\n}\n\
+        pub fn main() { wok(faktorial(5), T { x: 4 }.dua()) }\n").expect("tulis sumber");
+    let bin = dir.join("p.bin");
+    let o = Command::new(jrgc()).arg(&file).args(["--emit-llvm", "-g", "-o"]).arg(&bin).output().expect("jrgc");
+    assert!(String::from_utf8_lossy(&o.stdout).contains("120 8"), "{:?}", o);
+    let nm = Command::new("nm").arg(&bin).output().expect("nm");
+    let nm = String::from_utf8_lossy(&nm.stdout).into_owned();
+    for (simbol, baris) in [("faktorial", "p.jrg:6"), ("T.dua", "p.jrg:4")] {
+        let alamat = nm.lines().find(|l| l.split_whitespace().last() == Some(simbol)).and_then(|l| l.split_whitespace().next())
+            .unwrap_or_else(|| panic!("simbol `{}` tidak ada:\n{}", simbol, nm));
+        let a = Command::new("addr2line").args(["-f", "-e"]).arg(&bin).arg(format!("0x{}", alamat)).output().expect("addr2line");
+        let a = String::from_utf8_lossy(&a.stdout).into_owned();
+        assert!(a.lines().next() == Some(simbol) && a.contains(baris), "`{}` harus di {}, dapat: {}", simbol, baris, a);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -2973,6 +3044,38 @@ fn loop_nilai_fungsi_dipulihkan() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// #1592: closure lokal yang menulis tangkapannya dan cuma dipanggil langsung (`tambah(i)`) — larik, teks, dict dan field yang
+/// ditulisnya dibawa loop pemanggilnya. Dulu satu closure seperti ini membuat tiap putaran menumpuk (636 MB di 800 ribu).
+#[test]
+fn loop_closure_penulis_dipulihkan() {
+    if lewati_tanpa_clang("loop_closure_penulis_dipulihkan") { return; }
+    if std::env::var("JRGC_BATAS_MEMORI").is_ok_and(|v| v.trim().is_empty()) {
+        eprintln!("lewati: tanpa batas memori (sapuan sanitizer)");
+        return;
+    }
+    let src = "package main\nstruct T { pub nama: string, pub isi: []string }\npub fn main() {\n    var isi: []string = []\n    var log = \"\"\n    var peta = {\"a\": \"0\"}\n    var t = T { nama: \"\", isi: [] }\n    let catat = |x: int| {\n        isi = isi + [\"s\" + str(x)]\n        if len(isi) > 50 { isi = isi[40:] }\n        log = \"b\" + str(x) + str::repeat(\"z\", 40)\n        peta[\"k\" + str(x % 9)] = \"v\" + str(x)\n        t.nama = \"n\" + str(x)\n        t.isi = arr::push(t.isi, log)\n        if len(t.isi) > 9 { t.isi = [] }\n    }\n    var jumlah = 0\n    for i in 0..400000 { catat(i); jumlah += len(isi) + len(log) }\n    wok(jumlah, isi[0], isi[len(isi) - 1], log, peta, t.nama, len(t.isi))\n}\n";
+    let dir = dir_uji("closure_penulis_arena");
+    let file = dir.join("uji.jrg");
+    std::fs::write(&file, src).unwrap();
+    let jalan = |tanpa: bool| {
+        let mut c = Command::new(jrgc());
+        c.arg(&file).arg("--emit-llvm").arg("-o").arg(dir.join(if tanpa { "mati.bin" } else { "baru.bin" }))
+            .env("JRG_SOPAN", "1").env("JRGC_BATAS_MEMORI", "64").env("JRG_ARENA_RACUN", "1");
+        if tanpa { c.env("JRGC_TANPA_PEMBAWA", "1"); }
+        c.output().unwrap()
+    };
+    let baru = jalan(false);
+    assert!(baru.status.success(), "dengan evakuasi pembawa harus muat 64 MiB:\n{}", String::from_utf8_lossy(&baru.stderr));
+    let acuan = Command::new(jrgc()).arg(&file).arg("--vm").env("JRG_SOPAN", "1").output().unwrap();
+    assert!(acuan.status.success());
+    assert_eq!(String::from_utf8_lossy(&baru.stdout), String::from_utf8_lossy(&acuan.stdout));
+    let mati = jalan(true);
+    assert!(!mati.status.success() && String::from_utf8_lossy(&mati.stderr).contains("memori habis"),
+        "tanpa evakuasi pembawa program ini seharusnya melewati 64 MiB — instrumennya tidak membuktikan apa-apa:\n{}",
+        String::from_utf8_lossy(&mati.stderr));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// E4 (#1381): pembawa berisi nilai bertag — larik campur (teks, bilangan, larik, struct buram) dan dict bertag — dievakuasi
 /// lewat `jrg_evak_any`; tipe ber-hook yang bersih (`add`, `to_string`) tidak lagi menolak `dict::`/operator di badan.
 /// Sejuta putaran muat 64 MiB di bawah `JRG_ARENA_RACUN=1`; tanpa evakuasi pembawa kehabisan.
@@ -3824,4 +3927,43 @@ fn handler_yang_menulis_var_modul_tidak_menumpuk_memori() {
     assert!(tumbuh < 4000, "handler yang menulis `var` modul menumpuk {} KB untuk 2000 permintaan", tumbuh);
     let (tumbuh_mati, _) = ukur_server("serve_modul_mati", src, &[("JRGC_TANPA_BOYONG_MODUL", "1")], &[]);
     assert!(tumbuh_mati > 16000, "tanpa pemboyongan handler ini seharusnya menumpuk ±32 MB, terukur {} KB — instrumennya tidak membuktikan apa-apa", tumbuh_mati);
+}
+
+/// `u128` mulai 2^127 di lajur SIMD dan lawan pecahan (#1571, #1572). Mesin acuan belum memuat nilainya, jadi jawabannya
+/// ditulis di sini, bukan dibandingkan.
+#[test]
+fn u128_atas_tetap_positif_di_lajur_dan_banding() {
+    if !ada_clang() { return; }
+    let src = r#"package main
+fn uji(nama: string, r: Result<string, Galat>) { match r { Ok(v) => wok(nama, v), Err(g) => wok(nama, g.pesan) } }
+pub fn main() {
+  let u = (170141183460469231731687303715884105727 as u128) + (1 as u128)
+  let atas = u + (170141183460469231731687303715884105727 as u128)
+  uji("a", tangkap(|| str(f32x4(u, 0.0, 0.0, 0.0)[0] > 0.0)))
+  uji("b", tangkap(|| str(f64x2(u, 0.0)[0] == u)))
+  uji("c", tangkap(|| str(i64x2(u, 0))))
+  uji("d", tangkap(|| str(u32x4(u, 0, 0, 0))))
+  uji("e", tangkap(|| str(f64x2(atas, 0.0))))
+  uji("f", tangkap(|| str(f32x4(atas, 0.0, 0.0, 0.0))))
+  uji("g", tangkap(|| { var v = u64x2(1, 2); v[1] = u; str(v) }))
+  uji("h", tangkap(|| str(u64x2::splat(u))))
+  wok(atas > 1.0, atas < 340282366920938463463374607431768211456.0, u > -1.0, u != math::NAN)
+}
+"#;
+    let dir = dir_uji("u128_atas");
+    let file = dir.join("u.jrg");
+    std::fs::write(&file, src).unwrap();
+    let o = Command::new(jrgc()).arg(&file).arg("--emit-llvm").arg("-o").arg(dir.join("u.elf"))
+        .env("JRG_SIMD", "1").env("JRG_SOPAN", "1").output().expect("jalankan jrgc");
+    let _ = std::fs::remove_dir_all(&dir);
+    let keluar = String::from_utf8_lossy(&o.stdout).to_string();
+    let (u, atas) = ("170141183460469231731687303715884105728", "340282366920938463463374607431768211455");
+    let harus = format!("a true\nb true\n\
+        c lajur ke-0 `i64x2` tidak bisa berisi `{u}` (di luar `i64`)\n\
+        d lajur ke-0 `u32x4` tidak bisa berisi `{u}` (di luar `u32`)\n\
+        e lajur ke-0 `f64x2` tidak bisa berisi bilangan bulat `{atas}` (tidak terwakili tepat)\n\
+        f lajur ke-0 `f32x4` tidak bisa berisi bilangan bulat `{atas}` (tidak terwakili tepat)\n\
+        g lajur ke-1 `u64x2` tidak bisa berisi `{u}` (di luar `u64`)\n\
+        h `u64x2::splat`: lajur tidak bisa berisi `{u}` (di luar `u64`)\ntrue true true true\n");
+    assert_eq!(keluar, harus, "stderr: {}", String::from_utf8_lossy(&o.stderr));
 }

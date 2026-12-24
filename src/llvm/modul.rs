@@ -56,6 +56,7 @@ pub fn muat(utama: &ParsedFile, jalur: &[PathBuf]) -> Result<Vec<UnitLlvm>, Stri
     let mut utama = utama.clone();
     p.ruang.olah(UNIT_UTAMA, UNIT_UTAMA, &mut utama, &daftar)
         .map_err(|(pesan, span)| super::galat::tandai(span, pesan))?;
+    super::nama_lokal::olah(&mut utama);
     p.unit[0] = Some(UnitLlvm { file: utama, alias, nama: "<utama>".into(), file_id: 0 });
     let mut unit: Vec<UnitLlvm> = p.unit.into_iter().flatten().collect();
     unit.push(unit_lapis()?);
@@ -68,8 +69,9 @@ fn unit_lapis() -> Result<UnitLlvm, String> {
     let file_id = crate::diag::register_module_source(NAMA_LAPIS.to_string(), sumber.clone());
     let sf = SourceFile { id: file_id, name: NAMA_LAPIS.to_string(), src: sumber };
     let tokens = lex(&sf).map_err(|e| format!("lapis.jrg: {}", e.msg))?;
-    let (file, errors) = parse(tokens, false);
+    let (mut file, errors) = parse(tokens, false);
     if let Some(e) = errors.first() { return Err(format!("lapis.jrg: {}", e.msg)); }
+    super::nama_lokal::olah(&mut file);
     Ok(UnitLlvm { file, alias: HashMap::new(), nama: NAMA_LAPIS.to_string(), file_id })
 }
 
@@ -134,6 +136,7 @@ impl Pemuat {
             self.sedang.pop();
             self.ruang.olah(&id, &ModuleResolver::module_name(&imp.path), &mut modul, &daftar_modul)
                 .map_err(|(pesan, span)| super::galat::beri_berkas(super::galat::tandai(span, pesan), span.file_id))?;
+            super::nama_lokal::olah(&mut modul);
             self.unit[nomor] = Some(UnitLlvm { file: modul, alias: alias_modul, nama, file_id });
             self.selesai.insert(id, nomor);
             peta.insert(alias, nomor);
