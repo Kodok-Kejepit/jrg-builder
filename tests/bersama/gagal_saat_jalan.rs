@@ -8,35 +8,35 @@ pub fn main() {
  let p = [["a", 1], 5]
  wok(dict::from_pairs(p))
 }"#,
-     "dulu\n", "elemen di index 1 harus pasangan [kunci, nilai], dapat `int`"),
+     "dulu", "elemen di index 1 harus pasangan [kunci, nilai], dapat `int`"),
     ("from_pairs dari nilai: pasangan kurang isi", r#"package main
 pub fn main() {
  wok("dulu")
  let p = [["a", "b"], ["c"]]
  wok(dict::from_pairs(p))
 }"#,
-     "dulu\n", "elemen di index 1 harus pasangan [kunci, nilai], dapat 1 elemen"),
+     "dulu", "elemen di index 1 harus pasangan [kunci, nilai], dapat 1 elemen"),
     ("from_pairs dari nilai: larik bilangan", r#"package main
 pub fn main() {
  wok("dulu")
  let p = [1, 2]
  wok(dict::from_pairs(p))
 }"#,
-     "dulu\n", "elemen di index 0 harus pasangan [kunci, nilai], dapat `int`"),
+     "dulu", "elemen di index 0 harus pasangan [kunci, nilai], dapat `int`"),
     ("from_pairs dari nilai: bukan larik", r#"package main
 pub fn main() {
  wok("dulu")
  let p = "ab"
  wok(dict::from_pairs(p))
 }"#,
-     "dulu\n", "argumen ke-1 harus array, dapat `string`"),
+     "dulu", "argumen ke-1 harus array, dapat `string`"),
     ("indeks tuple bertag di luar batas", r#"package main
 pub fn main() {
  wok("dulu")
  let m = [5, ("b", 2.5)]
  wok(m[1][1], m[1][2])
 }"#,
-     "dulu\n", "index [2] di luar batas — tuple ini isinya 2 elemen"),
+     "dulu", "index [2] di luar batas — tuple ini isinya 2 elemen"),
     // AGI-20261223-05: jenisnya baru diketahui saat jalan, sesudah semua argumen dihitung.
     ("arr::insert atas nilai bertag yang bukan array", "package main\nfn f() -> int {\n    wok(\"argumen\")\n    return 1\n}\n\
      pub fn main() {\n    let xs = [[1, 2], \"hi\"]\n    let a = xs[1]\n    wok(arr::insert(a, f(), 99))\n}",
