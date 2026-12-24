@@ -497,6 +497,38 @@ pub fn dict_items<V>(d: dict<V>) -> [](string, V) {
     return keluar
 }
 
+// `dict::from_pairs` atas daftar yang bukan literal; variannya dipilih `Codegen::dict_dari_nilai`.
+fn dict_from_pairs__tuple<K, V>(a: [](K, V)) -> dict<V> {
+    var keluar: dict<V> = dict::new()
+    for _, x in a { keluar[str(x.0)] = x.1 }
+    return keluar
+}
+
+fn dict_from_pairs__larik<T>(a: [][]T) -> dict<T> {
+    var keluar: dict<T> = dict::new()
+    for i, x in a {
+        if len(x) != 2 { panik("dict::from_pairs: elemen di index " + str(i) + " harus pasangan [kunci, nilai], dapat " + str(len(x)) + " elemen") }
+        keluar[str(x[0])] = x[1]
+    }
+    return keluar
+}
+
+fn dict_from_pairs__campur<T>(a: []T) -> dict {
+    var keluar: dict = dict::new()
+    for i, x in a {
+        let t = typeof(x)
+        if t != "array" && t != "tuple" { panik("dict::from_pairs: elemen di index " + str(i) + " harus pasangan [kunci, nilai], dapat `" + t + "`") }
+        if len(x) != 2 { panik("dict::from_pairs: elemen di index " + str(i) + " harus pasangan [kunci, nilai], dapat " + str(len(x)) + " elemen") }
+        keluar[str(x[0])] = x[1]
+    }
+    return keluar
+}
+
+fn dict_from_pairs__bukan<T>(a: []T) -> dict {
+    if len(a) > 0 { panik("dict::from_pairs: elemen di index 0 harus pasangan [kunci, nilai], dapat `" + typeof(a[0]) + "`") }
+    return dict::new()
+}
+
 pub fn str_len(s: string) -> int { return len(s) }
 
 pub fn str_is_empty(s: string) -> bool { return len(s) == 0 }

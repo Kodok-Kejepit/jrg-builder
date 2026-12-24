@@ -1,6 +1,34 @@
 // Tabel bersama `tests/llvm_parity.rs` dan `tests/jit_parity.rs`; disisipkan lewat `include!`.
 
 const PARITAS_LLVM: &[(&str, &str)] = &[
+    // #1577, #1578: daftar pasangan yang bukan literal, dan `x[i]` atas tuple di dalam nilai bertag.
+    ("from_pairs dari nilai, indeks tuple bertag", r#"package main
+struct T { pub x: int }
+fn balik(d) { return dict::from_pairs(dict::items(d)) }
+fn ambil(x, i) { return x[i] }
+pub fn main() {
+    let d = {"a": 1, "b": 2}
+    wok(dict::from_pairs(dict::items(d)), balik(d)["b"])
+    let p = [("s", T { x: 4 }), ("t", T { x: 5 })]
+    let q = dict::from_pairs(p)
+    wok(q["t"].x, len(q))
+    var r = [["a", "x"]]
+    r = r + [["b", "y"], ["a", "z"]]
+    wok(dict::from_pairs(r))
+    wok(dict::from_pairs(arr::zip(["x", "y"], [1.5, 2.5])))
+    wok(dict::from_pairs(dict::items(d).filter(|x| x[1] > 1)))
+    let c = [["a", 1], ("b", 2.5), ("c", [1, 2])]
+    let e = dict::from_pairs(c)
+    wok(e, e["c"][1], e["b"])
+    let s = ("k", 7)
+    wok(dict::from_pairs([s, ("m", 8)]))
+    let m = [5, ("b", 2.5, [1, 2]), "teks", [8, 9]]
+    for _, i in [1, 2, 3] { wok(m[i][0], m[i][-1], ambil(m[i], 1)) }
+    let k = m[1]
+    let v = k[2]
+    wok(v, k.0, typeof(k[1]))
+}
+"#),
     // #1541: penjaga mengenali nama yang dibayangi (jenis lain, parameter, `for`, nilai fungsi), dan `?` di fungsi yang dipanggil loop.
     ("lokal badan membayangi lokal luar berjenis lain", "package main\nvar SIMPAN: []string = []\nstruct A { pub n: int }\nstruct B { pub s: string }\nimpl A { pub fn m(self) -> int { return self.n } }\nimpl B { pub fn m(self) -> int { tahan(self.s)\n return 1 } }\nfn tahan(s: string) { let f = |x: string| { SIMPAN = SIMPAN + [x] }\n f(s) }\npub fn main() {\n    let x = A { n: 1 }\n    var t = x.m()\n    for i in 0..400 { let x = B { s: \"teks\" + str(i) }\n        t += x.m() }\n    wok(t, len(SIMPAN), SIMPAN[0], SIMPAN[1], SIMPAN[399])\n}\n"),
     ("parameter senama dengan lokal beranotasi di loop", "package main\nvar SIMPAN: []string = []\nstruct A { pub n: int }\nstruct B { pub s: string }\nimpl A { pub fn m(self) -> int { return self.n } }\nimpl B { pub fn m(self) -> int { tahan(self.s)\n return 1 } }\nfn tahan(s: string) { let f = |x: string| { SIMPAN = SIMPAN + [x] }\n f(s) }\nfn g(q: B) -> int { return q.m() }\npub fn main() {\n    var t = 0\n    for i in 0..400 { let q: A = A { n: 1 }\n        t += q.m() + g(B { s: \"teks\" + str(i) }) }\n    wok(t, len(SIMPAN), SIMPAN[0], SIMPAN[1], SIMPAN[399])\n}\n"),

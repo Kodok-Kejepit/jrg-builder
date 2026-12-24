@@ -797,7 +797,23 @@ impl Codegen {
                 if matches!(func.as_ref(), Expr::PathExpr { segments, .. }
                     if matches!(tanpa_awalan_bawaan(segments), [a, b] if a == "dict" && b == "from_pairs")) =>
             {
-                let Some(Expr::Array { elems, .. }) = args.first() else { return None };
+                let pasangan = |e: &Expr| matches!(e, Expr::Array { .. } | Expr::Tuple { .. } | Expr::Literal(..));
+                let elems = match args.first()? {
+                    Expr::Array { elems, .. } if elems.iter().all(pasangan) => elems,
+                    // Bukan literal: `Codegen::dict_dari_nilai` memilih tipenya dari bentuk elemen (#1577).
+                    lain => {
+                        let e = match self.tipe_ekspresi(lain, lokal, subst, nama_diri)? {
+                            JrgType::Array(e, _) | JrgType::Slice(e) => *e,
+                            JrgType::Any => JrgType::Any,
+                            _ => return None,
+                        };
+                        return Some(JrgType::Dict(match e {
+                            JrgType::Tuple(ts) if ts.len() == 2 => Box::new(super::codegen_any::luruh(&ts[1])),
+                            JrgType::Array(t, _) | JrgType::Slice(t) => Box::new(super::codegen_any::luruh(&t)),
+                            _ => Box::new(JrgType::Any),
+                        }));
+                    }
+                };
                 let mut vt: Option<JrgType> = None;
                 for pasang in elems {
                     let Expr::Array { elems: kv, .. } = pasang else { return None };

@@ -1211,14 +1211,41 @@ impl Codegen {
             || self.peek_expr_type(o) == Some(JrgType::Any)
     }
 
-    /// `x[i]` atas nilai bertag: teks diindeks sebagai teks (karakter), selain itu sebagai larik bertag; hasilnya bertag.
+    /// `x[i]` atas nilai bertag: teks per karakter, tuple per elemen (#1578), selain itu sebagai larik; hasilnya bertag.
     fn indeks_any_teks_atau_larik(&mut self, kotak: &Val, idx: &Expr, span: Span) -> Result<Val, String> {
         let tag = self.tag_any(kotak);
         let c = self.fresh("ixa.");
         self.emit(format!("{} = icmp eq i32 {}, {}", c, tag.text, super::codegen_any::TAG_STR));
         let (lt, la, lz) = (self.fresh_label("ixa.teks."), self.fresh_label("ixa.larik."), self.fresh_label("ixa.akhir."));
-        self.terminate(format!("br i1 {}, label %{}, label %{}", c, lt, la));
+        let (lb, lu) = (self.fresh_label("ixa.bukan."), self.fresh_label("ixa.tupel."));
+        self.terminate(format!("br i1 {}, label %{}, label %{}", c, lt, lb));
+        self.start_block(lb);
+        let (w, p) = self.bagian_buram(kotak);
+        self.pakai_aritas_buram = true;
+        let (ar, tup) = (self.fresh("ixa."), self.fresh("ixa."));
+        self.emit(format!("{} = call i32 @jrg_buram_aritas(i32 {})", ar, w));
+        self.emit(format!("{} = icmp sgt i32 {}, 0", tup, ar));
+        self.terminate(format!("br i1 {}, label %{}, label %{}", tup, lu, la));
         let mut masuk = Vec::new();
+        self.start_block(lu);
+        self.pakai_tup_larik = true;
+        let isi = self.fresh("ixa.");
+        self.emit(format!("{} = call %JrgAny @jrg_tuple_ke_larik(i32 {}, ptr {})", isi, w, p));
+        let wadah = JrgType::Slice(Box::new(JrgType::Any));
+        let isi = self.buka_any(&Val { text: isi, ty: JrgType::Any }, &wadah, span)?;
+        let tempat = self.spill_to_place(&isi);
+        let iv = self.indeks_bulat(idx, "tuple", span)?;
+        let n = self.fresh("ixa.");
+        self.emit(format!("{} = sext i32 {} to i64", n, ar));
+        let ix = self.emit_bounds_check_dyn(&iv, &n, ("tuple", "elemen"));
+        let (dp, ep) = (self.fresh("ixa."), self.fresh("ixa."));
+        self.emit(format!("{} = load ptr, ptr {}", dp, tempat));
+        self.emit(format!("{} = getelementptr %JrgAny, ptr {}, i64 {}", ep, dp, ix.text));
+        let r = self.load_place(&ep, &JrgType::Any);
+        if !self.terminated {
+            masuk.push((r.text, self.cur_label.clone()));
+            self.terminate(format!("br label %{}", lz));
+        }
         for (lbl, wadah) in [(lt, JrgType::Str), (la, JrgType::Slice(Box::new(JrgType::Any)))] {
             self.start_block(lbl);
             let isi = self.buka_any(kotak, &wadah, span)?;
