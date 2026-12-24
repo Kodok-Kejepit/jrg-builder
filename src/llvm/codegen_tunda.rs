@@ -187,13 +187,14 @@ impl Codegen {
         if hasil.is_ok() && !self.is_terminated() { self.terminate("ret void".to_string()); }
 
         let badan = self.take_function_body();
+        let kepala = self.kepala_debug("<defer>", Some(panggilan.span()));
         self.selesai_fungsi_kosong();
         self.ret_ditebak = ditebak_lama;
         self.nama_diikat = nama_lama;
         self.fn_bersarang = sarang_lama;
         hasil?;
         self.tambah_definisi(format!(
-            "define internal void @{}(ptr %arg) local_unnamed_addr nounwind {{\n{}}}\n",
+            "define internal void @{}(ptr %arg) local_unnamed_addr nounwind {{\n{kepala}{}}}\n",
             super::mangle::llvm_quoted_ident(nama), badan));
         Ok(())
     }

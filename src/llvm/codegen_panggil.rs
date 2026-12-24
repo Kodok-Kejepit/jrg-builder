@@ -526,6 +526,29 @@ impl Codegen {
         }
     }
 
+    /// Apakah `t` (dari situs lain) bisa jadi tipe `e` yang belum bertipe: `[]` butuh larik, `None` butuh `Option`.
+    fn bentuk_cocok(&self, e: &Expr, t: &JrgType) -> bool {
+        if *t == JrgType::Any { return true; }
+        let enum_dari = |awalan: &str| matches!(t, JrgType::Enum(n) if n.starts_with(awalan));
+        match e {
+            Expr::Array { elems, .. } => match t {
+                JrgType::Array(el, _) | JrgType::Slice(el) => elems.iter().all(|x| self.bentuk_cocok(x, el)),
+                _ => false,
+            },
+            Expr::Closure { .. } => matches!(t, JrgType::Fn(..)),
+            Expr::Ident(n, _) if n == "None" => enum_dari("Option$"),
+            Expr::Call { func, args, .. } => match &**func {
+                Expr::Ident(n, _) if n == "Some" => enum_dari("Option$") && match t {
+                    JrgType::Enum(en) => self.option_args.get(en).map_or(true, |isi| args.iter().all(|a| self.bentuk_cocok(a, isi))),
+                    _ => false,
+                },
+                Expr::Ident(n, _) if matches!(n.as_str(), "Ok" | "Err") => enum_dari("Result$"),
+                _ => true,
+            },
+            _ => true,
+        }
+    }
+
     /// Tipe `Result`/`Option` lengkap untuk sebuah argumen konstruktor, kalau
     /// kedua paruhnya terbaca dari situs-situs panggilan fungsi ini.
     pub(crate) fn petunjuk_paruh(&mut self, name: &str, i: usize, arg: &Expr) -> Option<JrgType> {
@@ -539,6 +562,11 @@ impl Codegen {
         // Tipe isinya sendiri menang atas situs lain: `f(Some(1))` lalu `f(Some("x"))` dua instans (#1576).
         if konstruktor == "Some" && !Self::isi_belum_bertipe(isi) { return None; }
         let (mut t, mut e) = self.paruh_result.get(&(name.to_string(), i)).cloned()?;
+        // Petunjuk yang bentuknya lain (`f(Some(1))` lalu `f(Some([]))`) bukan milik situs ini.
+        if Self::isi_belum_bertipe(isi) {
+            let paruh = if konstruktor == "Err" { &e } else { &t };
+            if paruh.as_ref().is_some_and(|p| !self.bentuk_cocok(isi, p)) { return None; }
+        }
         if konstruktor != "Some" && !Self::isi_belum_bertipe(isi) {
             if let Some(kini) = self.peek_expr_type(isi) {
                 let paruh = if konstruktor == "Ok" { &mut t } else { &mut e };

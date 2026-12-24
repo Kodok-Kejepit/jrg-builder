@@ -9062,6 +9062,7 @@ fn buka(r) { return match r { Ok(v) => str(v), Err(e) => "galat " + str(e) } }
 pub fn main() {
  wok(pas(Some(1), 1), pas(Some("x"), 1), pas(Some([[6]]), 1), pas(Some(Some([5])), 1), pas(Some(Some("y")), 1))
  wok(pas(Some([]), 1), pas(Some(None), 2))
+ wok(pas(Ok(1), 1), pas(Err("a"), 1), pas(Ok([]), 1), pas(Ok(None), 1), pas(Err([]), 1), pas(Ok(Some([])), 1))
  wok(buka(Ok(1)), buka(Err("a")), buka(Ok("dua")), buka(Err(3)))
 }
 "#),
@@ -9399,6 +9400,8 @@ fn tunda(n: int) {
 pub fn main() {
     let n = 6000
     syarat(n); di_badan(n); dulu(n); dua(n); wok(pulang(n)); opsi(n); tunda(n)
+}
+"#),
 ("dict yang dibaca sisi kanannya sendiri: campur, bersarang, field struct, json::merge", r#"
 package main
 fn jalan_s1() { var x = {"a": 1}
