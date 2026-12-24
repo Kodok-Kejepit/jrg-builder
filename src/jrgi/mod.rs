@@ -1,6 +1,7 @@
 // src/jrgi/mod.rs — `jrgi` (JRG Info): melihat biner dan program JRG tanpa mengubahnya. Rancangannya di dokumentasi/jrgi.md.
 
 mod elf;
+mod jalan;
 
 use std::io::Read;
 
@@ -34,6 +35,14 @@ enum Perintah {
         #[arg(long, visible_alias = "all")]
         semua: bool,
     },
+    /// Bangun program dengan `-g`, jalankan, dan kalau gagal tampilkan jejak panggilan dan isi variabelnya (butuh gdb)
+    #[command(visible_alias = "run")]
+    Jalan {
+        berkas: std::path::PathBuf,
+        /// Argumen untuk programnya, sesudah `--`
+        #[arg(last = true)]
+        argumen: Vec<String>,
+    },
 }
 
 /// Berkas yang lebih besar dari ini ditolak, bukan dimuat ke memori.
@@ -48,6 +57,10 @@ pub fn utama(argumen: Vec<String>) {
                 let nama = berkas.file_name().unwrap_or_default().to_string_lossy().into_owned();
                 if json { sebagai_json(&nama, &l, semua) } else { sebagai_teks(&nama, &l, semua) }
             }),
+            Perintah::Jalan { berkas, argumen } => match jalan::jalan(&berkas, &argumen) {
+                Ok(kode) => crate::host::keluar(kode),
+                Err(e) => Err(e),
+            },
         },
     };
     match hasil {

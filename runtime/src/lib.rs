@@ -1610,11 +1610,23 @@ fn eprint_line(args: fmt::Arguments<'_>) {
     unsafe { jrg_situs = 0 };
 }
 
+/// Dua titik henti `jrgi jalan`: `awal` sebelum `defer` mengubah apa pun, `debug` saat galatnya pasti dilaporkan (tidak
+/// ditangkap `tangkap`). `p` (nomor korutinnya) dibaca gdb dari register pertamanya; badannya cuma harus tetap ada.
+#[no_mangle]
+#[inline(never)]
+pub extern "C" fn jrg_henti_awal(p: usize) { core::hint::black_box(p); }
+
+#[no_mangle]
+#[inline(never)]
+pub extern "C" fn jrg_henti_debug(p: usize) { core::hint::black_box(p | 1); }
+
 /// Ujung tiap panik: jalankan `defer` korutin ini, cetak galatnya, keluar.
 /// Panik dari dalam sebuah `defer` masuk ke sini lagi dan meneruskan sisanya.
 fn mati() -> ! {
     // Galat dari dalam blok `malloc` (kanvas): `defer` dan pelapornya kembali ke arena nilai.
     unsafe { BLOK_MALLOC = 0 };
+    let siapa = unsafe { jrg_ko_id() } as usize;
+    if !panik_kini().sedang { jrg_henti_awal(siapa); }
     panik_kini().sedang = true;
     jrg_tunda_jalankan(0);
     flush_stdout();
@@ -1637,6 +1649,7 @@ fn mati() -> ! {
     if unsafe { !TAK_GUGUR && jrg_ko_gugur(1) != 0 } {
         let mut s = bahasa::t(&s);
         s.push('\n');
+        jrg_henti_debug(siapa);
         write_all(FD_STDERR, b"goroutine error: ");
         write_all(FD_STDERR, s.as_bytes());
         p.sedang = false;
@@ -1645,6 +1658,7 @@ fn mati() -> ! {
     let mut s = bentuk_galat(&s, situs);
     s.push_str("\n\n");
     write_all(FD_STDERR, s.as_bytes());
+    jrg_henti_debug(siapa);
     unsafe { exit(PANIC_EXIT_CODE) }
 }
 

@@ -70,3 +70,42 @@ fn yang_bukan_biner_jrg_ditolak() {
     }
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// `jrgi jalan` atas gdb sungguhan: keluaran dan kode keluar tetap milik program, jejaknya menyebut baris dan isi variabel
+/// SEBELUM `defer` jalan, dan galat yang ditangkap `tangkap` tidak dilaporkan.
+#[test]
+#[cfg(target_os = "linux")]
+fn jalan_menjelaskan_kegagalan() {
+    let ada = |p: &str| Command::new(p).arg("--version").output().is_ok_and(|o| o.status.success());
+    if !ada(&std::env::var("JRGC_CLANG").unwrap_or_else(|_| "clang".into())) || !ada("gdb") { eprintln!("lewati: clang/gdb tidak ada"); return; }
+    let d = bersama::dir_unik("jrg-jrgi-jalan");
+    std::fs::create_dir_all(&d).unwrap();
+    let jalan = |nama: &str, isi: &str, arg: &[&str]| {
+        let p = d.join(nama);
+        std::fs::write(&p, isi).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_jrgi")).env("JRG_BAHASA", "id").arg("jalan").arg(&p).arg("--").args(arg).output().unwrap()
+    };
+    let o = jalan("p.jrg", "package main\nimport \"env\"\nstruct Titik { pub x: int, pub y: float }\nenum Bentuk { Kosong, Kotak(int) }\n\
+        fn ambil(daftar: []int, ke: int) -> int {\n    let nama = \"Budi\"\n    if ke < 0 {\n        let salah = 1\n        wok(salah)\n    }\n\
+        \x20   let isi = daftar[ke]\n    return isi + nama.len()\n}\npub fn main() {\n    let titik = Titik { x: 3, y: 1.0 }\n    let bentuk = Bentuk::Kotak(7)\n    var peta = {\"a\": 5}\n    \
+        let r = tangkap(|| ambil([1], 4))\n    wok(\"dulu\", env::args()[1], r.is_err())\n    var hasil = 0\n    hasil = ambil([1, 2], 9)\n    \
+        wok(hasil, titik, bentuk, peta)\n}\n", &["dua kata"]);
+    let galat = String::from_utf8_lossy(&o.stderr).into_owned();
+    assert_eq!((o.status.code(), String::from_utf8_lossy(&o.stdout).as_ref()), (Some(1), "dulu dua kata true\n"), "{}", galat);
+    let jejak = galat.split("jejak panggilan").nth(1).unwrap_or_else(|| panic!("tanpa jejak: {}", galat));
+    assert_eq!(galat.matches("jejak panggilan").count(), 1, "yang ditangkap ikut dilaporkan: {}", galat);
+    for ada in ["ambil  p.jrg:11\n    | let isi = daftar[ke]\n", "    daftar = [1, 2]\n", "    ke = 9\n", "    nama = \"Budi\"\n",
+                "main  p.jrg:21\n", "    titik = Titik { x: 3, y: 1.0 }\n", "    bentuk = Kotak(7)\n", "    peta = {\"a\": 5}\n", "    hasil = 0\n"] {
+        assert!(jejak.contains(ada), "`{}` tidak ada: {}", ada, galat);
+    }
+    // Belum berisi di titik gagalnya: tidak ditampilkan.
+    assert!(!jejak.contains("isi = ") && !jejak.contains("salah = "), "{}", galat);
+
+    let o = jalan("q.jrg", "package main\nfn beres() { wok(\"beres\") }\npub fn main() {\n    defer beres()\n    exit(3)\n}\n", &[]);
+    assert_eq!((o.status.code(), teks(&o).contains("jejak")), (Some(3), false), "{}", teks(&o));
+    let o = jalan("r.jrg", "package main\npub fn main() { wok(tidak_ada) }\n", &[]);
+    assert!(!o.status.success() && teks(&o).contains("tidak_ada") && !teks(&o).contains("jejak"), "{}", teks(&o));
+    let o = Command::new(env!("CARGO_BIN_EXE_jrgi")).envs([("JRG_BAHASA", "id"), ("JRGI_GDB", "/tidak/ada/gdb")]).arg("jalan").arg(d.join("q.jrg")).output().unwrap();
+    assert!(o.status.code() == Some(1) && teks(&o).contains("butuh gdb"), "{}", teks(&o));
+    let _ = std::fs::remove_dir_all(&d);
+}
