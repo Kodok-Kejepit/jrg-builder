@@ -280,6 +280,8 @@ pub struct Codegen {
     pub(crate) span_panggil: Option<Span>,
     /// Lihat `get_place`: langkah antara jalur tulis tidak boleh menumbuhkan dict.
     pub tulis_antara: bool,
+    /// Tempat berikutnya milik `op=`: dibaca dulu, jadi kunci dict yang belum ada gagal (#1580).
+    pub(crate) tulis_gabungan: bool,
     /// Rantai tipe argumen untuk closure yang dikembalikan dari badan yang
     /// sedang diturunkan. Diisi `pancarkan_closure` dari titipan antrean,
     /// dibaca `closure_dgn` sebagai sumber KEEMPAT tipe parameter.
@@ -525,6 +527,7 @@ impl Codegen {
             typeof_lokal: HashMap::new(),
             span_panggil: None,
             tulis_antara: false,
+            tulis_gabungan: false,
             rantai_hasil: Vec::new(),
             catatan_koersi: None,
             catatan_bayang: None,

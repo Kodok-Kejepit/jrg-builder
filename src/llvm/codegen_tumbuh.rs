@@ -60,7 +60,15 @@ impl Codegen {
         if m != n || self.unit_alias("dict").is_some() { return None; }
         let modul = self.lookup_local(n).is_none();
         if [k, v].iter().any(|x| if modul { self.bisa_menulis_akar(&args[0], x) } else { self.kanan_bisa_menulis(n, x) }) { return None; }
-        let sasaran = Expr::Index { obj: Box::new(args[0].clone()), idx: Box::new(k.clone()), span: *span };
+        let mut sasaran = Expr::Index { obj: Box::new(args[0].clone()), idx: Box::new(k.clone()), span: *span };
+        // `d[k] = v` menghitung `k` SESUDAH `v`, `dict::set` sebelumnya: kunci yang bisa beda dihitung dulu (#1579).
+        let panggil = crate::interpreter::capture::ada_panggilan;
+        if (panggil(k) && panggil(v)) || self.indeks_bisa_ditulis(&sasaran, v) {
+            let kv = self.codegen_expr(k, None).ok()?;
+            let tempat = self.spill_to_place(&kv);
+            let kunci = self.lokal_sementara(tempat, kv.ty, k.span());
+            if let Expr::Index { idx, .. } = &mut sasaran { *idx = Box::new(kunci); }
+        }
         Some(AssignStmt { bentuk_f32: Default::default(), targets: vec![sasaran], op: AssignOp::Eq, values: vec![v.clone()], span: a.span })
     }
 
@@ -76,6 +84,25 @@ impl Codegen {
         let f = Expr::PathExpr { segments: vec!["arr".into(), method.clone()], span: *span };
         let panggil = Expr::Call { func: Box::new(f), args: vec![(**obj).clone(), args[0].clone()], span: *span };
         Some(AssignStmt { values: vec![panggil], ..a.clone() })
+    }
+
+    /// Apakah nama yang jadi indeks di `jalur` (`i` di `xs[i]`) bisa ditulis saat menghitung `kanan` (#1579)?
+    fn indeks_bisa_ditulis(&self, jalur: &Expr, kanan: &Expr) -> bool {
+        match jalur {
+            Expr::Field { obj, .. } => self.indeks_bisa_ditulis(obj, kanan),
+            Expr::Index { obj, idx, .. } => crate::interpreter::capture::names_mentioned(idx).iter()
+                .any(|n| crate::interpreter::capture::ekspr_menulis(kanan, n) || self.kanan_bisa_menulis(n, kanan))
+                || self.indeks_bisa_ditulis(obj, kanan),
+            _ => false,
+        }
+    }
+
+    /// Tipe larik sebuah sasaran tumbuh; nilai di dalam dict (`h["q"]`, `h.q`) juga. Kedua: apakah lewat dict.
+    fn tipe_sasaran_tumbuh(&self, e: &Expr) -> Option<(JrgType, bool)> {
+        if let Expr::Index { obj, .. } | Expr::Field { obj, .. } = e {
+            if let Some(JrgType::Dict(v)) = self.tipe_jalur(obj) { return Some((*v, true)); }
+        }
+        self.tipe_jalur(e).map(|t| (t, false))
     }
 
     /// Kerjakan penugasan ini sebagai pertumbuhan di tempat kalau bentuknya cocok. `false`
@@ -229,12 +256,17 @@ impl Codegen {
         if !jalur_murni(sasaran) { return Ok(false); }
         let Some(nama_akar) = akar(sasaran) else { return Ok(false) };
         let sama = |e: &Expr| jalur_sama(e, sasaran);
+        let mut dibaca = None;
         let tambahan = match (&a.op, &a.values[0]) {
             (AssignOp::PlusEq, r) => Tambahan::Koleksi(r),
-            (AssignOp::Eq, Expr::Binary { op: BinaryOp::Add, lhs, rhs, .. }) if sama(lhs) => Tambahan::Koleksi(rhs),
+            (AssignOp::Eq, Expr::Binary { op: BinaryOp::Add, lhs, rhs, .. }) if sama(lhs) => {
+                dibaca = Some(&**lhs);
+                Tambahan::Koleksi(rhs)
+            }
             (AssignOp::Eq, Expr::Call { func, args, .. }) if args.len() == 2 && sama(&args[0]) => {
                 let Expr::PathExpr { segments, .. } = &**func else { return Ok(false) };
                 if segments.len() != 2 || segments[0] != "arr" || self.unit_alias("arr").is_some() { return Ok(false); }
+                dibaca = Some(&args[0]);
                 match segments[1].as_str() {
                     "push" => Tambahan::Elemen(&args[1]),
                     "concat" => Tambahan::Koleksi(&args[1]),
@@ -246,13 +278,25 @@ impl Codegen {
         // Sisi kanan dihitung sesudah tempatnya dicari, jadi ia tidak boleh menyentuh akarnya.
         let kanan = match &tambahan { Tambahan::Elemen(e) | Tambahan::Koleksi(e) => *e };
         if crate::interpreter::capture::names_mentioned(kanan).contains(nama_akar) { return Ok(false); }
-        if matches!(a.op, AssignOp::Eq) && self.kanan_bisa_menulis(nama_akar, kanan) { return Ok(false); }
+        if matches!(a.op, AssignOp::Eq) && (self.kanan_bisa_menulis(nama_akar, kanan)
+            || self.indeks_bisa_ditulis(sasaran, kanan)) { return Ok(false); }
         // Tipe tempatnya dibaca tanpa memancarkan apa pun: yang bukan array lewat jalur biasa.
-        let Some(JrgType::Slice(elem)) = self.tipe_jalur(sasaran) else { return Ok(false) };
+        let Some((JrgType::Slice(elem), lewat_dict)) = self.tipe_sasaran_tumbuh(sasaran) else { return Ok(false) };
         let elem = (*elem).clone();
         let ukuran = self.types.sizeof(&elem);
         if ukuran == 0 { return Ok(false); }
         let ty = JrgType::Slice(Box::new(elem.clone()));
+        if lewat_dict {
+            // Isi berjenis lain lewat jalur biasa. Bentuk `=` membaca nilainya dulu: kunci yang hilang gagal di sana.
+            let isi = match (&tambahan, self.peek_expr_type(kanan)) {
+                (Tambahan::Elemen(_), Some(t)) => t,
+                (Tambahan::Koleksi(_), Some(JrgType::Array(_, 0))) => elem.clone(),
+                (Tambahan::Koleksi(_), Some(JrgType::Array(e, _) | JrgType::Slice(e))) => *e,
+                _ => return Ok(false),
+            };
+            if super::codegen_any::luruh(&isi) != elem { return Ok(false); }
+            if let Some(e) = dibaca { self.codegen_expr(e, None)?; }
+        }
         let (rp, rn) = match tambahan {
             Tambahan::Elemen(e) => {
                 let x = self.codegen_expr(e, Some(&elem))?;
@@ -276,7 +320,7 @@ impl Codegen {
                 self.bagian_koleksi_pub(&v, &elem)
             }
         };
-        let (slot, _) = self.get_place(sasaran)?;
+        let (slot, _) = self.tempat_tugas(sasaran, &a.op)?;
         self.ensure_extern("declare void @jrg_slice_tumbuh_umum(ptr, ptr, i64, i64, i64)", "jrg_slice_tumbuh_umum");
         self.emit(format!("call void @jrg_slice_tumbuh_umum(ptr {}, ptr {}, i64 {}, i64 {}, i64 {})",
             slot, rp, rn, ukuran, self.types.alignof(&elem).max(1)));

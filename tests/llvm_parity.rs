@@ -757,6 +757,10 @@ const BIAYA_LLVM: &[(&str, &str, &str, usize, f64)] = &[
     ("str(larik) yang tumbuh", "fn b(n: int) -> []int { var a: []int = []\n for i in 0..n { a = a.push(i * 7919) }\n return a }\n",
      "for _, k in [N, N] { let a = b(k)\n let s = str(a)\n if len(s) < k { wok(k) } }", 4000, 24.0),
     ("a = a + [x]", "", "var a: []int = []\n var i = 0\n while i < N { a = a + [i]\n i += 1 }\n wok(len(a))", 200_000, 24.0),
+    // #1579: larik di dalam dict; `dict::set` berkunci dan bernilai panggilan tetap di tempat.
+    ("h[k] = h[k].push(x)", "", "var h = {\"q\": [0]}\n for i in 0..N { h[\"q\"] = h[\"q\"].push(i) }\n wok(len(h[\"q\"]))", 50_000, 24.0),
+    ("d = dict::set(d, str(i), f(i))", "fn f(i: int) -> int { return i * 2 }\n",
+     "var d = {\"0\": 0}\n for i in 0..N { d = dict::set(d, str(i), f(i)) }\n wok(len(d))", 20_000, 24.0),
     ("a = a + [[x, x]]", "", "var a: [][]int = []\n var i = 0\n while i < N { a = a + [[i, i]]\n i += 1 }\n wok(len(a))", 100_000, 24.0),
     ("var modul dibaca bersama fungsi yang menulis var LAIN", "var G: []int = []\nvar B = 7\nfn acak(n: int) -> int { B = (B * 1103 + 12345) % 1048576\n return B % n }\nfn ambil(a: []int, i: int) -> int { return a[i] }\n",
         "for i in 0..N { G += [i] }\n var s = 0\n for i in 0..N { s += arr::get_or(G, acak(N), 0) + G[acak(N)] + ambil(G, acak(N)) }\n wok(s)", 20_000, 24.0),
@@ -904,6 +908,23 @@ fn ir_sama_tiap_kompilasi() {
     }
     let _ = std::fs::remove_dir_all(&dir);
     assert!(temuan.is_empty(), "IR backend LLVM tidak tetap:\n{}", temuan.join("\n"));
+}
+
+/// `d[k] op= v` MEMBACA dulu: kunci yang belum ada gagal seperti `--vm`, sesudah `v` dihitung (#1580). Interpreter juga
+/// menolak dengan kalimat lain, jadi pembandingnya di sini `--vm`.
+#[test]
+fn gabungan_atas_kunci_hilang_ditolak_di_llvm() {
+    if !ada_clang() { eprintln!("lewati: clang tidak ada"); return; }
+    for badan in ["var h = {\"q\": 1}\n h[\"z\"] += f(2)", "var h = {\"q\": 1}\n h.z -= f(2)", "var h = {\"q\": \"a\"}\n h[\"z\"] += f(\"b\")",
+                  "var h = {\"q\": [1]}\n h[\"z\"] += [f(2)]", "var h = {\"a\": {\"q\": 1}}\n h[\"a\"][\"z\"] *= f(2)",
+                  "var h = {\"q\": 1, \"s\": \"a\"}\n h[\"z\"] += f(2)"] {
+        let src = format!("package main\nfn f(x) {{ wok(\"nilai\")\n return x }}\npub fn main() {{\n {}\n wok(\"lewat\", h)\n}}\n", badan);
+        let (vm, llvm) = (jalankan_vm(&src), jalankan_llvm(&src));
+        let kalimat = |h: &Hasil| h.galat.lines().find(|l| l.contains("error")).unwrap_or("").to_string();
+        assert!(!vm.sukses && !llvm.sukses, "{}: harus gagal di dua mesin\n{}\n{}", badan, vm.keluaran, llvm.keluaran);
+        assert_eq!((vm.keluaran.as_str(), kalimat(&vm)), (llvm.keluaran.as_str(), kalimat(&llvm)), "{}", badan);
+        assert!(kalimat(&llvm).contains("`z`"), "{}: {}", badan, kalimat(&llvm));
+    }
 }
 
 /// IR `-g` tanpa penanda dan metadata debugnya: harus persis IR tanpa `-g`.

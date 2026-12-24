@@ -501,6 +501,7 @@ impl Codegen {
     pub fn get_place(&mut self, e: &Expr) -> Result<(String, JrgType), String> {
         // Dipasang oleh langkah sesudahnya: `e` adalah langkah ANTARA sebuah jalur tulis.
         let antara = std::mem::take(&mut self.tulis_antara);
+        let gabungan = std::mem::take(&mut self.tulis_gabungan) && !antara;
         match e {
             // `const`/`let` modul dilipat di tempat pakai: nilainya diturunkan ke tempat sementara supaya
             // `NAMA[i]` bisa dibaca (menulis lewat konstanta sudah ditolak parser).
@@ -539,6 +540,8 @@ impl Codegen {
                         span: *span,
                     };
                     self.tulis_antara = antara;
+                    self.tulis_gabungan = gabungan;
+                    if gabungan { self.catat_pesan_field_dict(field, *span); }
                     return self.get_place(&kunci);
                 }
                 // Struct hasil `json::merge`: field-nya kunci di dict isinya.
@@ -556,6 +559,7 @@ impl Codegen {
                     let vty = (**vty).clone();
                     let d = self.load_place(&optr, &oty);
                     let k = self.kunci_dict(idx, *span)?;
+                    if gabungan { return self.dict_tempat_baca(&d, &k, *span); }
                     if antara { self.wajib_kunci_ada(&d, &k)?; }
                     let (tempat, dbaru) = self.dict_tempat_tulis(&d, &k, *span)?;
                     self.emit(format!("store %JrgDict {}, ptr {}", dbaru.text, optr));
@@ -566,6 +570,7 @@ impl Codegen {
                     let d = self.load_place(&optr, &oty);
                     let d = super::codegen_any::samakan_dict(&d);
                     let k = self.kunci_dict(idx, *span)?;
+                    if gabungan { return self.dict_tempat_baca(&d, &k, *span); }
                     if antara { self.wajib_kunci_ada(&d, &k)?; }
                     let (tempat, dbaru) = self.dict_tempat_tulis(&d, &k, *span)?;
                     self.emit(format!("store %JrgDict {}, ptr {}", dbaru.text, optr));
@@ -714,6 +719,14 @@ impl Codegen {
     }
 
     /// Alamat sasaran penugasan: menulis ke field sebuah handle pustaka ditolak saat jalan.
+    /// `tempat_tulis` untuk penugasan ber-operator `op`: `d[k] += v` MEMBACA `d[k]`, jadi kuncinya harus ada (#1580).
+    pub(crate) fn tempat_tugas(&mut self, t: &Expr, op: &AssignOp) -> Result<(String, JrgType), String> {
+        self.tulis_gabungan = !matches!(op, AssignOp::Eq);
+        let r = self.tempat_tulis(t);
+        self.tulis_gabungan = false;
+        r
+    }
+
     pub(crate) fn tempat_tulis(&mut self, t: &Expr) -> Result<(String, JrgType), String> {
         match t {
             // `.len`/`.is_empty` cuma field BACA atas teks/larik: menulisnya dulu menimpa panjang internal `%JrgSlice`/

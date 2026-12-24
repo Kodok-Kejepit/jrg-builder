@@ -462,6 +462,12 @@ impl Codegen {
 
     /// `d["k"]` — nilai untuk sebuah kunci. Kunci yang tidak ada memanikkan.
     pub fn dict_baca(&mut self, d: &Val, k: &Val, span: Span) -> Result<Val, String> {
+        let (p, t) = self.dict_tempat_baca(d, k, span)?;
+        Ok(self.load_place(&p, &t))
+    }
+
+    /// Tempat nilai sebuah kunci yang harus SUDAH ada; yang tidak ada memanikkan, tidak pernah disisipkan.
+    pub(crate) fn dict_tempat_baca(&mut self, d: &Val, k: &Val, span: Span) -> Result<(String, JrgType), String> {
         let JrgType::Dict(vty) = &d.ty else {
             return Err(super::galat::tandai(span, "bukan dict".to_string()));
         };
@@ -498,7 +504,7 @@ impl Codegen {
         self.emit(format!("{} = getelementptr {}, ptr {}, i64 {}", slot, pty, p, idx));
         let vp = self.fresh("dbv.");
         self.emit(format!("{} = getelementptr {}, ptr {}, i32 0, i32 1", vp, pty, slot));
-        Ok(self.load_place(&vp, &vty))
+        Ok((vp, vty))
     }
 
     /// TEMPAT nilai untuk sebuah kunci, menyisipkannya kalau belum ada.

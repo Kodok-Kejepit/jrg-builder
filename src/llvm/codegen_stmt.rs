@@ -642,7 +642,7 @@ impl Codegen {
         for (t, tunda_t) in a.targets.iter().zip(&tunda_per) {
             // `_` membuang nilainya: tidak ada tempat untuk ditulis (membacanya ditolak parser).
             let buang = matches!(t, Expr::Ident(n, _) if n == "_");
-            place_ptrs.push(if buang || tunda_ya || tunda_t.is_some() { None } else { Some(self.tempat_tulis(t)?) });
+            place_ptrs.push(if buang || tunda_ya || tunda_t.is_some() { None } else { Some(self.tempat_tugas(t, &a.op)?) });
         }
         let mut new_vals = Vec::with_capacity(a.values.len());
         for (i, val_expr) in a.values.iter().enumerate() {
@@ -678,10 +678,10 @@ impl Codegen {
                 else { self.milik_sebagai(val_expr, v, expected.as_ref().filter(|_| matches!(a.op, AssignOp::Eq)))? };
             new_vals.push(v);
         }
-        if tunda_ya { place_ptrs[0] = Some(self.tempat_tulis(&a.targets[0])?); }
+        if tunda_ya { place_ptrs[0] = Some(self.tempat_tugas(&a.targets[0], &a.op)?); }
         for (i, (tempat, rhs)) in place_ptrs.into_iter().zip(new_vals.into_iter()).enumerate() {
             let tempat = match tempat {
-                None if tunda_per.get(i).is_some_and(|x| x.is_some()) => Some(self.tempat_tulis(&a.targets[i])?),
+                None if tunda_per.get(i).is_some_and(|x| x.is_some()) => Some(self.tempat_tugas(&a.targets[i], &a.op)?),
                 t => t,
             };
             let Some((ptr, ty)) = tempat else { continue };

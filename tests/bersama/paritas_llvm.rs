@@ -1,6 +1,64 @@
 // Tabel bersama `tests/llvm_parity.rs` dan `tests/jit_parity.rs`; disisipkan lewat `include!`.
 
 const PARITAS_LLVM: &[(&str, &str)] = &[
+    // #1579, #1580: indeks/kunci yang ditulis sisi kanan, dan larik di dalam dict yang tumbuh di tempat.
+    ("kunci ditulis sisi kanan, larik di dict tumbuh", r#"package main
+var K = "a"
+var I = 0
+fn ubah() -> int { K = "b"
+ I = 1
+ return 9 }
+fn awal() { K = "a"
+ I = 0 }
+fn kunci(x) { wok("kunci", x)
+ return x }
+fn nilai(x) { wok("nilai", x)
+ return x }
+struct S { pub peta: dict<string, []int> }
+pub fn main() {
+    var xs = [[1], [2]]
+    xs[I] = xs[I] + [ubah()]
+    awal()
+    xs[I] = arr::push(xs[I], ubah())
+    wok(xs)
+    awal()
+    xs[I] += [ubah()]
+    wok(xs)
+    awal()
+    var d = {"a": 1}
+    d = dict::set(d, K, ubah())
+    wok(d)
+    d = dict::set(d, kunci("c"), nilai(3))
+    for i in 0..3 { d = dict::set(d, "k" + str(i), nilai(i)) }
+    wok(d)
+    d["a"] += 5
+    d.c *= 2
+    wok(d)
+    awal()
+    var h = {"a": [1], "b": [2]}
+    h[K] = h[K] + [ubah()]
+    wok(h)
+    let q = "a"
+    let salin = h[q]
+    var lain = h["a"]
+    for i in 0..5 { h[q] = h[q].push(i) }
+    lain = lain.push(70)
+    h.b += [8, 9]
+    h["b"] = arr::push(h["b"], 10)
+    h["a"] = arr::concat(h["a"], [11])
+    wok(salin, lain, h)
+    let h2 = h
+    h["a"] += [12]
+    wok(len(h2["a"]), len(h["a"]))
+    var s = S { peta: {"x": []} }
+    for i in 0..3 { s.peta["x"] = s.peta["x"].push(i) }
+    for k, v in s.peta { s.peta[k] = s.peta[k].push(len(v)) }
+    wok(s)
+    var c = {"n": [1]}
+    c["n"] = c["n"].push("teks")
+    wok(c)
+}
+"#),
     // #1577, #1578: daftar pasangan yang bukan literal, dan `x[i]` atas tuple di dalam nilai bertag.
     ("from_pairs dari nilai, indeks tuple bertag", r#"package main
 struct T { pub x: int }
