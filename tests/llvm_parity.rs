@@ -909,7 +909,7 @@ fn ir_sama_tiap_kompilasi() {
 /// IR `-g` tanpa penanda dan metadata debugnya: harus persis IR tanpa `-g`.
 fn buang_debug(ir: &str) -> String {
     let badan = ir.split("\n!llvm.dbg.cu").next().unwrap_or(ir);
-    badan.lines().map(|l| match l.split_once(" !dbg !").filter(|(_, x)| x.trim_end_matches(" {").bytes().all(|b| b.is_ascii_digit())) {
+    badan.lines().filter(|l| !l.starts_with("  call void @llvm.dbg.declare(")).map(|l| match l.split_once(" !dbg !").filter(|(_, x)| x.trim_end_matches(" {").bytes().all(|b| b.is_ascii_digit())) {
         Some((k, x)) => format!("{}{}", k.trim_end_matches(','), if x.ends_with('{') { " {" } else { "" }),
         None => l.to_string(),
     }).collect::<Vec<_>>().join("\n").trim_end().to_string()
@@ -946,6 +946,38 @@ fn info_debug_tidak_mengubah_kode() {
     let _ = std::fs::remove_dir_all(&dir);
     let temuan = temuan.into_inner().unwrap();
     assert!(temuan.is_empty(), "{} program:\n{}", temuan.len(), temuan.join("\n"));
+}
+
+/// Nama variabel JRG (parameter, `self`, lokal, tangkapan closure) dan jenisnya ada di info debug biner `-g`.
+#[test]
+fn info_debug_memuat_variabel() {
+    if !ada_clang() || !Command::new("readelf").arg("--version").output().is_ok_and(|o| o.status.success()) {
+        eprintln!("lewati: clang/readelf tidak ada"); return;
+    }
+    let dir = dir_uji("debug-var");
+    let file = dir.join("p.jrg");
+    std::fs::write(&file, "package main\nstruct Titik { pub x: int }\nimpl Titik {\n    fn dua(self) -> int { return self.x * 2 }\n}\n\
+        fn hitung(panjang: int, lebar: float) -> float {\n    let luas = lebar * 2.0\n    var teks = \"a\"\n    teks = teks + str(panjang)\n    \
+        wok(teks)\n    return luas\n}\n\
+        pub fn main() {\n    var jumlah = 0\n    let tambah = |besar: int| { jumlah = jumlah + besar }\n    tambah(3)\n    \
+        wok(hitung(2, 1.5), Titik { x: 4 }.dua(), jumlah)\n}\n").expect("tulis sumber");
+    let bin = dir.join("p.bin");
+    let o = Command::new(jrgc()).arg(&file).args(["--emit-llvm", "-g", "-o"]).arg(&bin).output().expect("jrgc");
+    assert!(String::from_utf8_lossy(&o.stdout).contains("a2\n3.0 8 3"), "{:?}", o);
+    let re = Command::new("readelf").arg("--debug-dump=info").arg(&bin).env("LC_ALL", "C").output().expect("readelf");
+    let info = String::from_utf8_lossy(&re.stdout).into_owned();
+    // Tiap entri: golongannya di baris `Abbrev Number`, namanya di baris `DW_AT_name` sesudahnya.
+    let mut golongan = "";
+    let mut ada = Vec::new();
+    for l in info.lines() {
+        if let Some((_, g)) = l.split_once("(DW_TAG_") { golongan = g.trim_end_matches(')'); }
+        else if l.contains("DW_AT_name") { ada.push((golongan, l.rsplit(": ").next().unwrap_or("").trim())); }
+    }
+    for cari in [("formal_parameter", "panjang"), ("formal_parameter", "lebar"), ("formal_parameter", "besar"), ("formal_parameter", "self"),
+                 ("variable", "luas"), ("variable", "teks"), ("variable", "jumlah"), ("variable", "tambah"), ("structure_type", "Titik")] {
+        assert!(ada.contains(&cari), "{:?} tidak ada di info debug", cari);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Nama fungsi dan baris JRG terbaca dari biner `-g` lewat `addr2line`; tanpa `-g` tidak ada.

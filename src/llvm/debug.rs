@@ -8,8 +8,13 @@ use std::fmt::Write;
 use crate::diag::SourceMap;
 use crate::lexer::{BytePos, Span};
 
+use super::types::JrgType;
+
 const KEPALA: &str = "; jrg-fn ";
 const TANDA: &str = " ;@";
+/// Variabel: di ujung baris yang melahirkan tempatnya, atau baris sendiri di kepala untuk yang tempatnya register masuk.
+const VAR: &str = " ;$";
+const KEPALA_VAR: &str = "; jrg-var ";
 /// Nomor metadata pertama: jauh di atas nomor yang dipakai codegen (`!prof`).
 const AWAL: usize = 1_000_000;
 
@@ -20,6 +25,32 @@ pub(crate) fn kepala(nama: &str, tempat: Option<(u32, u32)>) -> String {
 }
 
 pub(crate) fn tanda(lo: u32, berkas: u32) -> String { format!("{}{}:{}", TANDA, lo, berkas) }
+
+/// Satu variabel JRG: nama yang ditulis, jenisnya, tempat deklarasinya, dan nomor parameternya (0 = bukan parameter).
+pub(crate) struct Var<'a> { pub nama: &'a str, pub ty: &'a JrgType, pub bit: u64, pub tempat: Option<(u32, u32)>, pub arg: usize }
+
+pub(crate) fn var(v: &Var) -> String {
+    let (lo, berkas) = v.tempat.unwrap_or((u32::MAX, 0));
+    let tipe = crate::ruang_tipe::bersih(&v.ty.display_name()).replace(['\n', '\r', '\t'], " ");
+    format!("{}{}\t{}\t{}\t{}{}\t{}\t{}", VAR, lo, berkas, v.arg, sandi(v.ty), v.bit, tipe, crate::ruang_tipe::bersih(v.nama))
+}
+
+pub(crate) fn var_kepala(reg: &str, v: &Var) -> String { format!("{}{}{}\n", KEPALA_VAR, reg, var(v)) }
+
+/// Golongan sebuah jenis di info debug; `x` = isinya belum dilukis (tahap D3), debugger mengatakannya apa adanya.
+fn sandi(t: &JrgType) -> char {
+    match t {
+        JrgType::Bool => 'b', JrgType::Rune => 'c', JrgType::Str => 't',
+        t if t.is_float() => 'f',
+        t if t.is_int() => if t.is_signed_int() { 's' } else { 'u' },
+        _ => 'x',
+    }
+}
+
+/// Pisahkan penanda variabel dari ujung sebuah baris (sesudah tanda posisinya dibuang).
+fn pisah_var(baris: &str) -> (&str, Option<&str>) {
+    match baris.rfind(VAR) { Some(i) if baris[i..].matches('\t').count() == 5 => (&baris[..i], Some(&baris[i + VAR.len()..])), _ => (baris, None) }
+}
 
 /// Pisahkan tanda posisi dari ujung sebuah baris instruksi.
 fn pisah(baris: &str) -> (&str, Option<(u32, u32)>) {
@@ -35,6 +66,7 @@ struct Info<'a> {
     berkas: HashMap<u32, usize>,
     tempat: HashMap<(u32, u32), Option<(usize, usize)>>,
     lokasi: HashMap<(usize, usize, usize), usize>,
+    jenis: HashMap<String, usize>,
 }
 
 impl Info<'_> {
@@ -76,6 +108,47 @@ impl Info<'_> {
         self.lokasi.insert((baris, kolom, fungsi), n);
         n
     }
+
+    fn jenis(&mut self, sandi: &str, nama: &str) -> usize {
+        let kunci = format!("{}\t{}", sandi, nama);
+        if let Some(n) = self.jenis.get(&kunci) { return *n; }
+        let (s, bit) = sandi.split_at(1);
+        let dasar = |kode: &str| format!("!DIBasicType(name: {}, size: {}, encoding: {})", kutip(nama), bit, kode);
+        let isi = match s {
+            "s" => dasar("DW_ATE_signed"),
+            "u" => dasar("DW_ATE_unsigned"),
+            "f" => dasar("DW_ATE_float"),
+            "b" => dasar("DW_ATE_boolean"),
+            "c" => dasar("DW_ATE_UTF"),
+            "t" => {
+                let huruf = self.jenis("u8", "byte");
+                let alamat = self.baru(&format!("!DIDerivedType(tag: DW_TAG_pointer_type, baseType: !{}, size: 64)", huruf));
+                let panjang = self.jenis("s64", "int");
+                let a = self.baru(&format!("!DIDerivedType(tag: DW_TAG_member, name: \"ptr\", baseType: !{}, size: 64)", alamat));
+                let b = self.baru(&format!("!DIDerivedType(tag: DW_TAG_member, name: \"len\", baseType: !{}, size: 64, offset: 64)", panjang));
+                format!("!DICompositeType(tag: DW_TAG_structure_type, name: {}, size: {}, elements: !{{!{}, !{}}})", kutip(nama), bit, a, b)
+            }
+            _ => format!("!DICompositeType(tag: DW_TAG_structure_type, name: {}, size: {}, flags: DIFlagFwdDecl)", kutip(nama), bit),
+        };
+        let n = self.baru(&isi);
+        self.jenis.insert(kunci, n);
+        n
+    }
+
+    /// Baris `llvm.dbg.declare` untuk variabel di `reg`; `v` isi penandanya.
+    fn variabel(&mut self, reg: &str, v: &str, (fungsi, baku, garis): (usize, usize, usize)) -> Option<String> {
+        let p: Vec<&str> = v.splitn(6, '\t').collect();
+        let [lo, berkas, arg, sandi, tipe, nama] = p[..] else { return None };
+        let (lo, id): (u32, u32) = (lo.parse().ok()?, berkas.parse().ok()?);
+        let t = if lo == u32::MAX { None } else { self.di(lo, id) };
+        let f = self.berkas(id);
+        let jenis = self.jenis(sandi, tipe);
+        let arg = if arg == "0" { String::new() } else { format!("arg: {}, ", arg) };
+        let n = self.baru(&format!("!DILocalVariable(name: {}, {}scope: !{}, file: !{}, line: {}, type: !{})",
+            kutip(nama), arg, fungsi, f, t.map_or(garis, |t| t.0), jenis));
+        let lok = t.map_or(baku, |(l, k)| self.lokasi(l, k, fungsi));
+        Some(format!("  call void @llvm.dbg.declare(metadata ptr {}, metadata !{}, metadata !DIExpression()), !dbg !{}\n", reg, n, lok))
+    }
 }
 
 /// Teks metadata LLVM: yang bukan ASCII polos jadi `\XX`.
@@ -97,15 +170,17 @@ fn simbol(def: &str) -> &str {
 
 pub fn isi_debug(ir: String, map: &mut SourceMap, optimasi: bool) -> String {
     if !ir.contains(KEPALA) { return ir; }
-    let mut i = Info { map, nomor: AWAL, simpul: String::new(), berkas: HashMap::new(), tempat: HashMap::new(), lokasi: HashMap::new() };
+    let mut i = Info { map, nomor: AWAL, simpul: String::new(), berkas: HashMap::new(), tempat: HashMap::new(), lokasi: HashMap::new(), jenis: HashMap::new() };
     let utama = i.berkas(0);
     let cu = i.baru(&format!("distinct !DICompileUnit(language: DW_LANG_C11, file: !{}, producer: \"jrgc {}\", \
         isOptimized: {}, runtimeVersion: 0, emissionKind: FullDebug)", utama, env!("CARGO_PKG_VERSION"), optimasi));
     let jenis = i.baru("!DISubroutineType(types: !{null})");
     let mut out = String::with_capacity(ir.len() + ir.len() / 4);
     let mut baris = ir.split_inclusive('\n').peekable();
-    // Fungsi yang sedang dibaca: nomor subprogramnya dan lokasi bakunya.
-    let mut kini: Option<(usize, usize)> = None;
+    // Fungsi yang sedang dibaca: nomor subprogramnya, lokasi bakunya, dan barisnya.
+    let mut kini: Option<(usize, usize, usize)> = None;
+    // Variabel di register masuk, ditulis sebelum instruksi pertama fungsinya.
+    let mut tunggu = String::new();
     while let Some(b) = baris.next() {
         if b.starts_with("define ") {
             kini = None;
@@ -124,16 +199,25 @@ pub fn isi_debug(ir: String, map: &mut SourceMap, optimasi: bool) -> String {
                     kutip(nama), kutip(simbol(b)), if t.is_none() { "flags: DIFlagArtificial, " } else { "" },
                     if optimasi { " | DISPFlagOptimized" } else { "" }));
                 let baku = i.lokasi(l, 0, sp);
-                kini = Some((sp, baku));
+                kini = Some((sp, baku, l));
+                tunggu.clear();
+                while let Some(v) = baris.peek().and_then(|k| k.strip_prefix(KEPALA_VAR)) {
+                    if let (reg, Some(v)) = pisah_var(v.trim_end_matches('\n')) {
+                        if let Some(d) = i.variabel(reg, v, (sp, baku, l)) { tunggu.push_str(&d); }
+                    }
+                    baris.next();
+                }
                 let _ = writeln!(out, "{} !dbg !{} {{", b.trim_end().trim_end_matches('{').trim_end(), sp);
                 continue;
             }
         } else if b.starts_with('}') {
             kini = None;
         }
-        let Some((sp, baku)) = kini else { out.push_str(b); continue };
+        let Some((sp, baku, garis)) = kini else { out.push_str(b); continue };
         let (isi, tempat) = pisah(b.trim_end_matches('\n'));
         let lok = tempat.and_then(|(lo, id)| i.di(lo, id)).map(|(l, k)| i.lokasi(l, k, sp));
+        let (isi, var) = pisah_var(isi);
+        if isi.starts_with("  ") { out.push_str(&std::mem::take(&mut tunggu)); }
         out.push_str(isi);
         // Panggilan tanpa posisi tetap wajib berlokasi: pemeriksa LLVM menuntutnya untuk callee yang bisa disisipkan.
         match lok {
@@ -142,10 +226,13 @@ pub fn isi_debug(ir: String, map: &mut SourceMap, optimasi: bool) -> String {
             None => {}
         }
         out.push('\n');
+        if let (Some(v), Some((reg, _))) = (var, isi.trim_start().split_once(" = ")) {
+            if let Some(d) = i.variabel(reg, v, (sp, baku, garis)) { out.push_str(&d); }
+        }
     }
     let dwarf = i.baru("!{i32 7, !\"Dwarf Version\", i32 5}");
     let versi = i.baru("!{i32 2, !\"Debug Info Version\", i32 3}");
-    let _ = write!(out, "\n!llvm.dbg.cu = !{{!{cu}}}\n!llvm.module.flags = !{{!{dwarf}, !{versi}}}\n{}", i.simpul);
+    let _ = write!(out, "\n!llvm.dbg.cu = !{{!{cu}}}\ndeclare void @llvm.dbg.declare(metadata, metadata, metadata)\n!llvm.module.flags = !{{!{dwarf}, !{versi}}}\n{}", i.simpul);
     out
 }
 
@@ -159,6 +246,10 @@ mod tests {
         assert_eq!(pisah("  ret void"), ("  ret void", None));
         assert_eq!(pisah("  x ;@a:b"), ("  x ;@a:b", None));
         assert_eq!(simbol("define internal i64 @\"m1$a b\"(i64 %x) {"), "m1$a b");
+        let v = var(&Var { nama: "n", ty: &JrgType::I64, bit: 64, tempat: Some((7, 0)), arg: 1 });
+        let baris = format!("  %local.1 = alloca i64, align 8{}", v);
+        assert_eq!(pisah_var(&baris), ("  %local.1 = alloca i64, align 8", Some("7\t0\t1\ts64\tint\tn")));
+        assert_eq!(pisah_var("  ret void ;$x"), ("  ret void ;$x", None));
         assert_eq!(kutip("a\"é"), "\"a\\22\\C3\\A9\"");
     }
 }

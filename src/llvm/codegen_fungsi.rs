@@ -44,6 +44,7 @@ impl Codegen {
         self.finished_blocks.clear();
         self.cur_lines.clear();
         self.entry_allocas.clear();
+        self.debug_kepala.clear();
         self.memo_teks_lokal = None;
         self.kursor_teks_lokal = None;
         self.cur_label = "entry".to_string();
@@ -175,7 +176,7 @@ impl Codegen {
         let dibaca = self.nama_param_dibaca(decl);
         self.alias_pindah = decl.params.iter().filter_map(|p| pattern_simple_name(&p.pattern))
             .filter_map(|n| Self::alias_badan(decl, &n).map(|(_, sp)| (n, sp))).collect();
-        for (pname, pty, reg) in &param_binds {
+        for (i, (pname, pty, reg)) in param_binds.iter().enumerate() {
             if pname == "self" {
                 // Penerima adalah SALINAN: yang menulis ke `self`, atau menyebutnya di closure
                 // dan `spawn` (yang bisa memegangnya lebih lama), mendapat salinannya sendiri.
@@ -189,9 +190,11 @@ impl Codegen {
                 if menulis && !milik {
                     let asal = self.load_place(reg, pty);
                     let salinan = self.salin_dalam(&asal);
+                    self.debug_arg = Some(i + 1);
                     let slot = self.alloca_local("self", pty.clone());
                     self.emit(format!("store {} {}, ptr {}", pty.llvm_ty(), salinan.text, slot));
                 } else {
+                    self.var_di_kepala(reg, "self", pty, i + 1);
                     self.define_local("self", reg.clone(), pty.clone());
                 }
                 if self.self_dipinjam { self.pinjaman.insert("self".to_string()); }
@@ -199,6 +202,7 @@ impl Codegen {
                 // Lewat `alloca_local`, bukan `alloca_typed` langsung:
                 // parameter juga bisa ditangkap closure, dan pintunya harus
                 // satu.
+                self.debug_arg = Some(i + 1);
                 let slot = self.alloca_local(pname, pty.clone());
                 self.emit(format!("store {} {}, ptr {}", pty.llvm_ty(), reg, slot));
                 if dibaca.iter().any(|n| n == pname) && self.butuh_salin(pty) {
@@ -227,6 +231,8 @@ impl Codegen {
             let pty = petunjuk.unwrap_or_else(|| v.ty.clone());
             let v = self.coerce(&v, &pty);
             let slot = self.alloca_typed("dflt.", &pty);
+            let tanda = self.tanda_var(&pname, &pty, Some(i + 1));
+            if let Some(l) = self.entry_allocas.last_mut() { l.push_str(&tanda); }
             if pty != JrgType::Unit {
                 self.emit(format!("store {} {}, ptr {}", pty.llvm_ty(), v.text, slot));
             }

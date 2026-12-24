@@ -194,6 +194,9 @@ pub struct Codegen {
     pub(crate) cur_label: String,
     pub(crate) cur_lines: Vec<String>,
     pub(crate) entry_allocas: Vec<String>,
+    /// `-g`: baris variabel untuk kepala fungsi yang sedang diturunkan, dan nomor parameter pengikatan berikutnya.
+    pub(crate) debug_kepala: String,
+    pub(crate) debug_arg: Option<usize>,
     /// Memo jumlah karakter per fungsi (`jumlah_karakter`): tempat ptr, panjang, jumlah di blok masuk.
     pub(crate) memo_teks_lokal: Option<(String, String, String)>,
     pub(crate) kursor_teks_lokal: Option<String>,
@@ -533,6 +536,8 @@ impl Codegen {
             var_global_baris: Vec::new(),
             cur_lines: Vec::new(),
             entry_allocas: Vec::new(),
+            debug_kepala: String::new(),
+            debug_arg: None,
             memo_teks_lokal: None,
             kursor_teks_lokal: None,
             pop_pindah: None,
@@ -758,11 +763,35 @@ impl Codegen {
     }
 
     /// `-g`: komentar kepala fungsi untuk `debug::isi_debug`; kosong tanpa `-g`.
-    pub(crate) fn kepala_debug(&self, nama: &str, sp: Option<Span>) -> String {
+    pub(crate) fn kepala_debug(&mut self, nama: &str, sp: Option<Span>) -> String {
         if !self.options.debug { return String::new(); }
+        let var = std::mem::take(&mut self.debug_kepala);
         let sp = sp.filter(|s| Some(self.unit_kini) != self.unit_lapis && s.hi.0 > s.lo.0);
         super::debug::kepala(&crate::ruang_tipe::bersih(nama),
-            sp.map(|s| (s.lo.0, self.unit_berkas.get(self.unit_kini).copied().unwrap_or(0))))
+            sp.map(|s| (s.lo.0, self.unit_berkas.get(self.unit_kini).copied().unwrap_or(0)))) + &var
+    }
+
+    /// `-g`: penanda variabel `nama` untuk ditempel di baris yang melahirkan tempatnya. Kosong tanpa `-g`, di lapis,
+    /// dan untuk nama buatan kompilator. `arg`: `Some(n)` parameter ke-n, `Some(0)` tangkapan closure, `None` lokal.
+    pub(crate) fn tanda_var(&self, nama: &str, ty: &JrgType, arg: Option<usize>) -> String {
+        self.isi_var(nama, ty, arg).map_or(String::new(), |v| super::debug::var(&v))
+    }
+
+    fn isi_var<'a>(&self, nama: &'a str, ty: &'a JrgType, arg: Option<usize>) -> Option<super::debug::Var<'a>> {
+        if !self.options.debug || Some(self.unit_kini) == self.unit_lapis || nama == "_"
+            || nama.starts_with('$') || nama.starts_with("__") || nama.starts_with("_arg") { return None; }
+        let bit = self.types.sizeof(ty) * 8;
+        if bit == 0 { return None; }
+        // Parameter dan tangkapan diikat sebelum badannya diturunkan: tempatnya kepala fungsi, bukan `span_kini`.
+        let tempat = self.span_kini.filter(|s| arg.is_none() && s.hi.0 > s.lo.0)
+            .map(|s| (s.lo.0, self.unit_berkas.get(self.unit_kini).copied().unwrap_or(0)));
+        Some(super::debug::Var { nama, ty, bit, tempat, arg: arg.unwrap_or(0) })
+    }
+
+    /// `-g`: variabel yang tempatnya register masuk fungsi (`self` yang cuma dibaca), ditulis di kepala fungsinya.
+    pub(crate) fn var_di_kepala(&mut self, reg: &str, nama: &str, ty: &JrgType, arg: usize) {
+        let baris = self.isi_var(nama, ty, Some(arg)).map(|v| super::debug::var_kepala(reg, &v));
+        if let Some(b) = baris { self.debug_kepala.push_str(&b); }
     }
 
     pub fn emit(&mut self, line: impl Into<String>) {
@@ -952,7 +981,10 @@ impl Codegen {
         if self.tangkapan.contains(name) {
             return self.kotak_lokal(name, &ty);
         }
+        let arg = std::mem::take(&mut self.debug_arg);
         let reg = self.alloca_typed("local.", &ty);
+        let tanda = self.tanda_var(name, &ty, arg);
+        if let Some(l) = self.entry_allocas.last_mut() { l.push_str(&tanda); }
         self.pasang_bendera_milik(name, &reg, &ty);
         self.define_local(name, reg.clone(), ty);
         reg
@@ -1293,6 +1325,7 @@ impl Codegen {
         self.finished_blocks.clear();
         self.cur_lines.clear();
         self.entry_allocas.clear();
+        self.debug_kepala.clear();
         self.memo_teks_lokal = None;
         self.kursor_teks_lokal = None;
         self.cur_label = "entry".to_string();

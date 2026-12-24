@@ -38,7 +38,9 @@ impl Codegen {
         let uk = self.types.sizeof(ty).max(1);
         let al = self.types.alignof(ty).max(1);
         let p = self.fresh("kotak.");
-        self.emit(format!("{} = call ptr @jrg_alloc(i64 {}, i64 {})", p, uk, al));
+        let arg = std::mem::take(&mut self.debug_arg);
+        let tanda = self.tanda_var(nama, ty, arg);
+        self.emit(format!("{} = call ptr @jrg_alloc(i64 {}, i64 {}){}", p, uk, al, tanda));
         self.define_local(nama, p.clone(), ty.clone());
         p
     }
@@ -374,7 +376,8 @@ impl Codegen {
             let f = self.fresh("cenv.");
             self.emit(format!("{} = getelementptr ptr, ptr %env, i64 {}", f, i));
             let p = self.fresh("cbox.");
-            self.emit(format!("{} = load ptr, ptr {}", p, f));
+            let tanda = self.tanda_var(n, t, Some(0));
+            self.emit(format!("{} = load ptr, ptr {}{}", p, f, tanda));
             self.define_local(n, p, t.clone());
         }
 
@@ -383,6 +386,7 @@ impl Codegen {
             sig.push(format!("{} %p{}", t.llvm_ty(), i));
             // Lewat `alloca_local`, bukan `alloca_typed` + `define_local`: parameter
             // sebuah closure juga bisa ditangkap closure lain, dan pintu pengikatan …
+            self.debug_arg = Some(i + 1);
             let slot = self.alloca_local(n, t.clone());
             if *t != JrgType::Unit {
                 self.emit(format!("store {} %p{}, ptr {}", t.llvm_ty(), i, slot));
