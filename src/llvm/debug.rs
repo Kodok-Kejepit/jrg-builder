@@ -15,6 +15,8 @@ const TANDA: &str = " ;@";
 /// Variabel: di ujung baris yang melahirkan tempatnya, atau baris sendiri di kepala untuk yang tempatnya register masuk.
 const VAR: &str = " ;$";
 const KEPALA_VAR: &str = "; jrg-var ";
+/// Slot buatan `isi_debug` yang memegang alamat kotak heap sebuah variabel.
+const SLOT: &str = "%jrg.dbg.";
 /// Nomor metadata pertama: jauh di atas nomor yang dipakai codegen (`!prof`).
 const AWAL: usize = 1_000_000;
 
@@ -135,8 +137,8 @@ impl Info<'_> {
         n
     }
 
-    /// Baris `llvm.dbg.declare` untuk variabel di `reg`; `v` isi penandanya.
-    fn variabel(&mut self, reg: &str, v: &str, (fungsi, baku, garis): (usize, usize, usize)) -> Option<String> {
+    /// Baris `llvm.dbg.declare` untuk variabel di `reg` (`dalam`: `reg` memegang ALAMATNYA); `v` isi penandanya.
+    fn variabel(&mut self, reg: &str, dalam: bool, v: &str, (fungsi, baku, garis): (usize, usize, usize)) -> Option<String> {
         let p: Vec<&str> = v.splitn(6, '\t').collect();
         let [lo, berkas, arg, sandi, tipe, nama] = p[..] else { return None };
         let (lo, id): (u32, u32) = (lo.parse().ok()?, berkas.parse().ok()?);
@@ -147,7 +149,8 @@ impl Info<'_> {
         let n = self.baru(&format!("!DILocalVariable(name: {}, {}scope: !{}, file: !{}, line: {}, type: !{})",
             kutip(nama), arg, fungsi, f, t.map_or(garis, |t| t.0), jenis));
         let lok = t.map_or(baku, |(l, k)| self.lokasi(l, k, fungsi));
-        Some(format!("  call void @llvm.dbg.declare(metadata ptr {}, metadata !{}, metadata !DIExpression()), !dbg !{}\n", reg, n, lok))
+        Some(format!("  call void @llvm.dbg.declare(metadata ptr {}, metadata !{}, metadata !DIExpression({})), !dbg !{}\n",
+            reg, n, if dalam { "DW_OP_deref" } else { "" }, lok))
     }
 }
 
@@ -181,6 +184,8 @@ pub fn isi_debug(ir: String, map: &mut SourceMap, optimasi: bool) -> String {
     let mut kini: Option<(usize, usize, usize)> = None;
     // Variabel di register masuk, ditulis sebelum instruksi pertama fungsinya.
     let mut tunggu = String::new();
+    // Slot alamat kotak heap: disisipkan di awal blok `entry` saat fungsinya habis dibaca.
+    let (mut awal, mut slot, mut n_slot) = (0, String::new(), 0usize);
     while let Some(b) = baris.next() {
         if b.starts_with("define ") {
             kini = None;
@@ -203,15 +208,18 @@ pub fn isi_debug(ir: String, map: &mut SourceMap, optimasi: bool) -> String {
                 tunggu.clear();
                 while let Some(v) = baris.peek().and_then(|k| k.strip_prefix(KEPALA_VAR)) {
                     if let (reg, Some(v)) = pisah_var(v.trim_end_matches('\n')) {
-                        if let Some(d) = i.variabel(reg, v, (sp, baku, l)) { tunggu.push_str(&d); }
+                        if let Some(d) = i.variabel(reg, false, v, (sp, baku, l)) { tunggu.push_str(&d); }
                     }
                     baris.next();
                 }
                 let _ = writeln!(out, "{} !dbg !{} {{", b.trim_end().trim_end_matches('{').trim_end(), sp);
+                if let Some(l) = baris.next_if(|l| l.trim_end().ends_with(':')) { out.push_str(l); }
+                awal = out.len();
                 continue;
             }
         } else if b.starts_with('}') {
             kini = None;
+            out.insert_str(awal.min(out.len()), &std::mem::take(&mut slot));
         }
         let Some((sp, baku, garis)) = kini else { out.push_str(b); continue };
         let (isi, tempat) = pisah(b.trim_end_matches('\n'));
@@ -226,8 +234,17 @@ pub fn isi_debug(ir: String, map: &mut SourceMap, optimasi: bool) -> String {
             None => {}
         }
         out.push('\n');
-        if let (Some(v), Some((reg, _))) = (var, isi.trim_start().split_once(" = ")) {
-            if let Some(d) = i.variabel(reg, v, (sp, baku, garis)) { out.push_str(&d); }
+        if let (Some(v), Some((reg, asal))) = (var, isi.trim_start().split_once(" = ")) {
+            // Kotak heap: registernya hilang begitu pengalokasinya disisipkan clang, jadi alamatnya disimpan di slot.
+            let kotak = !asal.starts_with("alloca ");
+            let tempat = if kotak { n_slot += 1; format!("{}{}", SLOT, n_slot) } else { reg.to_string() };
+            if let Some(d) = i.variabel(&tempat, kotak, v, (sp, baku, garis)) {
+                if kotak {
+                    let _ = write!(slot, "  {tempat} = alloca ptr, align 8\n  store ptr null, ptr {tempat}\n");
+                    let _ = writeln!(out, "  store ptr {}, ptr {}", reg, tempat);
+                }
+                out.push_str(&d);
+            }
         }
     }
     let dwarf = i.baru("!{i32 7, !\"Dwarf Version\", i32 5}");
@@ -246,7 +263,7 @@ mod tests {
         assert_eq!(pisah("  ret void"), ("  ret void", None));
         assert_eq!(pisah("  x ;@a:b"), ("  x ;@a:b", None));
         assert_eq!(simbol("define internal i64 @\"m1$a b\"(i64 %x) {"), "m1$a b");
-        let v = var(&Var { nama: "n", ty: &JrgType::I64, bit: 64, tempat: Some((7, 0)), arg: 1 });
+        let v = var(&Var { nama: "n", ty: &JrgType::int_bawaan(), bit: 64, tempat: Some((7, 0)), arg: 1 });
         let baris = format!("  %local.1 = alloca i64, align 8{}", v);
         assert_eq!(pisah_var(&baris), ("  %local.1 = alloca i64, align 8", Some("7\t0\t1\ts64\tint\tn")));
         assert_eq!(pisah_var("  ret void ;$x"), ("  ret void ;$x", None));

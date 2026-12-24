@@ -909,7 +909,7 @@ fn ir_sama_tiap_kompilasi() {
 /// IR `-g` tanpa penanda dan metadata debugnya: harus persis IR tanpa `-g`.
 fn buang_debug(ir: &str) -> String {
     let badan = ir.split("\n!llvm.dbg.cu").next().unwrap_or(ir);
-    badan.lines().filter(|l| !l.starts_with("  call void @llvm.dbg.declare(")).map(|l| match l.split_once(" !dbg !").filter(|(_, x)| x.trim_end_matches(" {").bytes().all(|b| b.is_ascii_digit())) {
+    badan.lines().filter(|l| !l.starts_with("  call void @llvm.dbg.declare(") && !l.contains("%jrg.dbg.")).map(|l| match l.split_once(" !dbg !").filter(|(_, x)| x.trim_end_matches(" {").bytes().all(|b| b.is_ascii_digit())) {
         Some((k, x)) => format!("{}{}", k.trim_end_matches(','), if x.ends_with('{') { " {" } else { "" }),
         None => l.to_string(),
     }).collect::<Vec<_>>().join("\n").trim_end().to_string()
@@ -977,6 +977,8 @@ fn info_debug_memuat_variabel() {
                  ("variable", "luas"), ("variable", "teks"), ("variable", "jumlah"), ("variable", "tambah"), ("structure_type", "Titik")] {
         assert!(ada.contains(&cari), "{:?} tidak ada di info debug", cari);
     }
+    // `jumlah` dua kali: di `main` (kotak heap) dan sebagai tangkapan di closure-nya.
+    assert!(ada.iter().filter(|x| **x == ("variable", "jumlah")).count() >= 2, "`jumlah` milik `main` hilang");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
