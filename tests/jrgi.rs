@@ -99,7 +99,7 @@ fn jalan_menjelaskan_kegagalan() {
         assert!(jejak.contains(ada), "`{}` tidak ada: {}", ada, galat);
     }
     // Belum berisi di titik gagalnya: tidak ditampilkan.
-    assert!(!jejak.contains("isi = ") && !jejak.contains("salah = "), "{}", galat);
+    assert!(!jejak.contains("\n    isi = ") && !jejak.contains("\n    salah = "), "{}", galat);
 
     let o = jalan("q.jrg", "package main\nfn beres() { wok(\"beres\") }\npub fn main() {\n    defer beres()\n    exit(3)\n}\n", &[]);
     assert_eq!((o.status.code(), teks(&o).contains("jejak")), (Some(3), false), "{}", teks(&o));

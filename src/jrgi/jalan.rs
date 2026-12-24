@@ -166,12 +166,12 @@ pub(super) fn jalan(berkas: &Path, argumen: &[String]) -> Result<i32, String> {
     let r = baca_rekaman(&String::from_utf8_lossy(&std::fs::read(&lapor).unwrap_or_default()));
     let berakhir = r.kode.is_some() || r.sinyal.is_some();
     if !berakhir {
-        let sebab = r.galat.map_or(String::new(), |g| format!(": {}", lolos_utuh(&g)));
+        let sebab = r.galat.map_or(String::new(), |g| format!(" ({})", lolos_utuh(&g)));
         return Err(if r.mulai { format!("gdb tidak bisa menjalankan programnya sampai selesai{}", sebab) }
             else { format!("gdb berhenti sebelum programnya mulai (kode {})", st.code().unwrap_or(-1)) });
     }
     if let Some(s) = r.sinyal {
-        eprintln!("{}", t(&format!("jrgi: program dihentikan sinyal {}", s)));
+        eprintln!("jrgi: {}", t(&format!("program dihentikan sinyal {} sebelum selesai", s)));
         return Ok(128 + s);
     }
     let baca = |p: &str| std::fs::read_to_string(p).ok();
