@@ -43,15 +43,15 @@ api simpan -X POST -d '{"nama":"p/halo.jrg","isi":"fn main() { wok(6 * 7) }\n"}'
 cek "$(api berkas | grep -q '"p/halo.jrg"' && echo 1)" "simpan dan daftar berkas di subfolder"
 n=$(api mulai -X POST -d '{"nama":"p/halo.jrg"}' | sed -n 's/.*"id":\([0-9]*\).*/\1/p'); k=""; i=0
 while [ $i -lt 10 ]; do k="$k$(api baca -X POST -d "{\"id\":${n:-0},\"tunggu\":2000}")"; case "$k" in *'"selesai":true'*) break ;; esac; i=$((i + 1)); done
-cek "$(case "$k" in *'"42\n"'*) echo 1 ;; esac)" "Jalankan berkas JRG menjawab 42"
+cek "$(case "$k" in (*'"42\n"'*) echo 1 ;; esac)" "Jalankan berkas JRG menjawab 42"
 i=0; while [ $i -lt 9 ]; do api simpan -X POST -d "{\"nama\":\"p/c$i.txt\",\"isi\":\"jarum$i\\n\"}" >/dev/null; i=$((i + 1)); done
 k=$(api "cari?kata=jarum7")
-cek "$(case "$k" in *p/c7.txt*) echo 1 ;; esac)" "cari di semua berkas menemukan isinya"
+cek "$(case "$k" in (*p/c7.txt*) echo 1 ;; esac)" "cari di semua berkas menemukan isinya"
 # Konsol berbaris: satu shell yang ditulisi baris demi baris; satu-satunya konsol di Windows.
 n=$(api konsol/mulai -X POST -d '{"dir":"p"}' | sed -n 's/.*"id":\([0-9]*\).*/\1/p'); k=""
 api tulis -X POST -d "{\"id\":${n:-0},\"teks\":\"ls; echo k\$((40+2))k\\n\"}" >/dev/null; i=0
 while [ $i -lt 10 ]; do k="$k$(api baca -X POST -d "{\"id\":${n:-0},\"tunggu\":2000}")"; case "$k" in *k42k*|*galat\":\"[a-z]*) break ;; esac; i=$((i + 1)); done
-cek "$(case "$k" in *halo.jrg*k42k*) echo 1 ;; esac)" "konsol berbaris: shell di folder proyek menjawab"
+cek "$(case "$k" in (*halo.jrg*k42k*) echo 1 ;; esac)" "konsol berbaris: shell di folder proyek menjawab"
 [ $gagal = 0 ] || echo "$k" | head -c 900
 if api info | grep -q '"pty":true'; then
   s=$(api pty/buka -X POST -d '{"kolom":91,"baris":33}' | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
@@ -59,11 +59,11 @@ if api info | grep -q '"pty":true'; then
   # Seluruh log sesi, ditunggu sampai memuat `$1` (paling lama 10 detik).
   tunggu() { i=0; while [ $i -lt 40 ]; do k=$(api pty/baca -X POST -d "{\"sesi\":[[$s,0]],\"ms\":0}"); case "$k" in *$1*) return 0 ;; esac; i=$((i + 1)); sleep 0.25; done; return 1; }
   tulis 'stty size; echo a$((40+2))b\r'; tunggu a42b
-  cek "$(case "$k" in *"33 91"*a42b*) echo 1 ;; esac)" "terminal PTY: ukuran 33x91 dan perintah jalan"
+  cek "$(case "$k" in (*"33 91"*a42b*) echo 1 ;; esac)" "terminal PTY: ukuran 33x91 dan perintah jalan"
   api pty/ukuran -X POST -d "{\"id\":$s,\"kolom\":70,\"baris\":20}" >/dev/null
   tulis 'stty size; echo m$((1+4))m; sleep 60\r'; tunggu m5m; sleep 0.5; tulis '\u0003'; sleep 0.5
   tulis 'echo z$((1+1))z\r'; tunggu z2z
-  cek "$(case "$k" in *"20 70"*z2z*) echo 1 ;; esac)" "terminal PTY: ganti ukuran, dan Ctrl-C menghentikan sleep"
+  cek "$(case "$k" in (*"20 70"*z2z*) echo 1 ;; esac)" "terminal PTY: ganti ukuran, dan Ctrl-C menghentikan sleep"
   [ $gagal = 0 ] || echo "$k" | tail -c 1500
   api pty/tutup -X POST -d "{\"id\":$s}" >/dev/null
 else echo "dilewati: terminal PTY (belum ada di OS ini; konsol berbaris yang dipakai)"; fi
@@ -75,7 +75,7 @@ cek "$([ $rc = 0 ] && kill -0 $p 2>/dev/null && [ "$(cat "$d/rumah/jrg-ide-port"
 if [ -z "$win" ]; then
   i=0; while [ $i -lt 20 ] && [ ! -s "$d/alamat" ]; do i=$((i + 1)); sleep 0.25; done
   a=$(cat "$d/alamat" 2>/dev/null); isi=$(curl -s -L -c "$d/kue" -b "$d/kue" "$a")
-  cek "$(case "$a" in *"$K"*) ;; "$u/masuk?t="*) echo "$isi" | grep -q 'data-varian="terminal"' && echo 1 ;; esac)" "alamat untuk peramban membuka halaman IDE++, tanpa memuat kuncinya"
+  cek "$(case "$a" in (*"$K"*) ;; ("$u/masuk?t="*) echo "$isi" | grep -q 'data-varian="terminal"' && echo 1 ;; esac)" "alamat untuk peramban membuka halaman IDE++, tanpa memuat kuncinya"
   XDG_DATA_HOME="$d/data" "$akar/jrg-ide" --menu >/dev/null; f="$d/data/applications/id.jrg.ide.desktop"
   cek "$(grep -qF "Exec=\"$akar/jrg-ide\"" "$f" && [ -f "$(sed -n 's/^Icon=//p' "$f")" ] && XDG_DATA_HOME="$d/data" "$akar/jrg-ide" --menu-copot >/dev/null && [ ! -e "$f" ] && echo 1)" "ikon menu dipasang dan dicopot"
 fi

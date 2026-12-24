@@ -30,7 +30,7 @@ const TIOCSWINSZ = 21524
 // macOS: O_RDWR | O_NONBLOCK | O_NOCTTY | O_CLOEXEC punya nilai lain, dan `ioctl` variadik di arm64 lewat tumpukan, jadi
 // ukurannya diatur `stty`. Tanpa `setsid`, shell dijadikan pemimpin sesi oleh perl bawaannya (TIOCSCTTY).
 const BUKA_PTY_MAC = 16908294
-const SESI_MAC = "use POSIX; POSIX::setsid(); my $t = shift; open(STDIN, '+<', $t) or die $!; ioctl(STDIN, 0x20007461, 0); open(STDOUT, '>&', STDIN); open(STDERR, '>&', STDIN); exec @ARGV;"
+const SESI_MAC = "use POSIX; POSIX::setsid(); my $t = shift; open(STDIN, '+<', $t) or die $!; ioctl(STDIN, 0x20007461, 0); open(STDOUT, '>&', STDIN); open(STDERR, '>&', STDIN); system('/bin/stty', 'rows', shift, 'cols', shift); exec @ARGV;"
 const BUF = 32768
 // Keluaran yang diingat per sesi (huruf); yang lebih tua dibuang dari depan.
 const MAKS_LOG = 400000
@@ -83,7 +83,7 @@ fn pilih_shell() {
 /// `penjalan`: [[nama perintah, program]]; `halaman`: perintah yang dijalankan bahasa-halaman.
 fn tulis_rc(jalur, shell, penjalan, halaman) {
     var t = "# Dibuat JRG IDE tiap sesi terminal dimulai; ubahan pribadi taruh di ~/.jrgrc\n"
-    t = t + "export TERM=xterm-256color COLORTERM=truecolor LANG=" + (macos() $ "en_US.UTF-8" : "C.UTF-8") + " PYTHONUNBUFFERED=1\n"
+    t = t + "export TERM=xterm-256color COLORTERM=truecolor LANG=" + (macos() $ "en_US.UTF-8 BASH_SILENCE_DEPRECATION_WARNING=1" : "C.UTF-8") + " PYTHONUNBUFFERED=1\n"
     // Android tidak punya /tmp: tanpa TMPDIR, heredoc mksh dan banyak program gagal membuat berkas sementara.
     let sementara = fs::join(fs::dirname(jalur), "tmp")
     t = t + "[ -d \"${TMPDIR:-/tmp}\" ] && [ -w \"${TMPDIR:-/tmp}\" ] || { mkdir -p " + kutip(sementara) + " 2>/dev/null; export TMPDIR=" + kutip(sementara) + "; }\n"
@@ -158,7 +158,8 @@ pub fn buka(kolom, baris, dir, rumah, rc_dir, penjalan, halaman, masuk) {
         return Err("PTY tidak bisa disiapkan (grantpt/unlockpt)")
     }
     let nama = ptsname(fd)?
-    atur_ukuran(fd, nama, kolom, baris)
+    // macOS melupakan ukuran PTY yang belum dibuka siapa pun: di sana SESI_MAC yang mengaturnya.
+    if !macos() { atur_ukuran(fd, nama, kolom, baris) }
     let shell = pilih_shell()
     if !fs::exists(rc_dir) { let _ = fs::mkdir(rc_dir) }
     let rc = fs::join(rc_dir, "rc.sh")
@@ -170,7 +171,7 @@ pub fn buka(kolom, baris, dir, rumah, rc_dir, penjalan, halaman, masuk) {
     var env = {"HOME": rumah, "ENV": rc, "TERM": "xterm-256color", "COLORTERM": "truecolor", "JRG_IDE": "1", "SHELL": shell}
     if masuk != "" { env["JRG_LINUX_LOGIN"] = "1" }
     let opsi = {"dir": dir, "env": env}
-    let mulai = macos() $ proses::mulai("/usr/bin/perl", ["-e", SESI_MAC, nama, shell, "-c", "exec " + jalankan], opsi) :
+    let mulai = macos() $ proses::mulai("/usr/bin/perl", ["-e", SESI_MAC, nama, str(baris), str(kolom), shell, "-c", "exec " + jalankan], opsi) :
         proses::ada("setsid") $ proses::mulai("setsid", [shell, "-c", perintah], opsi) : proses::mulai(shell, ["-c", perintah], opsi)
     let nomor = match mulai {
         Ok(n) => n,
