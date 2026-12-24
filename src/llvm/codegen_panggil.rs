@@ -568,7 +568,10 @@ impl Codegen {
             if paruh.as_ref().is_some_and(|p| !self.bentuk_cocok(isi, p)) { return None; }
         }
         if konstruktor != "Some" && !Self::isi_belum_bertipe(isi) {
-            if let Some(kini) = self.peek_expr_type(isi) {
+            let mut lokal = super::infer::Lokal::new();
+            for lapis in &self.locals { for (n, (_, t)) in lapis { lokal.insert(n.clone(), t.clone()); } }
+            // `peek_expr_type` tidak mengenal literal angka dan operasi: `f(Err("a"))` lalu `f(Err(3))` ditolak.
+            if let Some(kini) = self.peek_expr_type(isi).or_else(|| self.tipe_ekspresi(isi, &lokal, &self.cur_fn_generics, "")) {
                 let paruh = if konstruktor == "Ok" { &mut t } else { &mut e };
                 *paruh = Some(super::codegen_any::luruh(&kini));
             }

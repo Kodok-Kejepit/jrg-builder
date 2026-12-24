@@ -9064,6 +9064,8 @@ pub fn main() {
  wok(pas(Some([]), 1), pas(Some(None), 2))
  wok(pas(Ok(1), 1), pas(Err("a"), 1), pas(Ok([]), 1), pas(Ok(None), 1), pas(Err([]), 1), pas(Ok(Some([])), 1))
  wok(buka(Ok(1)), buka(Err("a")), buka(Ok("dua")), buka(Err(3)))
+ let n = 4
+ wok(buka(Err(n + 1)), buka(Ok(n * 2)), buka(Ok(2.5)), buka(Err([n, 1])), buka(Err(-n)))
 }
 "#),
     ("arena: indeks dict loop luar dibuat di loop dalam", r#"package main
