@@ -928,6 +928,28 @@ fn gabungan_atas_kunci_hilang_ditolak_di_llvm() {
     }
 }
 
+/// Tempat yang cuma DIBACA lewat kunci dict yang belum ada gagal seperti acuan, bukan menyisipkan kuncinya (#1581).
+#[test]
+fn membaca_kunci_hilang_tidak_menyisipkannya_di_llvm() {
+    if !ada_clang() { eprintln!("lewati: clang tidak ada"); return; }
+    for (isi, badan) in [
+        ("{\"a\": [1]}", "wok(d[\"z\"].len())"), ("{\"a\": [1]}", "wok(d.z.first())"), ("{\"a\": [1]}", "wok(d[\"z\"][0:0])"),
+        ("{\"a\": {\"b\": 1}}", "wok(dict::get(d[\"z\"], \"b\"))"), ("{\"a\": {\"b\": 1}}", "wok(d[\"z\"].has(\"b\"), d[\"z\"].keys())"),
+        ("{\"a\": S { n: 1 }}", "wok(d[\"z\"].ambil())"), ("{\"a\": S { n: 1 }}", "wok(S::ambil(d[\"z\"]))"),
+        ("{\"a\": S { n: 1 }}", "wok(S { ...d[\"z\"] })"), ("{\"a\": {\"b\": {\"c\": 1}}}", "wok(d[\"z\"][\"b\"][\"c\"])"),
+        ("{\"a\": {\"b\": {\"c\": 1}}}", "d[\"z\"][\"b\"][\"c\"] = 1"), ("{\"a\": {\"b\": {\"c\": 1}}}", "d[\"z\"][\"b\"][\"c\"] += 1"),
+        ("{\"a\": [1], \"s\": \"x\"}", "wok(d[\"z\"].len())"), ("{\"a\": [1]}", "d[\"a\"] = d[\"a\"] + d[\"z\"]"),
+    ] {
+        let src = format!("package main\nstruct S {{ pub n: int }}\nimpl S {{ fn ambil(self) {{ return self.n }} }}\n\
+            pub fn main() {{\n var d = {}\n wok(\"dulu\")\n {}\n wok(\"lewat\", d)\n}}\n", isi, badan);
+        let (acuan, vm, llvm) = (jalankan_interp(&src), jalankan_vm(&src), jalankan_llvm(&src));
+        let ringkas = |h: &Hasil| (h.sukses, h.keluaran.clone(), h.galat.lines().find(|l| l.contains("error")).unwrap_or("").to_string());
+        assert!(!acuan.sukses && acuan.keluaran == "dulu", "{}: {:?}", badan, ringkas(&acuan));
+        assert_eq!(ringkas(&vm), ringkas(&acuan), "{} (vm)", badan);
+        assert_eq!(ringkas(&llvm), ringkas(&acuan), "{} (llvm)", badan);
+    }
+}
+
 /// IR `-g` tanpa penanda dan metadata debugnya: harus persis IR tanpa `-g`.
 fn buang_debug(ir: &str) -> String {
     let badan = ir.split("\n!llvm.dbg.cu").next().unwrap_or(ir);

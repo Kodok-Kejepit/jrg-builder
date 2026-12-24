@@ -742,6 +742,7 @@ impl Codegen {
         let ty = v.ty.clone();
         let pv = self.spill_to_place(&v);
         let c = self.lokal_sementara(pv, ty, span);
+        self.tulis_antara = true;
         let (ptr, _) = self.get_place(obj)?;
         let o = self.load_place(&ptr, &JrgType::Any);
         // Struct milik program di dalam kotak: ditulis di tempat menurut kata tagnya, tetap struct yang sama — lewat

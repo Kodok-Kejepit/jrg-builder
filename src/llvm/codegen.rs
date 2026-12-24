@@ -282,6 +282,8 @@ pub struct Codegen {
     pub tulis_antara: bool,
     /// Tempat berikutnya milik `op=`: dibaca dulu, jadi kunci dict yang belum ada gagal (#1580).
     pub(crate) tulis_gabungan: bool,
+    /// Tempat berikutnya sasaran `=`: kunci dict yang belum ada disisipkan (#1581).
+    pub(crate) tulis_sisip: bool,
     /// Rantai tipe argumen untuk closure yang dikembalikan dari badan yang
     /// sedang diturunkan. Diisi `pancarkan_closure` dari titipan antrean,
     /// dibaca `closure_dgn` sebagai sumber KEEMPAT tipe parameter.
@@ -528,6 +530,7 @@ impl Codegen {
             span_panggil: None,
             tulis_antara: false,
             tulis_gabungan: false,
+            tulis_sisip: false,
             rantai_hasil: Vec::new(),
             catatan_koersi: None,
             catatan_bayang: None,

@@ -105,6 +105,13 @@ impl Codegen {
         self.tipe_jalur(e).map(|t| (t, false))
     }
 
+    /// `tipe_jalur` yang juga menembus dict bernilai setipe, tanpa memancarkan apa pun.
+    pub(crate) fn tipe_jalur_dict(&self, e: &Expr) -> Option<JrgType> {
+        if let Some(t) = self.tipe_jalur(e) { return Some(t); }
+        let (Expr::Index { obj, .. } | Expr::Field { obj, .. }) = e else { return None };
+        match self.tipe_jalur_dict(obj)? { JrgType::Dict(v) => Some(*v), _ => None }
+    }
+
     /// Kerjakan penugasan ini sebagai pertumbuhan di tempat kalau bentuknya cocok. `false`
     /// berarti tidak ada yang diturunkan, dan jalur penugasan biasa yang mengerjakannya.
     pub(crate) fn coba_tumbuh_di_tempat(&mut self, a: &AssignStmt) -> Result<bool, String> {

@@ -502,6 +502,9 @@ impl Codegen {
         // Dipasang oleh langkah sesudahnya: `e` adalah langkah ANTARA sebuah jalur tulis.
         let antara = std::mem::take(&mut self.tulis_antara);
         let gabungan = std::mem::take(&mut self.tulis_gabungan) && !antara;
+        // Cuma sasaran `=` yang boleh menyisipkan kunci dict; tempat yang DIBACA (`d["z"].len()`) wajib sudah ada (#1581).
+        let sisip = std::mem::take(&mut self.tulis_sisip) && !antara;
+        let menulis = antara || gabungan || sisip;
         match e {
             // `const`/`let` modul dilipat di tempat pakai: nilainya diturunkan ke tempat sementara supaya
             // `NAMA[i]` bisa dibaca (menulis lewat konstanta sudah ditolak parser).
@@ -528,7 +531,7 @@ impl Codegen {
                     format!("`{}` bukan variabel yang bisa dialamati", name)
                 }),
             Expr::Field { obj, field, span } => {
-                self.tulis_antara = true;
+                self.tulis_antara = menulis;
                 let (optr, oty) = self.get_place(obj)?;
                 // `d.c = 30` berarti `d["c"] = 30`, termasuk kalau `c` kunci BARU — dan itu
                 // sebabnya ia dialihkan ke lengan `Index` di bawah alih-alih ke …
@@ -541,7 +544,8 @@ impl Codegen {
                     };
                     self.tulis_antara = antara;
                     self.tulis_gabungan = gabungan;
-                    if gabungan { self.catat_pesan_field_dict(field, *span); }
+                    self.tulis_sisip = sisip;
+                    if !antara && !sisip { self.catat_pesan_field_dict(field, *span); }
                     return self.get_place(&kunci);
                 }
                 // Struct hasil `json::merge`: field-nya kunci di dict isinya.
@@ -551,7 +555,7 @@ impl Codegen {
                 self.get_field_place(&optr, &oty, field, *span)
             }
             Expr::Index { obj, idx, span } => {
-                self.tulis_antara = true;
+                self.tulis_antara = menulis;
                 let (optr, oty) = self.get_place(obj)?;
                 // Menulis ke dict bisa MENUMBUHKANNYA (kunci baru), dan buffer barunya harus
                 // disimpan balik ke tempat asalnya — kalau tidak, `d["baru"] = 1` menulis ke …
@@ -559,7 +563,7 @@ impl Codegen {
                     let vty = (**vty).clone();
                     let d = self.load_place(&optr, &oty);
                     let k = self.kunci_dict(idx, *span)?;
-                    if gabungan { return self.dict_tempat_baca(&d, &k, *span); }
+                    if !antara && !sisip { return self.dict_tempat_baca(&d, &k, *span); }
                     if antara { self.wajib_kunci_ada(&d, &k)?; }
                     let (tempat, dbaru) = self.dict_tempat_tulis(&d, &k, *span)?;
                     self.emit(format!("store %JrgDict {}, ptr {}", dbaru.text, optr));
@@ -570,7 +574,7 @@ impl Codegen {
                     let d = self.load_place(&optr, &oty);
                     let d = super::codegen_any::samakan_dict(&d);
                     let k = self.kunci_dict(idx, *span)?;
-                    if gabungan { return self.dict_tempat_baca(&d, &k, *span); }
+                    if !antara && !sisip { return self.dict_tempat_baca(&d, &k, *span); }
                     if antara { self.wajib_kunci_ada(&d, &k)?; }
                     let (tempat, dbaru) = self.dict_tempat_tulis(&d, &k, *span)?;
                     self.emit(format!("store %JrgDict {}, ptr {}", dbaru.text, optr));
@@ -760,6 +764,7 @@ impl Codegen {
         }
         // Galat di tempat tulis (`a[9] = 5` di luar batas) menunjuk sasarannya seperti acuan, bukan seluruh pernyataan.
         let lama = match t { Expr::Index { span, .. } => Some(self.masuk_span(*span)), _ => None };
+        self.tulis_sisip = !self.tulis_gabungan;
         let r = self.get_place(t);
         if let Some(l) = lama { self.pulih_span(l); }
         r
@@ -1194,8 +1199,8 @@ impl Codegen {
     /// salinan yang dibuang: dulu `dict::get(f(), "a")` menjalankan `f` dua kali, `f()["a"][0]` tiga kali (#1553).
     pub(crate) fn tipe_tanpa_kode(&mut self, e: &Expr) -> Option<JrgType> {
         if let Some(t) = self.peek_expr_type(e) { return Some(t); }
-        if super::codegen_tumbuh::jalur_murni(e) { return self.get_place(e).ok().map(|(_, t)| t); }
-        if self.kedalaman_cabang >= 3 { return None; }
+        if let Some(t) = self.tipe_jalur_dict(e) { return Some(t); }
+        if self.kedalaman_cabang >= 3 && !super::codegen_tumbuh::jalur_murni(e) { return None; }
         let jadi = std::mem::take(&mut self.fn_defs);
         let mut salinan = self.clone();
         self.fn_defs = jadi;
