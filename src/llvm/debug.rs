@@ -118,7 +118,11 @@ impl Info<'_> {
             "u" => dasar("DW_ATE_unsigned"),
             "f" => dasar("DW_ATE_float"),
             "b" => dasar("DW_ATE_boolean"),
-            "c" => dasar("DW_ATE_UTF"),
+            // gdb mengenali huruf 32 bit dari NAMA `char32_t`; selain itu `'A'` tampil `'A\000\000\000'`.
+            "c" => {
+                let d = self.baru("!DIBasicType(name: \"char32_t\", size: 32, encoding: DW_ATE_UTF)");
+                format!("!DIDerivedType(tag: DW_TAG_typedef, name: {nama}, baseType: !{d})")
+            }
             "p" => format!("!DIDerivedType(tag: DW_TAG_pointer_type, baseType: !{}, size: {bit})", self.jenis(angka(3))),
             "a" | "v" => {
                 let e = self.jenis(angka(3));

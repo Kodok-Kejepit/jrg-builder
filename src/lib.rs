@@ -80,6 +80,8 @@ pub mod hotreload;
 pub mod lsp;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod jrgm;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod jrgi;
 pub mod stdlib;
 pub mod wokwok;
 pub mod suara;
