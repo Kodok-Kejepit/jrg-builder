@@ -1625,7 +1625,7 @@ pub extern "C" fn jrg_henti_debug(p: usize) { core::hint::black_box(p | 1); }
 fn mati() -> ! {
     // Galat dari dalam blok `malloc` (kanvas): `defer` dan pelapornya kembali ke arena nilai.
     unsafe { BLOK_MALLOC = 0 };
-    let siapa = unsafe { jrg_ko_id() } as usize;
+    let siapa = unsafe { jrg_ko_id() };
     if !panik_kini().sedang { jrg_henti_awal(siapa); }
     panik_kini().sedang = true;
     jrg_tunda_jalankan(0);
