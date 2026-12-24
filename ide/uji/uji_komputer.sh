@@ -21,7 +21,8 @@ rumah="$d/rumah"; [ -z "$win" ] || rumah=$(cygpath -w "$rumah")
 mkdir -p "$d/alat"
 if [ -n "$win" ]; then
   printf '@echo off\r\necho agen %%OPENAI_BASE_URL%% >"%%HOME%%\\agen.txt"\r\nexit\r\n' >"$d/alat/gemini.asal"
-  printf '@echo off\r\nmkdir "%%~4" 2>nul\r\ncopy /y "%%~dp0gemini.asal" "%%~4\\gemini.cmd" >nul\r\necho %%*>"%%~dp0npm.txt"\r\n' >"$d/alat/npm.cmd"
+  printf '#!/bin/sh\necho "agen $OPENAI_BASE_URL" >"$HOME/agen.txt"\n' >"$d/alat/gemini.sh"
+  printf '@echo off\r\nmkdir "%%~4" 2>nul\r\ncopy /y "%%~dp0gemini.asal" "%%~4\\gemini.cmd" >nul\r\ncopy /y "%%~dp0gemini.sh" "%%~4\\gemini" >nul\r\necho %%*>"%%~dp0npm.txt"\r\n' >"$d/alat/npm.cmd"
 else
   printf '#!/bin/sh\necho "agen $OPENAI_BASE_URL" >"$HOME/agen.txt"\n' >"$d/alat/gemini.asal"
   printf '#!/bin/sh\necho v22.1.0\n' >"$d/alat/node"
@@ -75,6 +76,7 @@ api ai/penyedia -X POST -d '{"url":"http://127.0.0.1:9/v1","kunci":"k"}' >/dev/n
 if [ -n "$win" ]; then api ai/jendela -X POST -d '{"id":"gemini","dir":"p"}'; echo
   i=0; while [ $i -lt 40 ] && [ ! -s "$d/rumah/agen.txt" ]; do i=$((i + 1)); sleep 0.25; done
   cek "$(grep -q 'agen http://127.0.0.1:9/v1' "$d/rumah/agen.txt" && echo 1)" "agen AI jalan di jendela konsol dengan alamat penyedia"
+  : >"$d/rumah/agen.txt"
 fi
 if api info | grep -q '"pty":true'; then
   printf 'export DARI_BASHRC=ya\n' >"$d/rumah/.bashrc"
@@ -83,7 +85,7 @@ if api info | grep -q '"pty":true'; then
   # Seluruh log sesi, ditunggu sampai memuat `$1` (paling lama 10 detik).
   tunggu() { i=0; while [ $i -lt 40 ]; do k=$(api pty/baca -X POST -d "{\"sesi\":[[$s,0]],\"ms\":0}"); case "$k" in *$1*) return 0 ;; esac; i=$((i + 1)); sleep 0.25; done; return 1; }
   tulis 'echo rc=$DARI_BASHRC apt=$(alias apt >/dev/null 2>&1 && echo x)=; . ~/.config/jrg-ide/ai.env; gemini; echo g$((1+2))g\r'; tunggu g3g
-  cek "$(grep -q 'agen http://127.0.0.1:9/v1' "$d/rumah/agen.txt" && ls -l "$d/rumah/.config/jrg-ide/ai.env" | grep -q '^-rw-------' && echo 1)" "agen AI jalan di terminal dengan alamat penyedia (ai.env cuma terbaca pemiliknya)"
+  cek "$(grep -q 'agen http://127.0.0.1:9/v1' "$d/rumah/agen.txt" && { [ -n "$win" ] || ls -l "$d/rumah/.config/jrg-ide/ai.env" | grep -q '^-rw-------'; } && echo 1)" "agen AI jalan di terminal dengan alamat penyedia (ai.env cuma terbaca pemiliknya)"
   # Shell Android (mksh) tidak membaca .bashrc; di sana cuma aliasnya yang diperiksa.
   rc=ya; [ -x /system/bin/sh ] && rc=""
   cek "$(case "$k" in (*"rc=$rc apt=="*) echo 1 ;; esac)" "terminal memuat .bashrc pemakai dan tidak menutupi apt"

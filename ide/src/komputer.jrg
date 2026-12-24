@@ -70,6 +70,22 @@ pub fn unix(nama) {
     return d != "" && fs::is_file(f) $ f : ""
 }
 
+/// Jembatan ConPTY (komputer/jrg-pty.cs), di samping jrgc; "" kalau tidak ada.
+pub fn pty_windows() {
+    let f = fs::join(fs::dirname(env::get("JRG_JRGC").unwrap_or("")), "jrg-pty.exe")
+    return windows() && fs::is_file(f) $ f : ""
+}
+
+/// Terminal penuh: selalu di Unix; di Windows butuh jembatannya dan bash dari Git for Windows.
+pub fn ada_pty() { return !windows() || (pty_windows() != "" && unix("bash") != "") }
+
+/// `C:\a b` seperti yang ditulis bash dari Git: `/c/a b`.
+pub fn jalur_sh(p) {
+    let m = miring(p)
+    if !windows() || str::len(m) < 3 || str::slice(m, 1, 2) != ":" { return m }
+    return "/" + str::lower(str::slice(m, 0, 1)) + str::slice(m, 2, str::len(m))
+}
+
 /// [program, argumen] pembuka jendela, dicoba berurutan. Peramban keluarga Chromium membukanya tanpa bilah alamat.
 fn calon_jendela(u) {
     let paksa = env::get("JRG_IDE_PERAMBAN").unwrap_or("")

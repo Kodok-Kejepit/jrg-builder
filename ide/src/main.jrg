@@ -1004,7 +1004,7 @@ fn pasang_rute_ai(r) {
             let p = x["perintah"]
             agen = agen + [dict::set(x, "ada", di_sini $ (ada_di_path(p) || (komputer::windows() && ada_di_path(p + ".cmd"))) : (ada_linux && linux::program([p]) != ""))]
         }
-        return dok::json_response({"komputer": di_sini, "sebab": di_sini $ sebab_agen() : "", "jendela": di_sini && komputer::windows(), "linux": ada_linux, "bisa_linux": linux::bisa(), "os": linux::bawaan(), "agen": agen,
+        return dok::json_response({"komputer": di_sini, "sebab": di_sini $ sebab_agen() : "", "jendela": di_sini && !komputer::ada_pty(), "linux": ada_linux, "bisa_linux": linux::bisa(), "os": linux::bawaan(), "agen": agen,
                                    "penyedia": {"url": a["url"], "ada_kunci": a["kunci"] != ""}})
     })
     dok::router_post(r, "/api/ai/pasang", |req| {
@@ -1621,7 +1621,7 @@ pub fn main() {
     dok::router_static(r, "/web", "web")
 
     dok::router_get(r, "/api/info", |req| dok::json_response({
-        "versi": VERSI, "jrgc": versi_jrgc(), "komputer": komputer::aktif(), "pty": !komputer::windows(), "android": lingkungan("JRG_APK", "") == "1",
+        "versi": VERSI, "jrgc": versi_jrgc(), "komputer": komputer::aktif(), "pty": komputer::ada_pty(), "android": lingkungan("JRG_APK", "") == "1",
         "data": akar_data(), "bahasa": daftar_bahasa(),
         "llvm": varian() != "play" && ada_clang(), "varian": varian(), "linux": linux::info(),
         "cetakan": alamat_cetakan(), "folder_berat": FOLDER_BERAT, "git": info_git(), "cermin_paket": lingkungan("JRG_IDE_CERMIN", "") == "" $ "" : "/cermin/"}))

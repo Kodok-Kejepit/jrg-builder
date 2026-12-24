@@ -46,7 +46,10 @@ for d in src web contoh linux; do cp -R "$IDE/$d" "$isi/ide/"; done
 cp "$IDE/jrgm.toml" "$isi/ide/"; printf terminal > "$isi/ide/varian.txt"
 cp "$IDE/varian/ikon/ikon.png" "$isi/ikon.png"
 cp "$(dirname "$IDE")/LICENSE" "$isi/" 2>/dev/null || true
-if [ $os = windows ]; then cp "$IDE/komputer/jrg-ide.cmd" "$isi/JRG IDE++.cmd"
+if [ $os = windows ]; then
+  cp "$IDE/komputer/jrg-ide.cmd" "$isi/JRG IDE++.cmd"
+  # Terminal penuh: jembatan ConPTY, dikompilasi kompilator .NET bawaan Windows.
+  powershell -NoProfile -Command "\$ErrorActionPreference = 'Stop'; Add-Type -Path '$(cygpath -w "$IDE/komputer/jrg-pty.cs")' -OutputType ConsoleApplication -OutputAssembly '$(cygpath -w "$isi/bin")\\jrg-pty.exe'" >&2
 else cp "$IDE/komputer/jrg-ide" "$isi/jrg-ide"; chmod 755 "$isi/jrg-ide"; fi
 cd "$keluar"
 if [ $os = windows ]; then powershell -NoProfile -Command "Compress-Archive -Path '$nama' -DestinationPath '$nama.zip'"; hasil="$nama.zip"

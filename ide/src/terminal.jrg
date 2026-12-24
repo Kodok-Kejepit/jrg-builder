@@ -77,6 +77,7 @@ fn pilih_shell() {
     let paksa = env::get("JRG_IDE_SHELL").unwrap_or("")
     if paksa != "" { return paksa }
     if fs::exists("/system/bin/sh") { return "/system/bin/sh" }
+    if komputer::windows() { return komputer::unix("bash") }
     for _, c in ["/bin/bash", "/usr/bin/bash", "/bin/sh"] { if fs::exists(c) { return c } }
     return "sh"
 }
@@ -111,11 +112,15 @@ fn tulis_rc(jalur, shell, penjalan, halaman) {
     let sementara = fs::join(fs::dirname(jalur), "tmp")
     t = t + "[ -d \"${TMPDIR:-/tmp}\" ] && [ -w \"${TMPDIR:-/tmp}\" ] || { mkdir -p " + kutip(sementara) + " 2>/dev/null; export TMPDIR=" + kutip(sementara) + "; }\n"
     // Fungsi untuk shell ini, tautan di ~/.jrg-bin untuk program yang dimulainya (make, skrip).
-    t = t + "_jrg_bin=" + kutip(fs::join(fs::dirname(jalur), "bin")) + "\nmkdir -p \"$_jrg_bin\" 2>/dev/null\n"
+    // Bash dari Git: perkakas Unix-nya didahulukan di shell ini, karena `find` dan `sort` milik Windows program lain.
+    if komputer::windows() { t = t + "PATH=\"/usr/bin:/mingw64/bin:$PATH\"\n" }
+    t = t + "_jrg_bin=" + kutip(komputer::jalur_sh(fs::join(fs::dirname(jalur), "bin"))) + "\nmkdir -p \"$_jrg_bin\" 2>/dev/null\n"
     for _, p in penjalan {
         // [nama, program, perintah di Linux]: dijalankan lewat skrip `masuk`, jadi tanpa tautan di bin.
         if len(p) == 3 { t = t + p[0] + "() { command " + kutip(p[1]) + " " + kutip(p[2]) + " \"$@\"; }\n"; continue }
         t = t + p[0] + "() { command " + kutip(p[1]) + " \"$@\"; }\n"
+        // Di Windows `ln -s` menyalin programnya, bukan menautkannya.
+        if komputer::windows() { continue }
         let asal = str::starts_with(p[1], "/") $ kutip(p[1]) : "\"$(command -v " + kutip(p[1]) + ")\""
         t = t + "ln -sf " + asal + " \"$_jrg_bin/" + p[0] + "\" 2>/dev/null\n"
     }
@@ -159,12 +164,66 @@ pub fn siapkan() {
     let _ = signal(3, 0)
 }
 
+/// Sesi di Windows: `jrg-pty.exe` memegang ConPTY-nya; ketikan, ukuran, dan keluaran lewat pipa proses itu.
+fn buka_windows(kolom, baris, dir, rc_dir, penjalan, halaman) {
+    if !komputer::ada_pty() { return Err("terminal penuh di Windows butuh Git for Windows; pakai konsol berbaris") }
+    let shell = pilih_shell()
+    if !fs::exists(rc_dir) { let _ = fs::mkdir(rc_dir) }
+    let rc = fs::join(rc_dir, "rc.sh")
+    tulis_rc(rc, shell, penjalan, halaman)
+    let env = {"TERM": "xterm-256color", "COLORTERM": "truecolor", "JRG_IDE": "1", "MSYSTEM": "MINGW64", "CHERE_INVOKING": "1"}
+    let n = proses::mulai(komputer::pty_windows(), [str(kolom), str(baris), shell, "--rcfile", komputer::jalur_sh(rc), "-i"], {"dir": dir, "env": env, "kelompok": true})?
+    let id = ptr::update(SEMUA, |d| dict::set(d, "n", d["n"] + 1))["n"]
+    let s = ptr::new({"id": id, "win": true, "nomor": n, "log": "", "awal": 0, "panjang": 0, "selesai": false, "kode": 0, "judul": "bash",
+                      "dibuat": time::now_ms(), "mx": Mutex::new(), "mt": Mutex::new(), "kolom": kolom, "baris": baris})
+    ptr::update(SEMUA, |d| {
+        var x = d
+        x["sesi"][str(id)] = s
+        return x
+    })
+    return Ok(id)
+}
+
+/// Keluaran baru `teks` ke log sesi `y`, yang dipotong dari depan kalau melewati MAKS_LOG.
+fn tambah_log(y0, teks) {
+    var y = y0
+    if teks == "" { return y }
+    var log = y["log"] + teks
+    var pj = y["panjang"] + str::len(teks)
+    if pj > MAKS_LOG {
+        let buang = pj - MAKS_LOG + MAKS_LOG / 8
+        log = str::slice(log, buang, pj)
+        y["awal"] = y["awal"] + buang
+        pj = pj - buang
+    }
+    y["log"] = log
+    y["panjang"] = pj
+    return y
+}
+
+fn sedot_windows(sp) {
+    let s = ptr::get(sp)
+    if s["selesai"] { return nil }
+    match proses::baca(s["nomor"]) {
+        Ok(b) => {
+            if b.keluaran == "" && b.galat == "" && !b.selesai { return nil }
+            ptr::update(sp, |x| {
+                var y = tambah_log(x, b.keluaran + b.galat)
+                if b.selesai { y["selesai"] = true; y["kode"] = b.kode }
+                return y
+            })
+        }
+        Err(e) => { ptr::update(sp, |x| dict::set(dict::set(x, "selesai", true), "kode", -1)) }
+    }
+    return nil
+}
+
 /// Sesi baru: PTY `kolom` x `baris`, shell di `dir`. `rumah` jadi $HOME shell (folder berkas pemakai), kecuali di komputer:
 /// di sana $HOME asli, supaya setelan git, kunci SSH, dan login agen AI terbaca.
 /// `masuk` bukan "": sesi Linux, yang dijalankan skrip itu (bash login di dalam proot), bukan shell Android.
 pub fn buka(kolom, baris, dir, rumah, rc_dir, penjalan, halaman, masuk) {
     if len(ptr::get(SEMUA)["sesi"]) >= MAKS_SESI { return Err("paling banyak " + str(MAKS_SESI) + " sesi; tutup salah satu dulu") }
-    if env::os() == "windows" { return Err("terminal penuh belum ada di Windows; pakai konsol berbaris") }
+    if komputer::windows() { return buka_windows(kolom, baris, dir, rc_dir, penjalan, halaman) }
     let fd = posix_openpt(macos() $ BUKA_PTY_MAC : BUKA_PTY)?
     if fd < 0 { return Err("perangkat ini tidak memberi PTY (posix_openpt gagal)") }
     if grantpt(fd)? != 0 || unlockpt(fd)? != 0 {
@@ -240,6 +299,7 @@ fn sedot(sp) {
     mutex::with_lock(s0["mx"], || {
         let s = ptr::get(sp)
         if s["selesai"] { return nil }
+        if dict::has(s, "win") { return sedot_windows(sp) }
         let fd = s["fd"]
         let buf = s["buf"]
         var sisa = s["sisa"]
@@ -270,18 +330,7 @@ fn sedot(sp) {
         ptr::update(sp, |x| {
             var y = x
             y["sisa"] = sisa
-            if teks != "" {
-                var log = y["log"] + teks
-                var pj = y["panjang"] + str::len(teks)
-                if pj > MAKS_LOG {
-                    let buang = pj - MAKS_LOG + MAKS_LOG / 8
-                    log = str::slice(log, buang, pj)
-                    y["awal"] = y["awal"] + buang
-                    pj = pj - buang
-                }
-                y["log"] = log
-                y["panjang"] = pj
-            }
+            y = tambah_log(y, teks)
             if selesai {
                 y["selesai"] = true
                 y["kode"] = kode
@@ -300,6 +349,12 @@ fn potongan(s, dari) {
     let mulai = dari < s["awal"] $ s["awal"] : (dari > akhir $ akhir : dari)
     let data = mulai == akhir $ "" : str::slice(s["log"], mulai - s["awal"], s["panjang"])
     return {"data": data, "sampai": akhir, "potong": dari < s["awal"], "selesai": s["selesai"], "kode": s["kode"], "judul": s["judul"]}
+}
+
+fn pantauan(s) { return dict::has(s, "win") $ [-1, 0] : [s["fd"], 1] }
+/// Pipa Windows tidak bisa di-`poll`: ditanya lagi tiap 10 md.
+fn tunggu(fds, ms) {
+    if komputer::windows() { time::sleep_ms(math::min(10, ms)) } else { let _ = poll(fds, len(fds) / 2, ms) }
 }
 
 /// Tunggu keluaran baru dari sesi-sesi `minta` ({id: dari}) paling lama `ms`; jawabannya per sesi.
@@ -324,9 +379,9 @@ pub fn baca(minta, ms) {
                     if baru > 0 || s["selesai"] {
                         hasil[id] = potongan(s, dari)
                         ada = true
-                        if baru >= 8192 && baru < 400000 && !s["selesai"] { deras = true; fds = fds + [s["fd"], 1] }
+                        if baru >= 8192 && baru < 400000 && !s["selesai"] { deras = true; fds = fds + pantauan(s) }
                     } else {
-                        fds = fds + [s["fd"], 1]
+                        fds = fds + pantauan(s)
                     }
                 }
                 None => { hasil[id] = {"hilang": true}; ada = true }
@@ -334,12 +389,12 @@ pub fn baca(minta, ms) {
         }
         let kini = time::now_ms()
         if deras && kini - mulai < 60 {
-            let _ = poll(fds, len(fds) / 2, 20)
+            tunggu(fds, 20)
             continue
         }
         if ada || kini >= batas || len(fds) == 0 { return hasil }
         // Keluaran dan shell yang selesai (POLLHUP) membangunkan poll; detak 1 dtk cuma cadangan.
-        let _ = poll(fds, len(fds) / 2, math::min(1000, batas - kini))
+        tunggu(fds, math::min(1000, batas - kini))
     }
     return dict::new()
 }
@@ -349,6 +404,10 @@ pub fn tulis(id, teks) {
     let sp = ambil(id)?
     let n = str::byte_len(teks)
     if n == 0 { return Ok(0) }
+    if dict::has(ptr::get(sp), "win") {
+        proses::tulis(ptr::get(sp)["nomor"], "t " + crypto::base64_encode(teks) + "\n")?
+        return Ok(n)
+    }
     // Satu penulis pada satu waktu: dua tempelan besar yang serentak tidak berselang-seling.
     return mutex::with_lock(ptr::get(sp)["mt"], || tulis_semua(sp, teks, n))
 }
@@ -380,7 +439,8 @@ pub fn ukuran(id, kolom, baris) {
     let ada = mutex::with_lock(s["mx"], || {
         let x = ptr::get(sp)
         if x["selesai"] { return false }
-        atur_ukuran(x["fd"], x["tty"], kolom, baris)
+        if dict::has(x, "win") { let _ = proses::tulis(x["nomor"], "u " + str(kolom) + " " + str(baris) + "\n") }
+        else { atur_ukuran(x["fd"], x["tty"], kolom, baris) }
         return true
     })
     if !ada { return Ok(false) }
@@ -401,9 +461,10 @@ pub fn tutup(id) {
     mutex::with_lock(s["mx"], || {
         let x = ptr::get(sp)
         if !x["selesai"] {
-            let _ = close(x["fd"])
+            let win = dict::has(x, "win")
+            if !win { let _ = close(x["fd"]) }
             let _ = proses::hentikan(x["nomor"])
-            free(x["buf"])
+            if !win { free(x["buf"]) }
             ptr::update(sp, |y| dict::set(y, "selesai", true))
             // Dipungut sampai `selesai`: tanpa itu shell yang sudah mati tinggal sebagai zombie pelayan (satu per sesi
             // yang ditutup), dan ikut hitungan proses Android.
