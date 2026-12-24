@@ -68,8 +68,9 @@ jobs:
 
       # Kernel `--bebas` (tanpa sistem operasi) boot di QEMU: `tests/bebas.rs`. Indeks paket diperbarui dulu: indeks
       # bawaan runner bisa menunjuk versi yang sudah ditarik mirror (404, Des 2026).
-      - name: QEMU (--bebas)
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends qemu-system-x86 ovmf grub-efi-amd64-bin grub-common
+      # `gdb` untuk `info_debug_nilainya_dibaca_gdb`: tanpa dia tesnya melewati diri.
+      - name: QEMU (--bebas) dan gdb (-g)
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends qemu-system-x86 ovmf grub-efi-amd64-bin grub-common gdb
 
       # `JRG_SOPAN` sengaja tidak diset: `tests/nada.rs` menguji sapaan yang
       # variabel itu matikan.

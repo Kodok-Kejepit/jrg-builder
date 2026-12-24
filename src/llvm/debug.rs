@@ -8,7 +8,7 @@ use std::fmt::Write;
 use crate::diag::SourceMap;
 use crate::lexer::{BytePos, Span};
 
-use super::types::JrgType;
+use super::debug_jenis::KEPALA_JENIS;
 
 const KEPALA: &str = "; jrg-fn ";
 const TANDA: &str = " ;@";
@@ -28,30 +28,19 @@ pub(crate) fn kepala(nama: &str, tempat: Option<(u32, u32)>) -> String {
 
 pub(crate) fn tanda(lo: u32, berkas: u32) -> String { format!("{}{}:{}", TANDA, lo, berkas) }
 
-/// Satu variabel JRG: nama yang ditulis, jenisnya, tempat deklarasinya, dan nomor parameternya (0 = bukan parameter).
-pub(crate) struct Var<'a> { pub nama: &'a str, pub ty: &'a JrgType, pub bit: u64, pub tempat: Option<(u32, u32)>, pub arg: usize }
+/// Satu variabel JRG: nama yang ditulis, nomor jenisnya, tempat deklarasinya, dan nomor parameternya (0 = bukan parameter).
+pub(crate) struct Var<'a> { pub nama: &'a str, pub jenis: usize, pub tempat: Option<(u32, u32)>, pub arg: usize }
 
 pub(crate) fn var(v: &Var) -> String {
     let (lo, berkas) = v.tempat.unwrap_or((u32::MAX, 0));
-    let tipe = crate::ruang_tipe::bersih(&v.ty.display_name()).replace(['\n', '\r', '\t'], " ");
-    format!("{}{}\t{}\t{}\t{}{}\t{}\t{}", VAR, lo, berkas, v.arg, sandi(v.ty), v.bit, tipe, crate::ruang_tipe::bersih(v.nama))
+    format!("{}{}\t{}\t{}\t{}\t{}", VAR, lo, berkas, v.arg, v.jenis, crate::ruang_tipe::bersih(v.nama))
 }
 
 pub(crate) fn var_kepala(reg: &str, v: &Var) -> String { format!("{}{}{}\n", KEPALA_VAR, reg, var(v)) }
 
-/// Golongan sebuah jenis di info debug; `x` = isinya belum dilukis (tahap D3), debugger mengatakannya apa adanya.
-fn sandi(t: &JrgType) -> char {
-    match t {
-        JrgType::Bool => 'b', JrgType::Rune => 'c', JrgType::Str => 't',
-        t if t.is_float() => 'f',
-        t if t.is_int() => if t.is_signed_int() { 's' } else { 'u' },
-        _ => 'x',
-    }
-}
-
 /// Pisahkan penanda variabel dari ujung sebuah baris (sesudah tanda posisinya dibuang).
 fn pisah_var(baris: &str) -> (&str, Option<&str>) {
-    match baris.rfind(VAR) { Some(i) if baris[i..].matches('\t').count() == 5 => (&baris[..i], Some(&baris[i + VAR.len()..])), _ => (baris, None) }
+    match baris.rfind(VAR) { Some(i) if baris[i..].matches('\t').count() == 4 => (&baris[..i], Some(&baris[i + VAR.len()..])), _ => (baris, None) }
 }
 
 /// Pisahkan tanda posisi dari ujung sebuah baris instruksi.
@@ -68,7 +57,9 @@ struct Info<'a> {
     berkas: HashMap<u32, usize>,
     tempat: HashMap<(u32, u32), Option<(usize, usize)>>,
     lokasi: HashMap<(usize, usize, usize), usize>,
-    jenis: HashMap<String, usize>,
+    /// Tabel jenis dari codegen (`debug_jenis::tabel`), dan simpul yang sudah dibuat.
+    tabel: Vec<&'a str>,
+    jenis: HashMap<usize, usize>,
 }
 
 impl Info<'_> {
@@ -111,40 +102,61 @@ impl Info<'_> {
         n
     }
 
-    fn jenis(&mut self, sandi: &str, nama: &str) -> usize {
-        let kunci = format!("{}\t{}", sandi, nama);
-        if let Some(n) = self.jenis.get(&kunci) { return *n; }
-        let (s, bit) = sandi.split_at(1);
-        let dasar = |kode: &str| format!("!DIBasicType(name: {}, size: {}, encoding: {})", kutip(nama), bit, kode);
-        let isi = match s {
+    /// Simpul metadata jenis nomor `n` di `tabel`. Nomornya dipesan sebelum isinya: tipe rekursif menunjuk dirinya.
+    fn jenis(&mut self, n: usize) -> usize {
+        if let Some(m) = self.jenis.get(&n) { return *m; }
+        self.nomor += 1;
+        let m = self.nomor;
+        self.jenis.insert(n, m);
+        let baris = self.tabel.get(n).copied().unwrap_or("x\t0\t?");
+        let p: Vec<&str> = baris.split('\t').collect();
+        let (gol, bit, nama) = (p[0], p[1], kutip(p[2]));
+        let angka = |i: usize| p.get(i).and_then(|x| x.parse().ok()).unwrap_or(usize::MAX);
+        let dasar = |kode: &str| format!("!DIBasicType(name: {nama}, size: {bit}, encoding: {kode})");
+        let isi = match gol {
             "s" => dasar("DW_ATE_signed"),
             "u" => dasar("DW_ATE_unsigned"),
             "f" => dasar("DW_ATE_float"),
             "b" => dasar("DW_ATE_boolean"),
             "c" => dasar("DW_ATE_UTF"),
-            "t" => {
-                let huruf = self.jenis("u8", "byte");
-                let alamat = self.baru(&format!("!DIDerivedType(tag: DW_TAG_pointer_type, baseType: !{}, size: 64)", huruf));
-                let panjang = self.jenis("s64", "int");
-                let a = self.baru(&format!("!DIDerivedType(tag: DW_TAG_member, name: \"ptr\", baseType: !{}, size: 64)", alamat));
-                let b = self.baru(&format!("!DIDerivedType(tag: DW_TAG_member, name: \"len\", baseType: !{}, size: 64, offset: 64)", panjang));
-                format!("!DICompositeType(tag: DW_TAG_structure_type, name: {}, size: {}, elements: !{{!{}, !{}}})", kutip(nama), bit, a, b)
+            "p" => format!("!DIDerivedType(tag: DW_TAG_pointer_type, baseType: !{}, size: {bit})", self.jenis(angka(3))),
+            "a" | "v" => {
+                let e = self.jenis(angka(3));
+                format!("!DICompositeType(tag: DW_TAG_array_type, baseType: !{e}, size: {bit}{}, elements: !{{!DISubrange(count: {})}})",
+                    if gol == "v" { ", flags: DIFlagVector" } else { "" }, angka(4))
             }
-            _ => format!("!DICompositeType(tag: DW_TAG_structure_type, name: {}, size: {}, flags: DIFlagFwdDecl)", kutip(nama), bit),
+            "g" | "o" | "n" => {
+                let mut isi = Vec::new();
+                for b in &p[3..] {
+                    let mut q = b.splitn(if gol == "n" { 2 } else { 3 }, ';');
+                    let awal = q.next().unwrap_or("0");
+                    let teks = if gol == "n" {
+                        format!("!DIEnumerator(name: {}, value: {})", kutip(q.next().unwrap_or("")), awal)
+                    } else {
+                        let k: usize = q.next().and_then(|x| x.parse().ok()).unwrap_or(usize::MAX);
+                        let bit = self.tabel.get(k).and_then(|l| l.split('\t').nth(1)).unwrap_or("0");
+                        format!("!DIDerivedType(tag: DW_TAG_member, name: {}, baseType: !{}, size: {}, offset: {})",
+                            kutip(q.next().unwrap_or("")), self.jenis(k), bit, awal)
+                    };
+                    isi.push(format!("!{}", self.baru(&teks)));
+                }
+                let tag = match gol { "g" => "structure", "o" => "union", _ => "enumeration" };
+                format!("!DICompositeType(tag: DW_TAG_{tag}_type, name: {nama}, size: {bit}, elements: !{{{}}})", isi.join(", "))
+            }
+            _ => format!("!DICompositeType(tag: DW_TAG_structure_type, name: {nama}, flags: DIFlagFwdDecl)"),
         };
-        let n = self.baru(&isi);
-        self.jenis.insert(kunci, n);
-        n
+        let _ = writeln!(self.simpul, "!{} = {}", m, isi);
+        m
     }
 
     /// Baris `llvm.dbg.declare` untuk variabel di `reg` (`dalam`: `reg` memegang ALAMATNYA); `v` isi penandanya.
     fn variabel(&mut self, reg: &str, dalam: bool, v: &str, (fungsi, baku, garis): (usize, usize, usize)) -> Option<String> {
-        let p: Vec<&str> = v.splitn(6, '\t').collect();
-        let [lo, berkas, arg, sandi, tipe, nama] = p[..] else { return None };
+        let p: Vec<&str> = v.splitn(5, '\t').collect();
+        let [lo, berkas, arg, jenis, nama] = p[..] else { return None };
         let (lo, id): (u32, u32) = (lo.parse().ok()?, berkas.parse().ok()?);
         let t = if lo == u32::MAX { None } else { self.di(lo, id) };
         let f = self.berkas(id);
-        let jenis = self.jenis(sandi, tipe);
+        let jenis = self.jenis(jenis.parse().ok()?);
         let arg = if arg == "0" { String::new() } else { format!("arg: {}, ", arg) };
         let n = self.baru(&format!("!DILocalVariable(name: {}, {}scope: !{}, file: !{}, line: {}, type: !{})",
             kutip(nama), arg, fungsi, f, t.map_or(garis, |t| t.0), jenis));
@@ -173,7 +185,8 @@ fn simbol(def: &str) -> &str {
 
 pub fn isi_debug(ir: String, map: &mut SourceMap, optimasi: bool) -> String {
     if !ir.contains(KEPALA) { return ir; }
-    let mut i = Info { map, nomor: AWAL, simpul: String::new(), berkas: HashMap::new(), tempat: HashMap::new(), lokasi: HashMap::new(), jenis: HashMap::new() };
+    let tabel = ir.lines().filter_map(|l| l.strip_prefix(KEPALA_JENIS)?.split_once('\t')).map(|(_, l)| l).collect();
+    let mut i = Info { map, nomor: AWAL, simpul: String::new(), berkas: HashMap::new(), tempat: HashMap::new(), lokasi: HashMap::new(), tabel, jenis: HashMap::new() };
     let utama = i.berkas(0);
     let cu = i.baru(&format!("distinct !DICompileUnit(language: DW_LANG_C11, file: !{}, producer: \"jrgc {}\", \
         isOptimized: {}, runtimeVersion: 0, emissionKind: FullDebug)", utama, env!("CARGO_PKG_VERSION"), optimasi));
@@ -187,6 +200,7 @@ pub fn isi_debug(ir: String, map: &mut SourceMap, optimasi: bool) -> String {
     // Slot alamat kotak heap: disisipkan di awal blok `entry` saat fungsinya habis dibaca.
     let (mut awal, mut slot, mut n_slot) = (0, String::new(), 0usize);
     while let Some(b) = baris.next() {
+        if b.starts_with(KEPALA_JENIS) { continue; }
         if b.starts_with("define ") {
             kini = None;
             let kepala = baris.peek().and_then(|k| k.strip_prefix(KEPALA)).map(str::to_string);
@@ -263,9 +277,9 @@ mod tests {
         assert_eq!(pisah("  ret void"), ("  ret void", None));
         assert_eq!(pisah("  x ;@a:b"), ("  x ;@a:b", None));
         assert_eq!(simbol("define internal i64 @\"m1$a b\"(i64 %x) {"), "m1$a b");
-        let v = var(&Var { nama: "n", ty: &JrgType::int_bawaan(), bit: 64, tempat: Some((7, 0)), arg: 1 });
+        let v = var(&Var { nama: "n", jenis: 3, tempat: Some((7, 0)), arg: 1 });
         let baris = format!("  %local.1 = alloca i64, align 8{}", v);
-        assert_eq!(pisah_var(&baris), ("  %local.1 = alloca i64, align 8", Some("7\t0\t1\ts64\tint\tn")));
+        assert_eq!(pisah_var(&baris), ("  %local.1 = alloca i64, align 8", Some("7\t0\t1\t3\tn")));
         assert_eq!(pisah_var("  ret void ;$x"), ("  ret void ;$x", None));
         assert_eq!(kutip("a\"é"), "\"a\\22\\C3\\A9\"");
     }

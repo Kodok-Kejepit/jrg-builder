@@ -982,6 +982,66 @@ fn info_debug_memuat_variabel() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// gdb sungguhan membaca NILAI tiap jenis dari biner `-g`: ofset, tag varian, dan isi kotak heap, bukan cuma namanya.
+#[test]
+fn info_debug_nilainya_dibaca_gdb() {
+    if !ada_clang() || !Command::new("gdb").arg("--version").output().is_ok_and(|o| o.status.success()) {
+        eprintln!("lewati: clang/gdb tidak ada"); return;
+    }
+    let dir = dir_uji("debug-gdb");
+    let file = dir.join("p.jrg");
+    std::fs::write(&file, SUMBER_GDB).expect("tulis sumber");
+    let bin = dir.join("p.bin");
+    let o = Command::new(jrgc()).arg(&file).args(["--emit-llvm", "-g", "-o"]).arg(&bin).output().expect("jrgc");
+    assert!(String::from_utf8_lossy(&o.stdout).contains("selesai 15"), "{:?}", o);
+    let baris = SUMBER_GDB.lines().position(|l| l.contains("selesai")).unwrap() + 1;
+    let harap = [("titik", "{aktif = true, x = 3, y = 1.5}"), ("bentuk.varian", "Kotak"), ("bentuk.isi.Kotak.lebar", "7"),
+        ("lingkar.varian", "Lingkar"), ("lingkar.isi.Lingkar._0", "9"), ("larik", "{1, 2, 3}"), ("daftar.len", "2"),
+        ("*daftar.ptr@daftar.len", "{40, 50}"), ("peta.len", "1"), ("peta.ptr[0].nilai", "5"), ("pasang._0", "4"),
+        ("/s *nama.ptr@nama.len", "\"Budi\""), ("campur.golongan", "string"),
+        ("/s *campur.isi.teks.ptr@campur.isi.teks.len", "\"ab\""), ("jumlah", "15"), ("huruf", "65 U'A'")];
+    let mut c = Command::new("gdb");
+    c.args(["-nx", "-batch", "-ex", "set pagination off", "-ex", &format!("break p.jrg:{}", baris), "-ex", "run"]);
+    for (i, (e, _)) in harap.iter().enumerate() {
+        let (f, e) = e.strip_prefix("/s ").map_or(("", *e), |e| ("/s", e));
+        c.args(["-ex", &format!("echo \\n#{}=", i), "-ex", &format!("output{} {}", f, e)]);
+    }
+    let o = c.arg(&bin).env("DEBUGINFOD_URLS", "").env("LC_ALL", "C.UTF-8").output().expect("gdb");
+    let teks = String::from_utf8_lossy(&o.stdout).into_owned();
+    let beda: Vec<String> = harap.iter().enumerate().filter_map(|(i, (e, h))| {
+        let awal = format!("#{}=", i);
+        let d = teks.lines().find_map(|l| l.strip_prefix(awal.as_str())).unwrap_or("<tidak ada>");
+        (d != *h).then(|| format!("{}: {} (harusnya {})", e, d, h))
+    }).collect();
+    assert!(beda.is_empty(), "{:#?}\n{}\n{}", beda, teks, String::from_utf8_lossy(&o.stderr));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+const SUMBER_GDB: &str = r#"package main
+struct Titik { pub aktif: bool, pub x: int, pub y: float }
+enum Bentuk { Kosong, Lingkar(int), Kotak { lebar: int } }
+pub fn main() {
+    let titik = Titik { aktif: true, x: 3, y: 1.5 }
+    let bentuk = Bentuk::Kotak { lebar: 7 }
+    let lingkar = Bentuk::Lingkar(9)
+    let larik = [1, 2, 3]
+    var daftar: []int = []
+    daftar = daftar + [40]
+    daftar = daftar + [50]
+    let peta = {"satu": 5}
+    let pasang = (4, "x")
+    let nama = "Budi"
+    let huruf = 'A'
+    var campur = 1
+    campur = "ab"
+    var jumlah = 0
+    let tambah = |besar: int| { jumlah = jumlah + besar }
+    tambah(15)
+    wok("selesai", jumlah)
+    wok(titik, bentuk, lingkar, larik, daftar, peta, pasang, nama, huruf, campur)
+}
+"#;
+
 /// Nama fungsi dan baris JRG terbaca dari biner `-g` lewat `addr2line`; tanpa `-g` tidak ada.
 #[test]
 fn info_debug_menunjuk_baris_jrg() {

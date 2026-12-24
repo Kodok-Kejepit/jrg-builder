@@ -62,6 +62,7 @@ pub mod infer_bentrok;
 /// kenapa penandanya diurai alih-alih tipenya diganti.
 pub mod galat;
 pub(crate) mod debug;
+mod debug_jenis;
 pub mod situs;
 mod terjemah;
 mod codegen_bagi;

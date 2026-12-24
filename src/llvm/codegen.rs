@@ -196,6 +196,9 @@ pub struct Codegen {
     pub(crate) entry_allocas: Vec<String>,
     /// `-g`: baris variabel untuk kepala fungsi yang sedang diturunkan, dan nomor parameter pengikatan berikutnya.
     pub(crate) debug_kepala: String,
+    /// `-g`: jenis tiap variabel, urut nomornya di penanda, dan kebalikannya.
+    debug_jenis: Vec<JrgType>,
+    debug_nomor: HashMap<JrgType, usize>,
     pub(crate) debug_arg: Option<usize>,
     /// Memo jumlah karakter per fungsi (`jumlah_karakter`): tempat ptr, panjang, jumlah di blok masuk.
     pub(crate) memo_teks_lokal: Option<(String, String, String)>,
@@ -537,6 +540,8 @@ impl Codegen {
             cur_lines: Vec::new(),
             entry_allocas: Vec::new(),
             debug_kepala: String::new(),
+            debug_jenis: Vec::new(),
+            debug_nomor: HashMap::new(),
             debug_arg: None,
             memo_teks_lokal: None,
             kursor_teks_lokal: None,
@@ -773,19 +778,22 @@ impl Codegen {
 
     /// `-g`: penanda variabel `nama` untuk ditempel di baris yang melahirkan tempatnya. Kosong tanpa `-g`, di lapis,
     /// dan untuk nama buatan kompilator. `arg`: `Some(n)` parameter ke-n, `Some(0)` tangkapan closure, `None` lokal.
-    pub(crate) fn tanda_var(&self, nama: &str, ty: &JrgType, arg: Option<usize>) -> String {
+    pub(crate) fn tanda_var(&mut self, nama: &str, ty: &JrgType, arg: Option<usize>) -> String {
         self.isi_var(nama, ty, arg).map_or(String::new(), |v| super::debug::var(&v))
     }
 
-    fn isi_var<'a>(&self, nama: &'a str, ty: &'a JrgType, arg: Option<usize>) -> Option<super::debug::Var<'a>> {
+    fn isi_var<'a>(&mut self, nama: &'a str, ty: &JrgType, arg: Option<usize>) -> Option<super::debug::Var<'a>> {
         if !self.options.debug || Some(self.unit_kini) == self.unit_lapis || nama == "_"
             || nama.starts_with('$') || nama.starts_with("__") || nama.starts_with("_arg") { return None; }
-        let bit = self.types.sizeof(ty) * 8;
-        if bit == 0 { return None; }
+        if self.types.sizeof(ty) == 0 { return None; }
         // Parameter dan tangkapan diikat sebelum badannya diturunkan: tempatnya kepala fungsi, bukan `span_kini`.
         let tempat = self.span_kini.filter(|s| arg.is_none() && s.hi.0 > s.lo.0)
             .map(|s| (s.lo.0, self.unit_berkas.get(self.unit_kini).copied().unwrap_or(0)));
-        Some(super::debug::Var { nama, ty, bit, tempat, arg: arg.unwrap_or(0) })
+        let jenis = match self.debug_nomor.get(ty) {
+            Some(n) => *n,
+            None => { self.debug_jenis.push(ty.clone()); self.debug_nomor.insert(ty.clone(), self.debug_jenis.len() - 1); self.debug_jenis.len() - 1 }
+        };
+        Some(super::debug::Var { nama, jenis, tempat, arg: arg.unwrap_or(0) })
     }
 
     /// `-g`: variabel yang tempatnya register masuk fungsi (`self` yang cuma dibaca), ditulis di kepala fungsinya.
@@ -1486,6 +1494,7 @@ impl Codegen {
                 out.push('\n');
             }
         }
+        if !self.debug_jenis.is_empty() { out.push_str(&super::debug_jenis::tabel(&self.types, &self.debug_jenis)); }
         // `var` tingkat modul SESUDAH definisi tipe: `@gv.G = global %"V" …` butuh `%"V"` sudah dikenal.
         for b in &self.var_global_baris {
             out.push_str(b);
