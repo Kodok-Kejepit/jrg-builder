@@ -81,6 +81,8 @@ proses.stderr.on('data', (d) => {
     await new Promise((r) => setTimeout(r, 800));
     await sampai("document.querySelectorAll('#tab [role=tab]').length > 0", 'muat ulang');
     // Logo (0.8.2) termuat di kepala, ikon tab, dan tema "air" mengganti latar serta aksen.
+    /* Bahasa baru tanpa ikon ketahuan di sini: namanya disebut. */
+    hasil.ikonBerkas = await nilai("fetch('/api/info').then((r) => r.json()).then((d) => { var p = IDE.paket.daftar, e = [].concat.apply([], d.bahasa.map((b) => b.ekst).concat(Object.keys(p).map((k) => p[k].ekst))); return e.filter((x) => IDE.ikonBerkas('a.' + x) === IDE.ikon('berkas')).join(',') + '|' + (IDE.ikonBerkas('constructor') === IDE.ikon('berkas')) + '|' + e.length; })");
     hasil.logo = await nilai("(document.querySelector('.atas .judul img.logo').naturalWidth) + '|' + !!document.querySelector('link[rel=icon][href$=\"logo.png\"]') + '|' + (function () { var h = document.documentElement, l = h.getAttribute('data-tema'); h.setAttribute('data-tema', 'air'); var c = getComputedStyle(h), r = c.getPropertyValue('--bg').trim() + ' ' + c.getPropertyValue('--accent').trim(); h.setAttribute('data-tema', l); return r; })()");
     // Ikon dan logo (0.8.2): delapan bentuk tergambar, logo IDE diganti (blob, bertahan), PNG ke proyek mengisi [android] ikon.
     await nilai("document.querySelector('#tb-lain').click()");
@@ -385,7 +387,8 @@ proses.stderr.on('data', (d) => {
     await enter();
     await sampai("!document.querySelector('.t-layar:not([hidden])').classList.contains('alt')", 'layar alternatif ditutup');
     hasil.termAlt = 'masuk|keluar|' + await nilai(layar + ".indexOf('LAYAR-ALT-9') < 0");
-    await perintahT('stty size; echo ukuran-ok', 'ukuran-ok', 'stty size');
+    /* Kutipnya memecah kata: yang ditunggu keluarannya, bukan gema baris yang diketik. */
+    await perintahT('stty size; echo "ukuran"-ok', 'ukuran-ok', 'stty size');
     hasil.termUkuran = await nilai("(() => { var v = IDE.term.sesi()[0].vt, m = " + layar + ".match(/(\\d+) (\\d+)\\s*ukuran-ok/); return m ? (m[1] == v.baris && m[2] == v.kolom) + '|' + v.kolom : 'tidak ada: ' + " + layar + ".slice(-200); })()");
     await perintahT("printf '\\xe6\\xbc\\xa2X\\n'", '漢X', 'huruf lebar');
     hasil.termLebar = await nilai("[...document.querySelectorAll('.t-layar:not([hidden]) .vw2')].some((e) => e.textContent === '漢') + ''");

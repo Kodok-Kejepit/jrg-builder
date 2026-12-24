@@ -32,6 +32,7 @@ periksa() {  # periksa <kunci> <nilai yang diharapkan> <penjelasan>
   esac
 }
 periksa logo "128|true|#0B1230 #B8CCFF" "logo JRG++ di kepala dan ikon tab; tema Air mengikuti logo"
+periksa ikonBerkas "|true|" "tiap jenis berkas yang bisa dijalankan punya ikon sendiri"
 periksa ikon "8|true|true|image/png|true" "ikon dan logo: bentuk, logo IDE diganti lalu dikembalikan, PNG proyek mengisi [android] ikon"
 periksa logoPolos "none|false" "logo IDE bisa disembunyikan (polos) dan pilihannya tersimpan"
 periksa pohon "2c,2c,2u" "pohon berkas bergaris: dua kolom di kedalaman dua, anak terakhir berujung"
