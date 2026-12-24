@@ -24,7 +24,7 @@ const DOK_MURNI: &[&str] = &["text", "html", "binary", "json_response", "respons
     "stat_mode", "stat_normal_cdf", "stat_normal_pdf", "stat_percentile", "stat_zscore"];
 /// Method HOF atas wadah bertipe pasti: hasilnya nilai baru, callback-nya diperiksa sebagai argumen (closure lewat
 /// penjaga program). Dulu loop `xs.map(|x| ..)` tak pernah dipulihkan (30 rb → 120 rb putaran: 16 → 60 MB).
-const HOF_WADAH: &[&str] = &["map", "filter", "reduce", "fold", "any", "all", "find", "each", "count_if", "flat_map",
+pub(crate) const HOF_WADAH: &[&str] = &["map", "filter", "reduce", "fold", "any", "all", "find", "each", "count_if", "flat_map",
     "sort_by", "sort_by_key", "zip_with", "find_index", "take_while", "skip_while", "partition", "group_by", "min_by", "max_by"];
 
 /// Bawaan yang MENAMPILKAN argumennya (bisa memanggil `to_string` milik program).
@@ -489,7 +489,7 @@ impl Codegen {
                     | JrgType::Tuple(_)));
                 if wadah && !self.ada_hook() && (OPERASI_WADAH.contains(&method.as_str()) || METODE_MURNI.contains(&method.as_str())
                     || HOF_WADAH.contains(&method.as_str())) {
-                    return self.expr_bersih(obj) && args.iter().all(|x| self.expr_bersih(x));
+                    return self.expr_bersih(obj) && args.iter().all(|x| self.arg_hof_bersih(x));
                 }
                 // Struct yang tak punya method itu sendiri: warisan, jadi aturan yang sama dengan tipe tak diketahui.
                 let warisan = matches!(&tipe, Some(JrgType::Struct(_)));
@@ -522,7 +522,7 @@ impl Codegen {
                 let wadah = matches!(&tipe, Some(JrgType::Enum(_)));
                 if wadah && !self.ada_hook() && (OPERASI_WADAH.contains(&method.as_str()) || METODE_MURNI.contains(&method.as_str())
                     || HOF_WADAH.contains(&method.as_str())) {
-                    return self.expr_bersih(obj) && args.iter().all(|x| self.expr_bersih(x));
+                    return self.expr_bersih(obj) && args.iter().all(|x| self.arg_hof_bersih(x));
                 }
                 let polos = tipe.is_some_and(|t| Self::skalar(&t) || t == JrgType::Str);
                 polos && self.expr_bersih(obj) && args.iter().all(|x| self.expr_bersih(x) && self.tampil_polos(x))
@@ -799,6 +799,18 @@ impl Codegen {
         for k in kap_badan { self.emit(format!("store {{ ptr, i64 }} zeroinitializer, ptr {}", k)); }
         self.terminate(format!("br label %{}", usai));
         self.start_block(usai);
+    }
+
+    /// Syarat `while`/`for` yang pasti mengalokasi (`len(str(i)) < 9`): syaratnya masuk badan (`if s { badan } else { break }`)
+    /// supaya sampahnya ikut dipulihkan. `None`: loop biasa, IR-nya tidak berubah.
+    pub(crate) fn badan_bersyarat(&mut self, cond: &Expr, body: &Block) -> Option<Block> {
+        let polos = |tail: Option<Box<Expr>>, stmts: Vec<Stmt>| Block { stmts, tail, span: body.span };
+        if !self.expr_mengalokasi(cond) || self.kondisi_statis_kini(cond).is_some()
+            || !self.pasti_mengalokasi(&polos(Some(Box::new(cond.clone())), Vec::new())) { return None; }
+        let berhenti = polos(None, vec![Stmt::Break(BreakStmt { label: None, span: cond.span() })]);
+        let b = polos(None, vec![Stmt::If(IfStmt { init: None, cond: Box::new(cond.clone()), then: body.clone(),
+            else_ifs: Vec::new(), else_: Some(berhenti), span: body.span })]);
+        (self.badan_bisa_dipulihkan(&b) || self.pembawa_loop(&b).is_some()).then_some(b)
     }
 
     /// Badan loop, dengan pemulihan arena kalau `badan_bisa_dipulihkan`. Dipanggil sesudah `LoopCtx`-nya didorong:

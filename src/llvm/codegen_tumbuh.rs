@@ -80,7 +80,7 @@ impl Codegen {
             else { return None };
         if args.len() != 1 || !matches!(method.as_str(), "push" | "concat") || !jalur_sama(t, obj)
             || self.unit_alias("arr").is_some()
-            || !matches!(self.peek_expr_type(obj).or_else(|| self.tipe_jalur(obj)), Some(JrgType::Slice(_))) { return None; }
+            || !matches!(self.peek_expr_type(obj).or_else(|| self.tipe_sasaran_tumbuh(obj).map(|(t, _)| t)), Some(JrgType::Slice(_))) { return None; }
         let f = Expr::PathExpr { segments: vec!["arr".into(), method.clone()], span: *span };
         let panggil = Expr::Call { func: Box::new(f), args: vec![(**obj).clone(), args[0].clone()], span: *span };
         Some(AssignStmt { values: vec![panggil], ..a.clone() })

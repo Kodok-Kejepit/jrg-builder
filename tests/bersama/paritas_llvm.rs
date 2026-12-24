@@ -1,6 +1,93 @@
 // Tabel bersama `tests/llvm_parity.rs` dan `tests/jit_parity.rs`; disisipkan lewat `include!`.
 
 const PARITAS_LLVM: &[(&str, &str)] = &[
+    // #1593: closure penulis sebagai argumen HOF, dan syarat `while`/`for` yang mengalokasi, di loop yang dipulihkan.
+    ("arena: argumen each/map yang menulis tangkapan, syarat loop bersampah", r#"package main
+struct K { pub nama: string, pub isi: []string }
+fn panjang(s: string) -> int { return len(s + "-" + str(len(s))) }
+fn tiap(n: int) {
+    let xs = [1, 2, 3]
+    var log: []string = []
+    var teks = ""
+    var jumlah = 0
+    var k = K { nama: "", isi: [] }
+    var peta = {"a": "0"}
+    for i in 0..n {
+        let awalan = "p" + str(i)
+        var dalam = ""
+        xs.each(|x| {
+            dalam = dalam + awalan + str(x)
+            log = log + [awalan + str(x)]
+            if len(log) > 20 { log = log[15:] }
+            teks = awalan + "/" + str(x)
+            jumlah += len(teks)
+            k.nama = "k" + teks
+            k.isi = arr::push(k.isi, teks)
+            if len(k.isi) > 7 { k.isi = [] }
+            peta["q" + str(x)] = teks
+        })
+        if dalam != awalan + "1" + awalan + "2" + awalan + "3" { wok("SALAH", i, dalam) }
+    }
+    wok(jumlah, log, teks, k, peta)
+}
+fn hasil(n: int) {
+    let xs = ["b", "a", "c"]
+    var terakhir = ""
+    var kali = 0
+    for i in 0..n {
+        let ys = xs.map(|x| { terakhir = x + str(i)
+            kali += 1
+            terakhir + "!" })
+        let zs = ys.filter(|y| { terakhir = terakhir + y[0:1]
+            y != "a" + str(i) + "!" })
+        if len(zs) != 2 || zs[1] != "c" + str(i) + "!" { wok("SALAH", i, zs) }
+        let t = xs.fold("", |a, x| { kali += 1
+            terakhir = a + x
+            terakhir })
+        if t != "bac" { wok("SALAH", t) }
+        xs.each(|x| { ys.each(|y| { terakhir = x + y }) })
+    }
+    wok(terakhir, kali)
+}
+fn syarat(n: int) {
+    var i = 0
+    var s = ""
+    while len("a" + str(i)) < 99 && i < n {
+        i += 1
+        if i % 7 == 0 { continue }
+        s = "s" + str(i)
+        if i == n - 3 { break }
+    }
+    wok(i, s)
+    var j = 0
+    'luar: while panjang(str(j)) > 0 {
+        for k := 0; len(str(k)) < 2; k += 1 {
+            j += 1
+            if j % 5 == 0 { continue }
+            if j > n { break 'luar }
+            s = str(j) + str(k)
+        }
+    }
+    wok(j, s)
+    var antre = ["x"]
+    while str(len(antre)) != "9" { antre = antre + ["y" + str(len(antre))] }
+    wok(antre)
+    let i2 = "luar"
+    var m = 0
+    while i2 + str(m) != "luar4" { let i2 = m
+        m = i2 + 1 }
+    wok(m)
+}
+fn cari(n: int) -> string {
+    var i = 0
+    while "z" + str(i) != "z" + str(n) { i += 1
+        let kini = "k" + str(i)
+        if i == n - 2 { return kini } }
+    return "-"
+}
+pub fn main() { let n = 5000
+    tiap(n); hasil(n); syarat(n); wok(cari(n)) }
+"#),
     // #1579, #1580: indeks/kunci yang ditulis sisi kanan, dan larik di dalam dict yang tumbuh di tempat.
     ("kunci ditulis sisi kanan, larik di dict tumbuh", r#"package main
 var K = "a"

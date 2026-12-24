@@ -759,6 +759,7 @@ const BIAYA_LLVM: &[(&str, &str, &str, usize, f64)] = &[
     ("a = a + [x]", "", "var a: []int = []\n var i = 0\n while i < N { a = a + [i]\n i += 1 }\n wok(len(a))", 200_000, 24.0),
     // #1579: larik di dalam dict; `dict::set` berkunci dan bernilai panggilan tetap di tempat.
     ("h[k] = h[k].push(x)", "", "var h = {\"q\": [0]}\n for i in 0..N { h[\"q\"] = h[\"q\"].push(i) }\n wok(len(h[\"q\"]))", 50_000, 24.0),
+    ("h[k] = h[k] + [x]", "", "var h = {\"q\": [0]}\n for i in 0..N { h[\"q\"] = h[\"q\"] + [i] }\n wok(len(h[\"q\"]))", 50_000, 24.0),
     ("d = dict::set(d, str(i), f(i))", "fn f(i: int) -> int { return i * 2 }\n",
      "var d = {\"0\": 0}\n for i in 0..N { d = dict::set(d, str(i), f(i)) }\n wok(len(d))", 20_000, 24.0),
     ("a = a + [[x, x]]", "", "var a: [][]int = []\n var i = 0\n while i < N { a = a + [[i, i]]\n i += 1 }\n wok(len(a))", 100_000, 24.0),
@@ -3188,6 +3189,40 @@ fn loop_closure_penulis_dipulihkan() {
     assert!(!mati.status.success() && String::from_utf8_lossy(&mati.stderr).contains("memori habis"),
         "tanpa evakuasi pembawa program ini seharusnya melewati 64 MiB — instrumennya tidak membuktikan apa-apa:\n{}",
         String::from_utf8_lossy(&mati.stderr));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// #1593: `xs.each(|x| { total = .. })` dan syarat `while len(str(i) + ..) < 9` dulu menumpuk sampah tiap putaran.
+#[test]
+fn loop_argumen_penulis_dan_syarat_dipulihkan() {
+    if lewati_tanpa_clang("loop_argumen_penulis_dan_syarat_dipulihkan") { return; }
+    if std::env::var("JRGC_BATAS_MEMORI").is_ok_and(|v| v.trim().is_empty()) {
+        eprintln!("lewati: tanpa batas memori (sapuan sanitizer)");
+        return;
+    }
+    let dir = dir_uji("argumen_penulis_arena");
+    for (nama, badan) in [
+        ("each", "let xs = [1, 2, 3, 4]\n var total = 0\n var teks = \"\"\n for i in 0..400000 { xs.each(|x| {\n teks = str::repeat(\"z\", 40) + str(x + i)\n total += len(teks) }) }\n wok(total, teks)"),
+        ("while", "var i = 0\n while len(str::repeat(\"z\", 60) + str(i)) < 99 && i < 1500000 { i += 1 }\n wok(i)"),
+        ("for", "var n = 0\n for i := 0; len(str::repeat(\"z\", 60) + str(i)) < 67; i += 1 { n += 1 }\n wok(n)"),
+    ] {
+        let file = dir.join(format!("{}.jrg", nama));
+        std::fs::write(&file, format!("package main\npub fn main() {{\n {}\n}}\n", badan)).unwrap();
+        let jalan = |tanpa: bool| {
+            let mut c = Command::new(jrgc());
+            c.arg(&file).arg("--emit-llvm").arg("-o").arg(dir.join(format!("{}{}.bin", nama, tanpa)))
+                .env("JRG_SOPAN", "1").env("JRGC_BATAS_MEMORI", "64").env("JRG_ARENA_RACUN", "1");
+            if tanpa { c.env("JRGC_TANPA_PULIH_ARENA", "1"); }
+            c.output().unwrap()
+        };
+        let baru = jalan(false);
+        assert!(baru.status.success(), "{}: harus muat 64 MiB:\n{}", nama, String::from_utf8_lossy(&baru.stderr));
+        let vm = Command::new(jrgc()).arg(&file).arg("--vm").env("JRG_SOPAN", "1").output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&baru.stdout), String::from_utf8_lossy(&vm.stdout), "{}", nama);
+        let mati = jalan(true);
+        assert!(!mati.status.success() && String::from_utf8_lossy(&mati.stderr).contains("memori habis"),
+            "{}: tanpa pemulihan seharusnya melewati 64 MiB:\n{}", nama, String::from_utf8_lossy(&mati.stderr));
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 

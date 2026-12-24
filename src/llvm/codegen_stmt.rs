@@ -985,6 +985,9 @@ impl Codegen {
     }
 
     pub(crate) fn codegen_while(&mut self, w: &WhileStmt) -> Result<(), String> {
+        if let Some(body) = self.badan_bersyarat(&w.cond, &w.body) {
+            return self.codegen_loop(&LoopStmt { body, label: w.label.clone(), span: w.span });
+        }
         let cond_lbl = self.fresh_label("while.cond.");
         let body_lbl = self.fresh_label("while.body.");
         let end_lbl = self.fresh_label("while.end.");
@@ -1037,6 +1040,8 @@ impl Codegen {
             ForStmt::Classic { init, cond, post, body, label, .. } => {
                 self.push_scope();
                 if let Some(i) = init { self.codegen_stmt(i)?; }
+                let gabung = cond.as_ref().and_then(|c| self.badan_bersyarat(c, body));
+                let (cond, body) = match &gabung { Some(b) => (&None, b), None => (cond, body) };
                 let cond_lbl = self.fresh_label("for.cond.");
                 let body_lbl = self.fresh_label("for.body.");
                 let post_lbl = self.fresh_label("for.post.");
