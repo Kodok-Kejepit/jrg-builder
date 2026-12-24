@@ -7,6 +7,28 @@ let KUNCI = ptr::new("")
 // [kode, batas waktu ms, sisa percobaan] untuk memasangkan `jrg-ide` di Termux; [] = tidak ada kode aktif.
 let KODE = ptr::new([])
 
+// Windows: `crypto::random_hex` cuma mengenal /dev/urandom (laporan-jrg 37). Benih 32 byte dari pembangkit kripto sistem diambil
+// sekali; tiap permintaan menurunkan SHA-256(benih, nomor urut). [benih, nomor].
+let BENIH = ptr::new(["", 0])
+
+fn benih_windows() {
+    let skrip = "$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [BitConverter]::ToString($b)"
+    let h = match proses::keluaran("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", skrip], {"batas_ms": 60000}) {
+        Ok(x) => str::lower(str::replace(str::trim(x.keluaran), "-", "")),
+        Err(e) => "",
+    }
+    let sah = len(h) == 64 && arr::all(str::chars(h), |c| str::contains("0123456789abcdef", str(c)))
+    if !sah { panik("sumber acak Windows tidak menjawab, jadi kunci pelayan tidak bisa dibuat") }
+    return h
+}
+
+/// `n` byte acak (paling banyak 32) sebagai heksa, aman untuk kunci.
+pub fn acak(n) {
+    if env::os() != "windows" { return crypto::random_hex(n) }
+    let k = ptr::update(BENIH, |b| [b[0] == "" $ benih_windows() : b[0], b[1] + 1])
+    return str::slice(crypto::sha256(k[0] + ":" + str(k[1])), 0, n * 2)
+}
+
 fn jalur(nama) { return fs::join(env::get("HOME").unwrap_or(fs::temp_dir()), nama) }
 
 fn baca(nama) {
@@ -35,11 +57,11 @@ fn tulis_rahasia(nama, isi) {
 }
 
 /// Di komputer tidak ada Kunci.java: pelayan membuat kuncinya sendiri, sekali.
-pub fn buat() { if baca("jrg-ide-kunci") == "" { tulis_rahasia("jrg-ide-kunci", crypto::random_hex(32)) } }
+pub fn buat() { if baca("jrg-ide-kunci") == "" { tulis_rahasia("jrg-ide-kunci", acak(32)) } }
 
 /// Tiket sekali pakai untuk `/masuk`, lewat berkas: yang membukanya bisa proses lain (ikon diklik dua kali).
 pub fn tiket() {
-    let t = crypto::random_hex(32)
+    let t = acak(32)
     tulis_rahasia("jrg-ide-tiket", t)
     return t
 }
@@ -93,7 +115,7 @@ pub fn kode_baru() {
 // Delapan angka dari sumber acak kripto; `rand::` bukan untuk rahasia.
 fn rand_angka() {
     var n = 0
-    for _, c in str::chars(crypto::random_hex(6)) { n = n * 16 + str::find("0123456789abcdef", str(c)).unwrap_or(0) }
+    for _, c in str::chars(acak(6)) { n = n * 16 + str::find("0123456789abcdef", str(c)).unwrap_or(0) }
     return 10000000 + n % 90000000
 }
 
@@ -105,7 +127,7 @@ pub fn pasangkan(kode) {
         return crypto::compare_digest(kode, k[0]) $ ["cocok"] : [k[0], k[1], k[2] - 1]
     })
     if len(h) != 1 { return None }
-    let t = crypto::random_hex(32)
+    let t = acak(32)
     tulis_rahasia("jrg-ide-termux", t)
     return Some(t)
 }

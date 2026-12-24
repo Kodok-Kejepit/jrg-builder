@@ -1404,7 +1404,7 @@ fn alamat_pratinjau(r, nama) {
     let bagian = str::split(nama, "/")
     let folder = len(bagian) > 1 $ bagian[0] : ""
     for t, f in ptr::get(PRATINJAU) { if f == folder { return "/pratinjau/" + t + "/" } }
-    let token = crypto::random_hex(16)
+    let token = kunci::acak(16)
     dok::router_static(r, "/pratinjau/" + token, folder == "" $ akar_data() : fs::join(akar_data(), folder))
     let _ = ptr::update(PRATINJAU, |d| dict::set(d, token, folder))
     return "/pratinjau/" + token + "/"
