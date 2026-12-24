@@ -1,10 +1,18 @@
-# src/jrgi/gdb_jejak.py — dijalankan di dalam gdb oleh `jrgi jalan`: jejak dan variabel saat program JRG gagal.
-# Hasilnya baris bertab di berkas $JRGI_LAPOR; penyaringan dan bentuk akhirnya di `jalan.rs`.
+# src/jrgi/gdb_jejak.py — dijalankan di dalam gdb oleh `jrgi`: membaca tumpukan dan nilai program JRG.
+# `jalan`: hasilnya baris bertab di berkas $JRGI_LAPOR. `debug`: menjawab perintah lewat soket $JRGI_SOKET.
+# Penyaringan dan bentuk akhirnya di `jalan.rs` dan `sesi.rs`.
 import os
+import socket
 import gdb
 
 BATAS_BINGKAI, BATAS_ISI, BATAS_TEKS, BATAS_LAPORAN = 40, 10, 120, 5
-lapor = open(os.environ["JRGI_LAPOR"], "w", encoding="utf-8")
+SOKET = os.environ.get("JRGI_SOKET")
+if SOKET:
+    sambungan = socket.socket(socket.AF_UNIX)
+    sambungan.connect(SOKET)
+    lapor = sambungan.makefile("w", encoding="utf-8", newline="\n")
+else:
+    lapor = open(os.environ["JRGI_LAPOR"], "w", encoding="utf-8")
 TAK_TERBACA = "?"
 ARG0 = {"aarch64": "x0", "i386:x86-64": "rdi"}
 
@@ -111,30 +119,48 @@ def aman(sym, bingkai):
         return TAK_TERBACA
 
 
+def milik_jrg(b):
+    """Tempat bingkai ini di sumber JRG, atau None: runtime, pustaka, dan fungsi buatan kompilator dilewati."""
+    f, sal = b.function(), b.find_sal()
+    if f is None or sal.symtab is None or sal.line <= 0 or not sal.symtab.filename.endswith(".jrg"):
+        return None
+    return f, sal
+
+
+def variabel(b):
+    try:
+        blok = b.block()
+    except RuntimeError:
+        return
+    while blok is not None:
+        for s in blok:
+            if s.is_argument or s.is_variable:
+                yield s
+        if blok.function is not None:
+            return
+        blok = blok.superblock
+
+
+def isi_bingkai(b):
+    f, sal = milik_jrg(b)
+    return [baris("F", f.name, sal.symtab.fullname(), sal.line)] + [
+        baris("V", int(s.is_argument or s.line == f.line), s.line, s.name, aman(s, b)) for s in variabel(b)]
+
+
+def bingkai_jrg():
+    b, n = gdb.newest_frame(), 0
+    while b is not None and n < 100000:
+        if milik_jrg(b):
+            yield b
+        b, n = b.older(), n + 1
+
+
 def jejak():
-    h, b, n, semua = [], gdb.newest_frame(), 0, 0
-    while b is not None and semua < 100000:
-        semua += 1
-        sal = b.find_sal()
-        f = b.function()
-        if f is not None and sal.symtab is not None and sal.line > 0 and sal.symtab.filename.endswith(".jrg"):
-            n += 1
-            if n > BATAS_BINGKAI:
-                h.append(baris("L"))
-                break
-            h.append(baris("F", f.name, sal.symtab.fullname(), sal.line))
-            try:
-                blok = b.block()
-            except RuntimeError:
-                blok = None
-            while blok is not None:
-                for s in blok:
-                    if s.is_argument or s.is_variable:
-                        h.append(baris("V", int(s.is_argument or s.line == f.line), s.line, s.name, aman(s, b)))
-                if blok.function is not None:
-                    break
-                blok = blok.superblock
-        b = b.older()
+    h = []
+    for n, b in enumerate(bingkai_jrg()):
+        if n == BATAS_BINGKAI:
+            return h + [baris("L")]
+        h += isi_bingkai(b)
     return h
 
 
@@ -161,26 +187,196 @@ class Henti(gdb.Breakpoint):
 def keluar(e):
     if hasattr(e, "exit_code"):
         tulis("E", e.exit_code)
+    else:
+        try:
+            tulis("S", int(gdb.parse_and_eval("$_exitsignal")))
+        except (gdb.error, TypeError, ValueError):
+            tulis("X", "program berhenti tanpa kode")
 
 
 for p in ("pagination off", "confirm off", "startup-with-shell off", "disable-randomization off", "print thread-events off",
-          "print inferior-events off", "breakpoint pending on", "print frame-arguments none"):
+          "print inferior-events off", "print frame-arguments none"):
     gdb.execute("set " + p)
-for nama in ("LINES", "COLUMNS", "JRGI_LAPOR"):
+for nama in ("LINES", "COLUMNS", "JRGI_LAPOR", "JRGI_SOKET"):
     gdb.execute("unset environment " + nama)
 gdb.execute("handle all nostop noprint pass", to_string=True)
 gdb.events.exited.connect(keluar)
-Henti("*jrg_henti_awal", internal=True)
-Henti("*jrg_henti_debug", internal=True)
-tulis("M")
-try:
-    gdb.execute("run", to_string=False)
-except gdb.error as e:
-    tulis("X", e)
-try:
-    s = gdb.parse_and_eval("$_exitsignal")
-    if s.type.code != gdb.TYPE_CODE_VOID:
-        tulis("S", int(s))
-except gdb.error:
-    pass
+
+
+def jalankan():
+    Henti("*jrg_henti_awal", internal=True)
+    Henti("*jrg_henti_debug", internal=True)
+    tulis("M")
+    try:
+        gdb.execute("run")
+    except gdb.error as e:
+        tulis("X", e)
+
+
+class HentiJrg(gdb.Breakpoint):
+    """Titik henti yang cuma berlaku di kode JRG: `main` dan nama lain bisa juga milik pustaka C."""
+    sekali = habis = False
+
+    def stop(self):
+        b = gdb.newest_frame()
+        if self.habis or not milik_jrg(b):
+            return False
+        self.habis = self.sekali
+        return True
+
+
+class Sesi:
+    bingkai, sebab, titik = 0, "", {}
+
+    def pilihan(self):
+        semua = list(b for _, b in zip(range(self.bingkai + 1), bingkai_jrg()))
+        return semua[-1] if semua else None
+
+    def saat_henti(self, e):
+        if isinstance(e, gdb.SignalEvent):
+            self.sebab = "sinyal"
+        elif isinstance(e, gdb.BreakpointEvent):
+            self.sebab = "gagal" if any(x.location == "*jrg_henti_debug" for x in e.breakpoints) else "henti"
+        else:
+            self.sebab = "langkah"
+
+    def gerak(self, perintah):
+        self.bingkai = 0
+        gdb.execute(perintah)
+        # Langkah yang mendarat di runtime diteruskan sampai kembali ke kode JRG.
+        for _ in range(50):
+            if not self.jalan() or self.sebab != "langkah" or milik_jrg(gdb.newest_frame()):
+                break
+            gdb.execute("finish" if any(True for _ in bingkai_jrg()) else "continue")
+        if self.jalan():
+            tulis("H", self.sebab)
+            self.tempat()
+
+    def jalan(self):
+        return gdb.selected_inferior().pid != 0
+
+    def tempat(self):
+        b = self.pilihan()
+        tulis("G")
+        if b is not None:
+            lapor.write("".join(isi_bingkai(b)))
+
+    def henti(self, tempat):
+        try:
+            t = HentiJrg(tempat)
+        except (gdb.error, RuntimeError):
+            t = None
+        if t is None or not t.is_valid() or t.pending:
+            if t is not None and t.is_valid():
+                t.delete()
+            return tulis("X", "tempat")
+        self.titik[t.number] = t
+        tulis("B", t.number)
+
+    def lihat(self, dari, nama, langkah):
+        global BATAS_ISI, BATAS_TEKS
+        b = self.pilihan()
+        s = next(s for s in variabel(b) if s.name == nama and s.line == int(dari))
+        v = s.value(b)
+        for p in langkah:
+            v = telusuri(v, p[0], p[1:])
+            if isinstance(v, str):
+                return tulis("X", v)
+        simpan = BATAS_ISI, BATAS_TEKS
+        BATAS_ISI, BATAS_TEKS = 200, 4000
+        try:
+            tulis("N", nilai(v))
+        except (gdb.error, ValueError, OverflowError, RuntimeError):
+            tulis("N", TAK_TERBACA)
+        finally:
+            BATAS_ISI, BATAS_TEKS = simpan
+
+    def kerjakan(self, p):
+        if p[0] == "mulai":
+            t = HentiJrg("-function main", internal=True)
+            t.sekali = True
+            HentiGagal("*jrg_henti_debug", internal=True)
+            self.gerak("run")
+        elif p[0] in ("continue", "next", "step", "finish"):
+            self.gerak(p[0])
+        elif p[0] == "henti":
+            self.henti(p[1])
+        elif p[0] == "hapus":
+            t = self.titik.pop(int(p[1]), None)
+            if t is None:
+                return tulis("X", "nomor")
+            t.delete()
+        elif p[0] == "jejak":
+            tulis("G")
+            lapor.write("".join(jejak()))
+        elif p[0] == "pindah":
+            baru = self.bingkai + int(p[1])
+            if baru < 0 or sum(1 for _ in zip(range(baru + 1), bingkai_jrg())) <= baru:
+                return tulis("X", "ujung")
+            self.bingkai = baru
+            self.tempat()
+        elif p[0] == "tempat":
+            self.tempat()
+        elif p[0] == "lihat":
+            self.lihat(p[1], p[2], p[3:])
+
+
+class HentiGagal(gdb.Breakpoint):
+    def stop(self):
+        return True
+
+
+def telusuri(v, jenis, isi):
+    """Satu langkah `.nama` atau `[indeks]`; jawaban teks = sebab gagalnya, kalimatnya di `sesi.rs`."""
+    t = v.type.strip_typedefs()
+    if t.code == gdb.TYPE_CODE_PTR and t.target().sizeof > 0 and not (t.target().name or "").startswith("isi "):
+        return telusuri(v.dereference(), jenis, isi)
+    nama = v.type.name or ""
+    if nama.startswith("dict<"):
+        if jenis == "#":
+            isi = isi.strip()
+        cari = isi.encode()
+        for i in range(panjang(v)):
+            k = v["ptr"][i]["kunci"]
+            n = panjang(k)
+            if n == len(cari) and (n == 0 or bytes(gdb.selected_inferior().read_memory(int(k["ptr"]), n)) == cari):
+                return v["ptr"][i]["nilai"]
+        return "kunci"
+    if jenis == "#":
+        larik = t.code == gdb.TYPE_CODE_ARRAY
+        if not larik and not nama.startswith("array<"):
+            return "bukan_larik"
+        n = t.range()[1] - t.range()[0] + 1 if larik else panjang(v)
+        i = int(isi)
+        i = i + n if i < 0 else i
+        if not 0 <= i < n:
+            return "batas"
+        return v[i] if larik else v["ptr"][i]
+    if t.code != gdb.TYPE_CODE_STRUCT or nama == "string" or nama.startswith(("array<", "fn(")) or nama == "nilai bertag":
+        return "field"
+    f = [x.name for x in t.fields()]
+    isi = "_" + isi if nama.startswith("(") else isi
+    if isi not in f or (f and f[0] == "varian" and t.fields()[0].type.code == gdb.TYPE_CODE_ENUM):
+        return "field"
+    return v[isi]
+
+
+def layani():
+    sesi = Sesi()
+    gdb.execute("set breakpoint pending off")
+    for pola in ("*.c", "*.rs", "*.h"):
+        gdb.execute("skip -gfi " + pola, to_string=True)
+    gdb.events.stop.connect(sesi.saat_henti)
+    for l in sambungan.makefile("r", encoding="utf-8", newline="\n"):
+        try:
+            sesi.kerjakan(l.rstrip("\n").split("\t"))
+        except (gdb.error, RuntimeError, ValueError, StopIteration) as e:
+            tulis("X", "gdb", e)
+        tulis(".")
+
+
+if SOKET:
+    layani()
+else:
+    jalankan()
 lapor.close()

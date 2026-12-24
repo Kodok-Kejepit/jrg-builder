@@ -2,6 +2,8 @@
 
 mod elf;
 mod jalan;
+#[cfg(unix)]
+mod sesi;
 
 use std::io::Read;
 
@@ -35,6 +37,13 @@ enum Perintah {
         #[arg(long, visible_alias = "all")]
         semua: bool,
     },
+    /// Sesi interaktif: titik henti, langkah per baris, dan isi variabel (butuh gdb)
+    Debug {
+        berkas: std::path::PathBuf,
+        /// Argumen untuk programnya, sesudah `--`
+        #[arg(last = true)]
+        argumen: Vec<String>,
+    },
     /// Bangun program dengan `-g`, jalankan, dan kalau gagal tampilkan jejak panggilan dan isi variabelnya (butuh gdb)
     #[command(visible_alias = "run")]
     Jalan {
@@ -57,6 +66,13 @@ pub fn utama(argumen: Vec<String>) {
                 let nama = berkas.file_name().unwrap_or_default().to_string_lossy().into_owned();
                 if json { sebagai_json(&nama, &l, semua) } else { sebagai_teks(&nama, &l, semua) }
             }),
+            #[cfg(unix)]
+            Perintah::Debug { berkas, argumen } => match sesi::debug(&berkas, &argumen) {
+                Ok(kode) => crate::host::keluar(kode),
+                Err(e) => Err(e),
+            },
+            #[cfg(not(unix))]
+            Perintah::Debug { .. } => Err("`jrgi debug` belum ada di Windows".into()),
             Perintah::Jalan { berkas, argumen } => match jalan::jalan(&berkas, &argumen) {
                 Ok(kode) => crate::host::keluar(kode),
                 Err(e) => Err(e),

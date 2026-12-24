@@ -1,4 +1,4 @@
-// tests/jrgi.rs — `jrgi biner` atas biner `--emit-llvm` sungguhan: jumlahnya pas, asalnya benar, yang bukan biner JRG ditolak.
+// tests/jrgi.rs — `jrgi biner`, `jalan`, dan `debug` atas biner `--emit-llvm` sungguhan.
 
 mod bersama;
 use std::path::Path;
@@ -107,5 +107,50 @@ fn jalan_menjelaskan_kegagalan() {
     assert!(!o.status.success() && teks(&o).contains("tidak_ada") && !teks(&o).contains("jejak"), "{}", teks(&o));
     let o = Command::new(env!("CARGO_BIN_EXE_jrgi")).envs([("JRG_BAHASA", "id"), ("JRGI_GDB", "/tidak/ada/gdb")]).arg("jalan").arg(d.join("q.jrg")).output().unwrap();
     assert!(o.status.code() == Some(1) && teks(&o).contains("butuh gdb"), "{}", teks(&o));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// Sesi `jrgi debug` lewat pipa: titik henti, langkah, nilai, jejak, galat, dan sisa stdin tetap milik program.
+#[test]
+#[cfg(target_os = "linux")]
+fn sesi_debug_menjawab_perintah() {
+    let ada = |p: &str| Command::new(p).arg("--version").output().is_ok_and(|o| o.status.success());
+    if !ada(&std::env::var("JRGC_CLANG").unwrap_or_else(|_| "clang".into())) || !ada("gdb") { eprintln!("lewati: clang/gdb tidak ada"); return; }
+    let d = bersama::dir_unik("jrg-jrgi-debug");
+    std::fs::create_dir_all(&d).unwrap();
+    let p = d.join("p.jrg");
+    std::fs::write(&p, "package main\nstruct Titik { pub x: int }\nfn bagi(a: int, b: int) -> int {\n    let hasil = a / b\n    return hasil\n}\n\
+        pub fn main() {\n    let t = Titik { x: 3 }\n    var peta = {\"satu\": [4, 5]}\n    let nama = tok()\n    wok(\"halo\", nama)\n    \
+        let s = bagi(6, 2)\n    wok(s, t, peta)\n    wok(bagi(1, 0))\n}\n").unwrap();
+    // Dikirim bertahap seperti orang mengetik: `tok()` membaca pipa berpenyangga dan akan menelan perintah berikutnya.
+    let sesi = |awal: &str, tunggu: &str, sisa: &str| {
+        use std::io::{BufRead, BufReader, Read, Write};
+        let mut a = Command::new(env!("CARGO_BIN_EXE_jrgi")).env("JRG_BAHASA", "id").arg("debug").arg(&p)
+            .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
+        let (mut tulis, mut baca, mut keluar) = (a.stdin.take().unwrap(), BufReader::new(a.stdout.take().unwrap()), String::new());
+        tulis.write_all(awal.as_bytes()).unwrap();
+        while !tunggu.is_empty() && !keluar.contains(tunggu) && baca.read_line(&mut keluar).unwrap() > 0 {}
+        tulis.write_all(sisa.as_bytes()).unwrap();
+        drop(tulis);
+        baca.read_to_string(&mut keluar).unwrap();
+        let mut o = a.wait_with_output().unwrap();
+        o.stdout = keluar.into_bytes();
+        o
+    };
+    let o = sesi("lihat t\nhenti 4\nbreak tidak_ada\nhenti 99\nlangkah\nlihat t.x\nn\nlihat peta[\"satu\"][-1]\nlihat peta[\"dua\"]\nn\nBudi\n", "p.jrg:11\n", "lanjut\n\
+        lihat a\nlihat hasil\nlangkah\nprint hasil\nnaik\nlihat nama\nnaik\nturun\nhapus 1\nhapus 1\nngawur\nkeluar\nlanjut\nlokal\nlanjut\n");
+    let s = String::from_utf8_lossy(&o.stdout).into_owned();
+    let mut sisa = s.as_str();
+    for cari in ["  main  p.jrg:8\n", "`t` tidak ada atau belum berisi", "titik henti 1: 4\n", "tidak ada kode program di `tidak_ada`",
+        "tidak ada kode program di `99`", "  main  p.jrg:9\n", "t.x = 3\n", "  main  p.jrg:10\n", "peta[\"satu\"][-1] = 5\n", "kunci itu tidak ada",
+        "  main  p.jrg:11\n", "halo Budi\n", "  bagi  p.jrg:4\n", "a = 6\n", "`hasil` tidak ada atau belum berisi", "  bagi  p.jrg:5\n", "hasil = 3\n",
+        "  main  p.jrg:12\n", "nama = \"Budi\"\n", "sudah di ujung", "  bagi  p.jrg:5\n", "titik henti nomor 1 tidak ada", "perintah `ngawur` tidak dikenal",
+        "  main  p.jrg:12\n", "3 Titik {x: 3} dict {satu: [4, 5]}\n", "program gagal di sini:\n  bagi  p.jrg:4\n", "    a = 1\n    b = 0\n", "program selesai (kode 1)\n"] {
+        let i = sisa.find(cari).unwrap_or_else(|| panic!("`{}` tidak ada sesudahnya:\n{}\n{}", cari, s, String::from_utf8_lossy(&o.stderr)));
+        sisa = &sisa[i + cari.len()..];
+    }
+    assert_eq!(o.status.code(), Some(1), "{}", s);
+    let o = sesi("selesai\n", "", "");
+    assert!(o.status.success() && !teks(&o).contains("halo"), "{}", teks(&o));
     let _ = std::fs::remove_dir_all(&d);
 }

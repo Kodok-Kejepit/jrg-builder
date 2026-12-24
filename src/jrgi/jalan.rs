@@ -10,15 +10,19 @@ use crate::terjemah::{pilih, t};
 const SKRIP: &str = include_str!("gdb_jejak.py");
 
 #[derive(Debug, PartialEq)]
-struct Variabel { tetap: bool, baris: usize, nama: String, nilai: String }
+pub(super) struct Variabel { tetap: bool, pub baris: usize, pub nama: String, nilai: String }
 
 #[derive(Debug)]
-struct Bingkai { fungsi: String, berkas: String, baris: usize, isi: Vec<Variabel> }
+pub(super) struct Bingkai { fungsi: String, pub berkas: String, pub baris: usize, isi: Vec<Variabel> }
 
 #[derive(Debug, Default)]
-struct Rekaman { gagal: Vec<Vec<Bingkai>>, terpotong: bool, kode: Option<i32>, sinyal: Option<i32>, galat: Option<String>, mulai: bool }
+pub(super) struct Rekaman {
+    pub gagal: Vec<Vec<Bingkai>>, pub terpotong: bool, pub kode: Option<i32>, pub sinyal: Option<i32>, pub galat: Option<String>, mulai: bool,
+    /// Milik sesi `debug`: sebab berhenti, nomor titik henti baru, dan nilai yang diminta.
+    pub henti: Option<String>, pub titik: Option<String>, pub nilai: Option<String>,
+}
 
-fn baca_rekaman(s: &str) -> Rekaman {
+pub(super) fn baca_rekaman(s: &str) -> Rekaman {
     let mut r = Rekaman::default();
     for l in s.lines() {
         let p: Vec<&str> = l.splitn(5, '\t').collect();
@@ -29,6 +33,9 @@ fn baca_rekaman(s: &str) -> Rekaman {
             ("L", _) => r.terpotong = true,
             ("E", 2) => r.kode = p[1].parse().ok(),
             ("S", 2) => r.sinyal = p[1].parse().ok(),
+            ("H", 2) => r.henti = Some(p[1].into()),
+            ("B", 2) => r.titik = Some(p[1].into()),
+            ("N", 2..) => r.nilai = Some(p[1..].join(" ")),
             ("X", 2..) => r.galat = Some(p[1..].join(" ")),
             ("F", 4) => if let Some(g) = r.gagal.last_mut() {
                 g.push(Bingkai { fungsi: p[1].into(), berkas: p[2].into(), baris: angka(3), isi: Vec::new() });
@@ -43,10 +50,10 @@ fn baca_rekaman(s: &str) -> Rekaman {
 }
 
 /// Token sumber dengan barisnya dan kedalaman kurungnya: info debug `-g` belum mengenal cakupan blok.
-struct Sumber(Vec<(T, usize, usize)>);
+pub(super) struct Sumber(Vec<(T, usize, usize)>);
 
 impl Sumber {
-    fn baca(teks: &str) -> Option<Self> {
+    pub fn baca(teks: &str) -> Option<Self> {
         let f = SourceFile { id: 0, name: String::new(), src: teks.to_string() };
         let (mut baris, mut di, mut dalam, mut isi) = (1, 0, 0usize, Vec::new());
         for k in crate::lexer::lex(&f).ok()? {
@@ -85,7 +92,7 @@ impl Sumber {
 }
 
 /// Variabel yang nilainya bisa dipercaya di titik gagalnya; nama yang dibayangi memakai deklarasi terdekat.
-fn saring<'a>(b: &'a Bingkai, sumber: Option<&Sumber>) -> Vec<&'a Variabel> {
+pub(super) fn saring<'a>(b: &'a Bingkai, sumber: Option<&Sumber>) -> Vec<&'a Variabel> {
     let mut h: Vec<&Variabel> = Vec::new();
     for v in b.isi.iter().filter(|v| v.tetap || sumber.is_some_and(|s| s.hidup(&v.nama, v.baris, b.baris))) {
         match h.iter_mut().find(|x| x.nama == v.nama) {
@@ -97,31 +104,41 @@ fn saring<'a>(b: &'a Bingkai, sumber: Option<&Sumber>) -> Vec<&'a Variabel> {
     h
 }
 
-fn sebagai_teks(g: &[Bingkai], terpotong: bool, baca: &dyn Fn(&str) -> Option<String>) -> String {
-    let mut s = String::new();
+pub(super) fn nilai_tampil(n: &str) -> String {
+    if n == "?" { pilih("<tidak terbaca>", "<unreadable>").to_string() } else { lolos_utuh(&crate::ruang_tipe::bersih(n)).to_string() }
+}
+
+/// Kepala bingkai: fungsi, tempat, baris sumbernya.
+pub(super) fn kepala(b: &Bingkai, isi: Option<&str>) -> String {
+    let baris = isi.and_then(|t| t.lines().nth(b.baris.wrapping_sub(1))).unwrap_or("").trim();
+    let nama = Path::new(&b.berkas).file_name().unwrap_or_default().to_string_lossy();
+    let mut s = format!("  {}  {}:{}\n", lolos_utuh(&crate::ruang_tipe::bersih(&b.fungsi)), lolos_utuh(&nama), b.baris);
+    if !baris.is_empty() { s.push_str(&format!("    | {}\n", lolos_utuh(baris))); }
+    s
+}
+
+pub(super) fn sumber(b: &Bingkai) -> Option<String> { std::fs::read_to_string(&b.berkas).ok() }
+
+pub(super) fn lokal(b: &Bingkai, isi: Option<&str>) -> String {
+    let sumber = isi.and_then(Sumber::baca);
+    saring(b, sumber.as_ref()).iter().map(|v| format!("    {} = {}\n", lolos_utuh(&v.nama), nilai_tampil(&v.nilai))).collect()
+}
+
+pub(super) fn sebagai_teks(g: &[Bingkai], terpotong: bool) -> String {
     if g.is_empty() {
-        s.push_str(pilih("jejaknya tidak terbaca: tidak ada fungsi program di tumpukan panggilan\n", "no trace: there is no program function on the call stack\n"));
-        return s;
+        return pilih("jejaknya tidak terbaca: tidak ada fungsi program di tumpukan panggilan\n", "no trace: there is no program function on the call stack\n").into();
     }
-    s.push_str(pilih("jejak panggilan (terdalam dulu)\n", "call trace (innermost first)\n"));
+    let mut s = String::from(pilih("jejak panggilan (terdalam dulu)\n", "call trace (innermost first)\n"));
     for b in g {
-        let isi = baca(&b.berkas);
-        let baris = isi.as_deref().and_then(|t| t.lines().nth(b.baris.wrapping_sub(1))).unwrap_or("").trim();
-        let nama = Path::new(&b.berkas).file_name().unwrap_or_default().to_string_lossy();
-        s.push_str(&format!("\n  {}  {}:{}\n", lolos_utuh(&crate::ruang_tipe::bersih(&b.fungsi)), lolos_utuh(&nama), b.baris));
-        if !baris.is_empty() { s.push_str(&format!("    | {}\n", lolos_utuh(baris))); }
-        let sumber = isi.as_deref().and_then(Sumber::baca);
-        for v in saring(b, sumber.as_ref()) {
-            let nilai = if v.nilai == "?" { pilih("<tidak terbaca>", "<unreadable>").to_string() } else { lolos_utuh(&crate::ruang_tipe::bersih(&v.nilai)).to_string() };
-            s.push_str(&format!("    {} = {}\n", lolos_utuh(&v.nama), nilai));
-        }
+        let isi = sumber(b);
+        s.push_str(&format!("\n{}{}", kepala(b, isi.as_deref()), lokal(b, isi.as_deref())));
     }
     if terpotong { s.push_str(pilih("\n  … masih ada pemanggil lain di atasnya\n", "\n  … there are more callers above\n")); }
     s
 }
 
 /// Folder kerja sementara milik sendiri; hilang saat selesai, juga lewat galat.
-struct Kerja(PathBuf);
+pub(super) struct Kerja(pub PathBuf);
 impl Drop for Kerja { fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); } }
 
 fn jrgc() -> PathBuf {
@@ -133,39 +150,55 @@ fn jrgc() -> PathBuf {
     if tetangga.is_file() { tetangga } else { nama.into() }
 }
 
-pub(super) fn jalan(berkas: &Path, argumen: &[String]) -> Result<i32, String> {
-    if !berkas.is_file() { return Err(format!("`{}` bukan berkas biasa", lolos_utuh(&berkas.to_string_lossy()))); }
+/// Program yang sudah dibangun `-g` dan gdb yang siap menjalankannya.
+pub(super) struct Siap { pub kerja: Kerja, gdb: std::ffi::OsString }
+
+/// `Err(Ok(kode))`: kompilasinya gagal dan galatnya sudah ditampilkan `jrgc`.
+pub(super) fn siapkan(berkas: &Path) -> Result<Siap, Result<i32, String>> {
+    if !berkas.is_file() { return Err(Err(format!("`{}` bukan berkas biasa", lolos_utuh(&berkas.to_string_lossy())))); }
     let gdb = std::env::var_os("JRGI_GDB").filter(|p| !p.is_empty()).unwrap_or_else(|| "gdb".into());
     let uji = Command::new(&gdb).args(["-nx", "-batch", "-ex", "python print(\"py-ada\")"]).stdin(std::process::Stdio::null()).output()
-        .map_err(|_| "`jrgi jalan` butuh gdb, dan gdb tidak ditemukan\nbantuan: pasang paket `gdb`, atau tunjuk lewat JRGI_GDB".to_string())?;
+        .map_err(|_| -> Result<i32, String> { Err("`jrgi jalan` dan `jrgi debug` butuh gdb, dan gdb tidak ditemukan\nbantuan: pasang paket `gdb`, atau tunjuk lewat JRGI_GDB".to_string()) })?;
     if !String::from_utf8_lossy(&uji.stdout).contains("py-ada") {
-        return Err("gdb di mesin ini dibangun tanpa Python, dan `jrgi jalan` membutuhkannya".into());
+        return Err(Err("gdb di mesin ini dibangun tanpa Python, dan `jrgi` membutuhkannya".into()));
     }
     let nano = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
     let d = std::env::temp_dir().join(format!("jrgi-{}-{}", std::process::id(), nano));
-    let gagal = |e: std::io::Error| format!("folder kerja sementara tidak bisa ditulis ({})", crate::host::galat_io(&e));
+    let gagal = |e: std::io::Error| -> Result<i32, String> { Err(format!("folder kerja sementara tidak bisa ditulis ({})", crate::host::galat_io(&e))) };
     // `create_dir`, bukan `create_dir_all`: folder yang sudah ada milik orang lain ditolak.
     std::fs::create_dir(&d).map_err(gagal)?;
-    let kerja = Kerja(d);
-    let (biner, skrip, lapor) = (kerja.0.join("program"), kerja.0.join("jejak.py"), kerja.0.join("lapor"));
-    std::fs::write(&skrip, SKRIP).map_err(gagal)?;
-
+    let siap = Siap { kerja: Kerja(d), gdb };
+    std::fs::write(siap.kerja.0.join("jejak.py"), SKRIP).map_err(gagal)?;
+    let biner = siap.kerja.0.join("program");
     let o = Command::new(jrgc()).arg(berkas).args(["--emit-llvm", "-g", "--no-run", "-o"]).arg(&biner).output()
-        .map_err(|e| format!("`jrgc` tidak bisa dijalankan ({})", crate::host::galat_io(&e)))?;
+        .map_err(|e| -> Result<i32, String> { Err(format!("`jrgc` tidak bisa dijalankan ({})", crate::host::galat_io(&e))) })?;
     if !o.status.success() || !biner.is_file() {
         crate::host::tulis(&String::from_utf8_lossy(&o.stdout));
         crate::host::siram();
         eprint!("{}", String::from_utf8_lossy(&o.stderr));
-        return Ok(o.status.code().filter(|k| *k != 0).unwrap_or(1));
+        return Err(Ok(o.status.code().filter(|k| *k != 0).unwrap_or(1)));
     }
-    // stdin/stdout/stderr diwarisi: program berbicara langsung dengan terminalnya, gdb cuma menulis ke berkas lapor.
-    let st = Command::new(&gdb).args(["-nx", "-q", "-batch", "-iex", "set logging file /dev/null", "-iex", "set logging redirect on",
-            "-iex", "set logging enabled on", "-x"]).arg(&skrip).arg("--args").arg(&biner).args(argumen)
-        .env("JRGI_LAPOR", &lapor).env("DEBUGINFOD_URLS", "").status()
+    Ok(siap)
+}
+
+impl Siap {
+    /// stdin/stdout/stderr diwarisi: program berbicara langsung dengan terminalnya, keluaran gdb sendiri dibuang.
+    pub fn perintah(&self, argumen: &[String]) -> Command {
+        let mut c = Command::new(&self.gdb);
+        c.args(["-nx", "-q", "-batch", "-iex", "set logging file /dev/null", "-iex", "set logging redirect on",
+            "-iex", "set logging enabled on", "-x"]).arg(self.kerja.0.join("jejak.py")).arg("--args").arg(self.kerja.0.join("program"))
+            .args(argumen).env("DEBUGINFOD_URLS", "");
+        c
+    }
+}
+
+pub(super) fn jalan(berkas: &Path, argumen: &[String]) -> Result<i32, String> {
+    let siap = match siapkan(berkas) { Ok(s) => s, Err(e) => return e };
+    let lapor = siap.kerja.0.join("lapor");
+    let st = siap.perintah(argumen).env("JRGI_LAPOR", &lapor).status()
         .map_err(|e| format!("gdb tidak bisa dijalankan ({})", crate::host::galat_io(&e)))?;
     let r = baca_rekaman(&String::from_utf8_lossy(&std::fs::read(&lapor).unwrap_or_default()));
-    let berakhir = r.kode.is_some() || r.sinyal.is_some();
-    if !berakhir {
+    if r.kode.is_none() && r.sinyal.is_none() {
         let sebab = r.galat.map_or(String::new(), |g| format!(" ({})", lolos_utuh(&g)));
         return Err(if r.mulai { format!("gdb tidak bisa menjalankan programnya sampai selesai{}", sebab) }
             else { format!("gdb berhenti sebelum programnya mulai (kode {})", st.code().unwrap_or(-1)) });
@@ -174,8 +207,7 @@ pub(super) fn jalan(berkas: &Path, argumen: &[String]) -> Result<i32, String> {
         eprintln!("jrgi: {}", t(&format!("program dihentikan sinyal {} sebelum selesai", s)));
         return Ok(128 + s);
     }
-    let baca = |p: &str| std::fs::read_to_string(p).ok();
-    for g in &r.gagal { eprintln!("{}", sebagai_teks(g, r.terpotong, &baca)); }
+    for g in &r.gagal { eprintln!("{}", sebagai_teks(g, r.terpotong)); }
     Ok(r.kode.unwrap_or(1))
 }
 
