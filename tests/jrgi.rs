@@ -103,6 +103,10 @@ fn jalan_menjelaskan_kegagalan() {
 
     let o = jalan("q.jrg", "package main\nfn beres() { wok(\"beres\") }\npub fn main() {\n    defer beres()\n    exit(3)\n}\n", &[]);
     assert_eq!((o.status.code(), teks(&o).contains("jejak")), (Some(3), false), "{}", teks(&o));
+    // Nama yang diikat pola tampil dengan isinya; yang membayangi di blok dalam menang.
+    let o = jalan("s.jrg", "package main\nenum E { A(int), B }\npub fn main() {\n    let e = E::A(9)\n    let b = 1\n    match e {\n        E::A(z) => {\n\
+        \x20           let b = 0\n            wok(z / b)\n        }\n        E::B => wok(b)\n    }\n}\n", &[]);
+    assert!(teks(&o).contains("  main  s.jrg:9\n") && teks(&o).contains("    z = 9\n") && teks(&o).contains("    b = 0\n") && !teks(&o).contains("    b = 1\n"), "{}", teks(&o));
     let o = jalan("r.jrg", "package main\npub fn main() { wok(tidak_ada) }\n", &[]);
     assert!(!o.status.success() && teks(&o).contains("tidak_ada") && !teks(&o).contains("jejak"), "{}", teks(&o));
     let o = Command::new(env!("CARGO_BIN_EXE_jrgi")).envs([("JRG_BAHASA", "id"), ("JRGI_GDB", "/tidak/ada/gdb")]).arg("jalan").arg(d.join("q.jrg")).output().unwrap();

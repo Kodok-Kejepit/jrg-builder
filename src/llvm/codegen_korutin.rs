@@ -638,7 +638,7 @@ impl Codegen {
                         } else if n != "_" {
                             let v = self.load_place(&slot, ety);
                             let luar = self.debug_lengan;
-                            self.debug_lengan = self.catat_lengan(Span::new(span.lo, body.span.hi.max(span.hi), span.file_id));
+                            self.debug_lengan = self.catat_lengan(Span { hi: if body.span.hi.0 > span.hi.0 { body.span.hi } else { span.hi }, ..*span });
                             let s = self.alloca_local(n, ety.clone());
                             self.debug_lengan = luar;
                             self.emit(format!("store {} {}, ptr {}", ety.llvm_ty(), v.text, s));
