@@ -453,8 +453,8 @@ def layani():
     sesi = Sesi()
     gdb.execute("set breakpoint pending off")
     if DAP:
-        # Dipakai `dap` untuk menjeda; programnya sendiri tidak menerimanya.
-        gdb.execute("handle SIGINT stop noprint nopass", to_string=True)
+        # Dipakai `dap` untuk menjeda; programnya sendiri tidak menerimanya. `noprint` di gdb berarti juga `nostop`.
+        gdb.execute("handle SIGINT stop print nopass", to_string=True)
     for pola in ("*.c", "*.rs", "*.h"):
         gdb.execute("skip -gfi " + pola, to_string=True)
     gdb.events.stop.connect(sesi.saat_henti)
