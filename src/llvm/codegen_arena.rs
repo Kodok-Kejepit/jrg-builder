@@ -396,7 +396,8 @@ impl Codegen {
             // `var` modul yang belum disiapkan (badan diperiksa selagi initializer modul diturunkan): tipenya belum diketahui.
             None if self.lookup_local(&n).is_none() && self.var_global.len() < self.tables.vars.len()
                 && self.tables.vars.iter().any(|v| v.name == self.k(&n)) => false,
-            None => indeks_bersih,
+            // Tiap indeks di jalurnya, bukan cuma yang terluar: `x[f(i)].y = v` juga menjalankan `f` (#1603).
+            None => self.jalur_bersih(t),
             Some(ty) if matches!(t, Expr::Ident(..)) => Self::skalar(&ty),
             // `luar[i] = skalar` atas larik skalar menulis di tempat tanpa alokasi. Slice yang masih berbagi
             // penyangga (bendera CoW) disalin saat ditulis — salinannya lahir sesudah titik simpan, jadi tidak.

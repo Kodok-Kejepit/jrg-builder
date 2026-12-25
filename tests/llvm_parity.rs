@@ -3335,11 +3335,11 @@ fn loop_tangkap_penulis_dan_langkah_dipulihkan() {
 }
 
 /// #1602: closure baru yang disimpan membatalkan evakuasi. Salinan fase pertamanya dulu dilepas padahal pembawa sudah menunjuk ke sana,
-/// dan loopnya tidak pernah dipulihkan lagi. Racun arena, 64 MiB.
+/// dan loopnya tidak pernah dipulihkan lagi. `log` membesar supaya salinan berikutnya menimpa yang lama. Racun arena, 64 MiB.
 #[test]
 fn evakuasi_yang_batal_tidak_melepas_salinannya() {
     if lewati_tanpa_clang("evakuasi_yang_batal_tidak_melepas_salinannya") { return; }
-    let src = "package main\npub fn main() {\n    var fs: []fn(int) -> string = []\n    var log: []string = []\n    var salah = 0\n    for i in 0..800000 {\n        log = log + [str::repeat(\"z\", 80) + str(i)]\n        if len(log) > 60 { log = log[50:] }\n        if i % 100000 == 5 { let k = \"k\" + str(i)\n            fs = fs + [|x: int| k + str(x)] }\n        if len(log[0]) < 81 || len(log[0]) > 86 { salah += 1 }\n    }\n    wok(salah, len(fs), log)\n    for j, f in fs { wok(f(j)) }\n}\n";
+    let src = "package main\npub fn main() {\n    var fs: []fn(int) -> string = []\n    var log: []string = []\n    var salah = 0\n    for i in 0..800000 {\n        log = log + [str::repeat(\"z\", 80) + str(i)]\n        if len(log) > 20 + i / 2000 { log = log[10:] }\n        if i % 100000 == 5 { let k = \"k\" + str(i)\n            fs = fs + [|x: int| k + str(x)] }\n        if len(log[0]) < 81 || len(log[0]) > 86 { salah += 1 }\n    }\n    wok(salah, len(fs), log)\n    for j, f in fs { wok(f(j)) }\n}\n";
     let dir = dir_uji("evak_batal");
     let file = dir.join("uji.jrg");
     std::fs::write(&file, src).unwrap();
@@ -3349,6 +3349,50 @@ fn evakuasi_yang_batal_tidak_melepas_salinannya() {
     c.arg(&file).arg("--emit-llvm").arg("-o").arg(dir.join("uji.bin")).env("JRG_SOPAN", "1").env("JRG_ARENA_RACUN", "1");
     if !std::env::var("JRGC_BATAS_MEMORI").is_ok_and(|v| v.trim().is_empty()) { c.env("JRGC_BATAS_MEMORI", "64"); }
     let llvm = c.output().unwrap();
+    assert!(llvm.status.success(), "{}", String::from_utf8_lossy(&llvm.stderr));
+    assert_eq!(String::from_utf8_lossy(&llvm.stdout), String::from_utf8_lossy(&vm.stdout));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// #1603: indeks di TENGAH jalur tulisan (`x[f(i)].y = v`) juga dijalankan, jadi `f` yang menulis `var` modul harus terlihat penjaga.
+/// Dulu teks milik `var` modul itu menunjuk arena yang sudah dipulihkan. Racun arena.
+#[test]
+fn indeks_di_tengah_jalur_tulisan_diperiksa() {
+    if lewati_tanpa_clang("indeks_di_tengah_jalur_tulisan_diperiksa") { return; }
+    let src = r#"package main
+struct P { pub y: string }
+var S: string = "awal"
+var N = 0
+fn catat(i: int) -> int { S = str::repeat("q", 60) + str(i)
+    return i % 2 }
+fn lewat_fungsi(i: int) -> int {
+    var x = [P { y: "a" }, P { y: "b" }]
+    x[catat(i)].y = "w" + str(i)
+    return len(x[0].y) + len(x[1].y)
+}
+pub fn main() {
+    var salah = 0
+    for i in 0..3000 {
+        if i > 0 && S != str::repeat("q", 60) + str(i - 1) { salah += 1 }
+        var x = [P { y: "a" }, P { y: "b" }]
+        x[catat(i)].y = str::repeat("v", 30) + str(i)
+        N += len(x[i % 2].y)
+    }
+    wok(salah, N, S)
+    for i in 0..3000 {
+        if i > 0 && S != str::repeat("q", 60) + str(i - 1) { salah += 1 }
+        N += lewat_fungsi(i)
+    }
+    wok(salah, N, S)
+}
+"#;
+    let dir = dir_uji("indeks_tengah");
+    let file = dir.join("uji.jrg");
+    std::fs::write(&file, src).unwrap();
+    let vm = Command::new(jrgc()).arg(&file).arg("--vm").env("JRG_SOPAN", "1").output().unwrap();
+    assert!(vm.status.success(), "{}", String::from_utf8_lossy(&vm.stderr));
+    let llvm = Command::new(jrgc()).arg(&file).arg("--emit-llvm").arg("-o").arg(dir.join("uji.bin"))
+        .env("JRG_SOPAN", "1").env("JRG_ARENA_RACUN", "1").output().unwrap();
     assert!(llvm.status.success(), "{}", String::from_utf8_lossy(&llvm.stderr));
     assert_eq!(String::from_utf8_lossy(&llvm.stdout), String::from_utf8_lossy(&vm.stdout));
     let _ = std::fs::remove_dir_all(&dir);
