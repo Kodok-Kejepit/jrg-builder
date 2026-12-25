@@ -182,7 +182,7 @@ impl Codegen {
             let s = self.alloca_local(nama, JrgType::Any);
             self.emit(format!("store %JrgAny {}, ptr {}", v.text, s));
         }
-        self.push_loop(LoopCtx { label: label.clone(), continue_bb: pasca.clone(), break_bb: usai.clone() });
+        self.push_loop(LoopCtx { label: label.clone(), continue_bb: pasca.clone(), break_bb: usai.clone(), langkah: None });
         self.badan_loop(body)?;
         self.pop_loop();
         self.pop_scope();
@@ -313,7 +313,7 @@ impl Codegen {
             let s = self.nama_rentang(&vars[1], &ity, body, &mut kotak);
             self.emit(format!("store {} {}, ptr {}", ity.llvm_ty(), curv2.text, s));
         }
-        self.push_loop(LoopCtx { label: label.clone(), continue_bb: post_lbl.clone(), break_bb: end_lbl.clone() });
+        self.push_loop(LoopCtx { label: label.clone(), continue_bb: post_lbl.clone(), break_bb: end_lbl.clone(), langkah: None });
         if kotak.is_empty() { self.badan_loop(body)?; } else {
             kotak.extend(body.stmts.iter().cloned());
             self.badan_loop(&Block { stmts: kotak, tail: body.tail.clone(), span: body.span })?;
@@ -384,7 +384,7 @@ impl Codegen {
                 if *elem != JrgType::Unit { self.emit(format!("store {} {}, ptr {}", elem.llvm_ty(), ev.text, s)); }
             }
         }
-        self.push_loop(LoopCtx { label: label.clone(), continue_bb: post_lbl.clone(), break_bb: end_lbl.clone() });
+        self.push_loop(LoopCtx { label: label.clone(), continue_bb: post_lbl.clone(), break_bb: end_lbl.clone(), langkah: None });
         self.badan_loop(body)?;
         self.pop_loop();
         self.pop_scope();
@@ -465,7 +465,7 @@ impl Codegen {
                 self.emit(format!("store i32 {}, ptr {}", cpv.text, s));
             }
         }
-        self.push_loop(LoopCtx { label: label.clone(), continue_bb: post_lbl.clone(), break_bb: end_lbl.clone() });
+        self.push_loop(LoopCtx { label: label.clone(), continue_bb: post_lbl.clone(), break_bb: end_lbl.clone(), langkah: None });
         self.badan_loop(body)?;
         self.pop_loop();
         self.pop_scope();

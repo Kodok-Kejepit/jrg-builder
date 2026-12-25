@@ -1036,7 +1036,7 @@ impl Codegen {
                 self.emit(format!("store {} {}, ptr {}", vty.llvm_ty(), vv.text, s));
             }
         }
-        self.push_loop(LoopCtx { label: label.clone(), continue_bb: pasca.clone(), break_bb: usai.clone() });
+        self.push_loop(LoopCtx { label: label.clone(), continue_bb: pasca.clone(), break_bb: usai.clone(), langkah: None });
         self.badan_loop(body)?;
         self.pop_loop();
         self.pop_scope();

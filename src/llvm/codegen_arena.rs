@@ -825,14 +825,14 @@ impl Codegen {
     }
 
     /// Langkah `for` yang pasti mengalokasi (`i += len(str(i))`) ditaruh di ujung badan supaya sampahnya ikut dipulihkan.
-    /// `None`: badannya memuat `continue` (akan melompatinya), mengikat nama yang dipakai langkahnya, atau tidak bisa dipulihkan.
+    /// `None`: badannya memuat `continue` berlabel (bisa dari wilayah loop dalam), mengikat nama yang dipakai langkahnya, atau tidak bisa dipulihkan.
     pub(crate) fn badan_berlangkah(&mut self, post: &Stmt, body: &Block) -> Option<Block> {
         let langkah = Block { stmts: vec![post.clone()], tail: None, span: body.span };
         if !self.stmt_mengalokasi(post) || !self.pasti_mengalokasi(&langkah) { return None; }
         let mut nama = std::collections::HashSet::new();
         crate::interpreter::capture::kumpul_nama_blok(&langkah, &mut nama);
-        // Teks AST: yang berlebih (`ContinueStmt` di sebuah literal) cuma menolak.
-        if self.nama_badan_blok(body).keys().any(|n| nama.contains(n)) || format!("{:?}", body).contains("ContinueStmt") { return None; }
+        // Teks AST: yang berlebih (kebetulan ada di sebuah literal) cuma menolak. `continue` polos menjalankan `LoopCtx::langkah`.
+        if self.nama_badan_blok(body).keys().any(|n| nama.contains(n)) || format!("{:?}", body).contains("ContinueStmt { label: Some") { return None; }
         let b = Block { stmts: vec![Stmt::Block(body.clone()), post.clone()], tail: None, span: body.span };
         (self.badan_bisa_dipulihkan(&b) || self.pembawa_loop(&b).is_some()).then_some(b)
     }

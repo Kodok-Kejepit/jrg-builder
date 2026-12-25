@@ -3305,6 +3305,8 @@ fn loop_tangkap_penulis_dan_langkah_dipulihkan() {
         ("tangkap", "var total = 0\n var teks = \"\"\n var gagal = 0\n for i in 0..400000 {\n match tangkap(|| {\n for j in 0..3 { teks = str::repeat(\"z\", 30) + str(i + j)\n if i % 5 == 0 && j == 1 { panik(\"rusak \" + teks) } }\n total += len(teks) }) { Ok(_) => {} Err(g) => { gagal += len(g.pesan) } } }\n wok(total, teks, gagal)"),
         ("closure_di_loop", "var total = 0\n var teks = \"\"\n for i in 0..800000 {\n let catat = |x: int| { teks = str::repeat(\"z\", 40) + str(x + i)\n total += len(teks) }\n catat(i)\n catat(1) }\n wok(total, teks)"),
         ("langkah", "var n = 0\n var s = \"\"\n for i := 0; i < 1500000; i += len(str::repeat(\"z\", 60) + str(i)) - len(str(i)) - 59 { n += 1 }\n for j := 0; j < 700000; s = str::repeat(\"y\", 60) + str(j) { j += 1 }\n wok(n, s)"),
+        // #1599: `continue` menjalankan langkahnya dulu; dulu badan begini tidak dipulihkan.
+        ("langkah_lanjut", "var n = 0\n var s = \"\"\n for i := 0; i < 1500000; i += len(str::repeat(\"z\", 60) + str(i)) - len(str(i)) - 59 {\n if i % 3 == 0 { continue }\n match i % 7 { 1 => { continue } _ => {} }\n for k := 0; k < 3; k += 1 { if k == 1 { continue }\n n += k }\n n += 1 }\n for j := 0; j < 700000; s = str::repeat(\"y\", 60) + str(j) { j += 1\n if j % 2 == 0 { continue }\n n += len(s) }\n wok(n, s)"),
         ("kotak_i", "var t = 0\n for i in 0..9000000 { let f = |x: int| x + i\n t += f(1) }\n for i in 0..9000000 { t += i }\n wok(t)"),
         // #1597: closure yang jadi nilai (dioper, `move`, di larik) dan cuma menulis angka.
         ("dioper", "var t = 0\n let f = |x: int| { t = t + len(str::repeat(\"z\", 60) + str(x)) }\n for i in 0..1200000 { panggil(f, i) }\n wok(t)"),

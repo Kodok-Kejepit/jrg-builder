@@ -1866,9 +1866,13 @@ int64_t jrg_os(int32_t op, const char *ap, int64_t an, const char *bp, int64_t b
             unsigned char *b = malloc(i > 0 ? (size_t)i : 1);
             char *h = jrg_alloc(i * 2 + 1, 1);
             if (!b) return -ENOMEM;
+#if defined(__ANDROID__)
+            arc4random_buf(b, (size_t)i);   // header Android baru punya `getentropy` di API 28; clang Termux menyasar 24
+#else
             for (int64_t k = 0; k < i; k += 256) {
                 if (getentropy(b + k, (size_t)(i - k < 256 ? i - k : 256)) != 0) { int e = errno; free(b); return -e; }
             }
+#endif
             for (int64_t k = 0; k < i; k++) { h[2 * k] = "0123456789abcdef"[b[k] >> 4]; h[2 * k + 1] = "0123456789abcdef"[b[k] & 15]; }
             free(b);
             jrg_os_teks(out, h, i * 2);

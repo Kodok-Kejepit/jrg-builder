@@ -1000,7 +1000,7 @@ impl Codegen {
         self.terminate(format!("br i1 {}, label %{}, label %{}", ci1, body_lbl, end_lbl));
 
         self.start_block(body_lbl);
-        self.loop_stack.push(LoopCtx { label: w.label.clone(), continue_bb: cond_lbl.clone(), break_bb: end_lbl.clone() });
+        self.loop_stack.push(LoopCtx { label: w.label.clone(), continue_bb: cond_lbl.clone(), break_bb: end_lbl.clone(), langkah: None });
         self.push_scope();
         self.badan_loop(&w.body)?;
         self.pop_scope();
@@ -1024,7 +1024,7 @@ impl Codegen {
         self.terminate(format!("br label %{}", body_lbl));
 
         self.start_block(body_lbl.clone());
-        self.loop_stack.push(LoopCtx { label: l.label.clone(), continue_bb: body_lbl.clone(), break_bb: end_lbl.clone() });
+        self.loop_stack.push(LoopCtx { label: l.label.clone(), continue_bb: body_lbl.clone(), break_bb: end_lbl.clone(), langkah: None });
         self.push_scope();
         self.badan_loop(&l.body)?;
         self.pop_scope();
@@ -1042,6 +1042,7 @@ impl Codegen {
                 self.push_scope();
                 if let Some(i) = init { self.codegen_stmt(i)?; }
                 let berlangkah = post.as_ref().and_then(|p| self.badan_berlangkah(p, body));
+                let langkah = berlangkah.as_ref().and(post.as_deref().cloned());
                 let (post, body) = match &berlangkah { Some(b) => (&None, b), None => (post, body) };
                 let gabung = cond.as_ref().and_then(|c| self.badan_bersyarat(c, body));
                 let (cond, body) = match &gabung { Some(b) => (&None, b), None => (cond, body) };
@@ -1061,7 +1062,7 @@ impl Codegen {
                 }
 
                 self.start_block(body_lbl);
-                self.loop_stack.push(LoopCtx { label: label.clone(), continue_bb: post_lbl.clone(), break_bb: end_lbl.clone() });
+                self.loop_stack.push(LoopCtx { label: label.clone(), continue_bb: post_lbl.clone(), break_bb: end_lbl.clone(), langkah });
                 self.push_scope();
                 self.badan_loop(body)?;
                 self.pop_scope();
@@ -1150,6 +1151,10 @@ impl Codegen {
     }
 
     pub(crate) fn codegen_continue(&mut self, c: &ContinueStmt) -> Result<(), String> {
+        if let Some(p) = self.find_loop(&c.label).and_then(|ctx| ctx.langkah.clone()) {
+            self.codegen_stmt(&p)?;
+            if self.terminated { return Ok(()); }
+        }
         self.reset_pembawa_dilompati(&c.label);
         let target = self.find_loop(&c.label).map(|ctx| ctx.continue_bb.clone());
         match target {

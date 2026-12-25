@@ -33,6 +33,8 @@ pub struct LoopCtx {
     pub label: Option<String>,
     pub continue_bb: String,
     pub break_bb: String,
+    /// Langkah `for` yang dipindah ke ujung badan (`badan_berlangkah`): `continue` menjalankannya dulu sebelum melompat.
+    pub langkah: Option<Stmt>,
 }
 
 /// Result accumulator threaded through an `if`/`else if`/`else` chain that is
