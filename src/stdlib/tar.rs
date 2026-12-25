@@ -228,6 +228,10 @@ mod tes {
         let mut o = satu(b"p", b"99 path=x\n", b'x');
         o.extend(satu(b"a", b"x", b'0'));
         assert!(galat(&tutup(o)).contains("tidak cocok"));
+        // Panjang sebesar `usize::MAX` di rekaman kedua: penjumlahan posisinya dulu meluap lalu panik (#1594).
+        let mut o = satu(b"p", format!("6 a=1\n{} b=2\n", usize::MAX).as_bytes(), b'x');
+        o.extend(satu(b"a", b"x", b'0'));
+        assert!(galat(&tutup(o)).contains("tidak cocok"));
         let mut o = satu(b"p", b"20 GNU.sparse.map=1\n", b'x');
         o.extend(satu(b"a", b"x", b'0'));
         assert!(galat(&tutup(o)).contains("sparse"));

@@ -3390,6 +3390,69 @@ pub fn main() {
         }
     }
 
+    /// Jatah fd habis: `accept` gagal seketika, dan loopnya dulu memutar CPU penuh (#1595). Linux memesan fd `accept` sebelum
+    /// menunggu, jadi programnya merebut fd itu selagi klien datang silih berganti; sesudah dilepas, pelayannya harus pulih.
+    #[test]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    fn jatah_fd_habis_tidak_memutar_cpu_di_dua_mesin() {
+        const HABISKAN: &str = r#"package main
+pub fn main() {
+  let r = dok::router_new()
+  dok::router_get(r, "/", |req| dok::text("pulih"))
+  spawn { dok::serve(r, PORT) }
+  time::sleep(1)
+  var isi = []
+  var penuh = false
+  loop {
+    match dok::udp_bind("127.0.0.1", 0) {
+      Ok(s) => { isi = isi + [s]; if penuh { break } }
+      Err(_) => { penuh = true }
+    }
+  }
+  wok("habis")
+  time::sleep(3)
+  for _, s in isi { dok::udp_close(s) }
+  time::sleep(60)
+}
+"#;
+        for vm in [false, true] {
+            let (mut anak, port, dir) = ulang_port(|port| {
+                let dir = std::env::temp_dir().join(format!("jrg-serve-fd-{}", port));
+                std::fs::create_dir_all(&dir).unwrap();
+                let berkas = dir.join("s.jrg");
+                std::fs::write(&berkas, HABISKAN.replace("PORT", &port.to_string())).unwrap();
+                let mut cmd = Command::new("sh");
+                cmd.args(["-c", "ulimit -n 64; exec \"$0\" \"$@\"", jrgc()]).arg(&berkas)
+                    .env("JRG_SOPAN", "1").env("JRG_STDOUT", "baris")
+                    .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
+                if vm { cmd.arg("--vm"); }
+                (Server(cmd.spawn().unwrap()), dir)
+            });
+            let mut keluar = anak.0.stdout.take().unwrap();
+            let habis = std::thread::spawn(move || { let mut b = [0u8; 5]; keluar.read_exact(&mut b).is_ok() });
+            let batas = Instant::now() + Duration::from_secs(20);
+            while !habis.is_finished() && Instant::now() < batas {
+                let _ = TcpStream::connect(("127.0.0.1", port));
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert!(habis.is_finished() && habis.join().unwrap(), "vm={}: jatah fd tidak pernah habis", vm);
+            // utime + stime (kolom 14 dan 15) dalam tik 10 md; nama proses di dalam kurung bisa berspasi.
+            let tik = || -> u64 {
+                let s = std::fs::read_to_string(format!("/proc/{}/stat", anak.0.id())).unwrap();
+                s.rsplit(')').next().unwrap().split_whitespace().skip(11).take(2).map(|x| x.parse::<u64>().unwrap()).sum()
+            };
+            std::thread::sleep(Duration::from_millis(200));
+            let awal = tik();
+            std::thread::sleep(Duration::from_secs(1));
+            let pakai = tik() - awal;
+            let jawab = minta(port, "GET", "/");
+            drop(anak);
+            let _ = std::fs::remove_dir_all(&dir);
+            assert!(pakai < 25, "vm={}: {} tik CPU dalam satu detik tanpa pekerjaan", vm, pakai);
+            assert_eq!(jawab.as_deref(), Some("pulih"), "vm={}: pelayan tidak pulih", vm);
+        }
+    }
+
     /// Klien `http::`: badan berpotongan (chunked) diurai, `http::unduh` mengikuti pengalihan ke berkas,
     /// dan jawaban bukan 2xx tidak menulis berkas — dua mesin, dari server lokal yang ditulis di sini.
     #[test]
