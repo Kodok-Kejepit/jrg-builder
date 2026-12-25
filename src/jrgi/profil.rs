@@ -7,7 +7,7 @@ use std::process::{Command, Stdio};
 
 use super::elf::Elf;
 use super::jalan::{folder_kerja, gdb_siap, perintah_gdb, Kerja};
-use super::Asal;
+use super::{json, Asal};
 use crate::kutip_inti::lolos_utuh;
 use crate::terjemah::pilih;
 
@@ -73,41 +73,73 @@ fn urut<K: Ord>(m: BTreeMap<K, u64>) -> Vec<(K, u64)> {
     v
 }
 
-/// Fungsi dihitung per nama dan asalnya, baris per tempatnya di sumber.
-fn laporan(e: &Elf, s: &Sampel, tempat: &Tempat) -> String {
-    let semua = s.di.values().sum::<u64>() + s.luar;
+/// Asal sampel: berkas sumbernya kalau gdb mengenalnya, selain itu jenis kodenya; `Luar` = pustaka bersama dan proses lain.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Dari { Berkas(String), Program, Runtime, Pustaka, TakBernama, Luar }
+
+/// Sampel per fungsi dan per baris sumber, terbanyak dulu.
+struct Hasil { semua: u64, fungsi: Vec<((String, Dari), u64)>, baris: Vec<((String, usize), u64)> }
+
+fn hitung(e: &Elf, s: &Sampel, tempat: &Tempat) -> Hasil {
     let (mut fungsi, mut baris) = (BTreeMap::new(), BTreeMap::new());
-    let nama_berkas = |b: &str| Path::new(b).file_name().unwrap_or_default().to_string_lossy().into_owned();
     for (ofs, n) in &s.di {
         let v = e.alamat(*ofs);
         let di_sumber = v.and_then(|v| tempat.get(&v));
-        let kunci = match (di_sumber, v.and_then(|v| e.di(v))) {
-            (Some((f, b, _)), _) => (f.clone(), nama_berkas(b)),
-            (None, Some(f)) => (f.nama.clone(), match super::asal(e, f) {
-                Asal::Program => pilih("program", "program"), Asal::Runtime => pilih("runtime JRG", "JRG runtime"), _ => pilih("pustaka Rust dan C", "Rust and C libraries"),
-            }.to_string()),
-            (None, None) => (pilih("<tanpa nama>", "<unnamed>").to_string(), String::new()),
+        let (nama, dari) = match (di_sumber, v.and_then(|v| e.di(v))) {
+            (Some((f, b, _)), _) => (f.as_str(), Dari::Berkas(b.clone())),
+            (None, Some(f)) => (f.nama.as_str(), match super::asal(e, f) { Asal::Program => Dari::Program, Asal::Runtime => Dari::Runtime, _ => Dari::Pustaka }),
+            (None, None) => ("", Dari::TakBernama),
         };
-        *fungsi.entry(kunci).or_insert(0) += n;
+        *fungsi.entry((crate::ruang_tipe::bersih(nama).into_owned(), dari)).or_insert(0) += n;
         if let Some((_, b, l)) = di_sumber { *baris.entry((b.clone(), *l)).or_insert(0) += n; }
     }
-    if s.luar > 0 { *fungsi.entry((pilih("<di luar biner>", "<outside the binary>").into(), pilih("pustaka sistem", "system libraries").into())).or_insert(0) += s.luar; }
-    let persen = |n: u64| format!("{:>6.1}%", n as f64 * 100.0 / semua as f64);
-    let mut h = format!("{} ({} {})\n", pilih("fungsi terpanas", "hottest functions"), semua, pilih("sampel", "samples"));
-    for ((f, dari), n) in urut(fungsi).iter().take(BANYAK) {
-        h.push_str(format!("  {}  {:<28}  {}", persen(*n), lolos_utuh(&crate::ruang_tipe::bersih(f)), lolos_utuh(dari)).trim_end());
-        h.push('\n');
+    if s.luar > 0 { fungsi.insert((String::new(), Dari::Luar), s.luar); }
+    Hasil { semua: s.di.values().sum::<u64>() + s.luar, fungsi: urut(fungsi), baris: urut(baris) }
+}
+
+fn baris_sumber(berkas: &str, n: usize) -> Option<String> {
+    std::fs::read_to_string(berkas).ok()?.lines().nth(n.wrapping_sub(1)).map(|l| l.trim().to_string())
+}
+
+fn sebagai_teks(h: &Hasil) -> String {
+    let nama_berkas = |b: &str| Path::new(b).file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let persen = |n: u64| format!("{:>6.1}%", n as f64 * 100.0 / h.semua as f64);
+    let mut s = format!("{} ({} {})\n", pilih("fungsi terpanas", "hottest functions"), h.semua, pilih("sampel", "samples"));
+    for ((f, dari), n) in h.fungsi.iter().take(BANYAK) {
+        let (f, dari) = match dari {
+            Dari::Berkas(b) => (f.as_str(), nama_berkas(b)),
+            Dari::Program => (f.as_str(), pilih("program", "program").into()),
+            Dari::Runtime => (f.as_str(), pilih("runtime JRG", "JRG runtime").into()),
+            Dari::Pustaka => (f.as_str(), pilih("pustaka Rust dan C", "Rust and C libraries").into()),
+            Dari::TakBernama => (pilih("<tanpa nama>", "<unnamed>"), String::new()),
+            Dari::Luar => (pilih("<di luar biner>", "<outside the binary>"), pilih("pustaka sistem", "system libraries").into()),
+        };
+        s.push_str(format!("  {}  {:<28}  {}", persen(*n), lolos_utuh(f), lolos_utuh(&dari)).trim_end());
+        s.push('\n');
     }
-    if !baris.is_empty() {
-        h.push_str(pilih("\nbaris terpanas\n", "\nhottest lines\n"));
-        for ((b, l), n) in urut(baris).iter().take(BANYAK) {
-            let isi = std::fs::read_to_string(b).ok().and_then(|t| t.lines().nth(l.wrapping_sub(1)).map(|x| x.trim().to_string())).unwrap_or_default();
-            h.push_str(&format!("  {}  {}\n", persen(*n), lolos_utuh(&format!("{}:{}", nama_berkas(b), l))));
-            if !isi.is_empty() { h.push_str(&format!("           | {}\n", lolos_utuh(&isi))); }
+    if !h.baris.is_empty() {
+        s.push_str(pilih("\nbaris terpanas\n", "\nhottest lines\n"));
+        for ((b, l), n) in h.baris.iter().take(BANYAK) {
+            s.push_str(&format!("  {}  {}\n", persen(*n), lolos_utuh(&format!("{}:{}", nama_berkas(b), l))));
+            if let Some(isi) = baris_sumber(b, *l).filter(|i| !i.is_empty()) { s.push_str(&format!("           | {}\n", lolos_utuh(&isi))); }
         }
     }
-    if semua < SEDIKIT { h.push_str(pilih("\nsampelnya sedikit, jadi persennya kasar; beri program kerja yang lebih lama\n", "\nthere are few samples, so the percentages are rough; give the program more work\n")); }
-    h
+    if h.semua < SEDIKIT { s.push_str(pilih("\nsampelnya sedikit, jadi persennya kasar; beri program kerja yang lebih lama\n", "\nthere are few samples, so the percentages are rough; give the program more work\n")); }
+    s
+}
+
+/// Semua fungsi dan baris, bukan cuma sepuluh: penyaringnya milik alat yang membaca.
+fn sebagai_json(h: &Hasil, kode: i32, info_debug: bool) -> String {
+    let fungsi: Vec<String> = h.fungsi.iter().map(|((f, dari), n)| {
+        let (asal, berkas) = match dari {
+            Dari::Berkas(b) => ("program", json(b)), Dari::Program => ("program", "null".into()), Dari::Runtime => ("runtime", "null".into()),
+            Dari::Pustaka => ("pustaka", "null".into()), Dari::TakBernama => ("tak_bernama", "null".into()), Dari::Luar => ("luar", "null".into()),
+        };
+        format!("{{\"nama\":{},\"asal\":\"{}\",\"berkas\":{},\"sampel\":{}}}", if f.is_empty() { "null".into() } else { json(f) }, asal, berkas, n)
+    }).collect();
+    let baris: Vec<String> = h.baris.iter().map(|((b, l), n)| format!("{{\"berkas\":{},\"baris\":{},\"sumber\":{},\"sampel\":{}}}",
+        json(b), l, baris_sumber(b, *l).map_or("null".into(), |i| json(&i)), n)).collect();
+    format!("{{\"kode\":{},\"sampel\":{},\"info_debug\":{},\"fungsi\":[{}],\"baris\":[{}]}}", kode, h.semua, info_debug, fungsi.join(","), baris.join(","))
 }
 
 /// `perf` yang benar-benar boleh merekam di mesin ini; dicoba dulu supaya galatnya tidak bercampur keluaran program.
@@ -125,7 +157,8 @@ fn perf_siap(kerja: &Kerja) -> Result<OsString, String> {
     Ok(perf)
 }
 
-pub(super) fn profil(app: &Path, argumen: &[String]) -> Result<i32, String> {
+/// `ke_json`: satu baris terakhir di stderr; stdout tetap milik program.
+pub(super) fn profil(app: &Path, argumen: &[String], ke_json: bool) -> Result<i32, String> {
     let isi = super::muat(app)?;
     let l = super::periksa(&isi)?;
     if !l.ada_simbol { return Err("tabel simbol biner ini sudah dibuang (`--strip`), jadi nama fungsinya tidak bisa dibaca".into()); }
@@ -145,14 +178,18 @@ pub(super) fn profil(app: &Path, argumen: &[String]) -> Result<i32, String> {
     let s = baca_perf(&String::from_utf8_lossy(&o.stdout), &app.to_string_lossy());
     if s.di.is_empty() && s.luar == 0 { return Err("program ini selesai sebelum sempat disampel; beri kerja yang lebih lama".into()); }
     let tempat = match &gdb { Some(g) => tanya_gdb(g, &kerja, &app, s.di.keys().filter_map(|o| e.alamat(*o)))?, None => Tempat::new() };
-    eprint!("\n{}", laporan(&e, &s, &tempat));
+    let h = hitung(&e, &s, &tempat);
+    #[allow(unused_mut)]
+    let mut kode = st.code().unwrap_or(1);
+    #[cfg(unix)]
+    if let Some(s) = std::os::unix::process::ExitStatusExt::signal(&st) { kode = 128 + s; }
+    if ke_json { eprintln!("\n{}", sebagai_json(&h, kode, gdb.is_some())); return Ok(kode); }
+    eprint!("\n{}", sebagai_teks(&h));
     if gdb.is_none() {
         eprintln!("{}", pilih("\nbaris sumbernya tidak ada: biner ini tanpa info debug JRG (bangun dengan `--emit-llvm -g -O3`)",
             "\nno source lines: this binary has no JRG debug info (build with `--emit-llvm -g -O3`)"));
     }
-    #[cfg(unix)]
-    if let Some(s) = std::os::unix::process::ExitStatusExt::signal(&st) { return Ok(128 + s); }
-    Ok(st.code().unwrap_or(1))
+    Ok(kode)
 }
 
 /// Ctrl-C selama merekam menghentikan program dan perf, bukan `jrgi`: server tidak punya cara lain untuk selesai.

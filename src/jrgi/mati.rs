@@ -5,7 +5,8 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 use super::elf::{angka, RUSAK};
-use super::jalan::{baca_rekaman, folder_kerja, gdb_siap, perintah_gdb, sebagai_teks, sumber, Bingkai};
+use super::jalan::{baca_rekaman, folder_kerja, gdb_siap, perintah_gdb, sebagai_json, sebagai_teks, sumber, Bingkai};
+use super::json;
 use crate::kutip_inti::lolos_utuh;
 use crate::terjemah::pilih;
 
@@ -96,6 +97,15 @@ fn nama_sinyal(n: u32) -> &'static str {
         24 => " (SIGXCPU)", 25 => " (SIGXFSZ)", 31 => " (SIGSYS)", _ => "" }
 }
 
+/// `jejak`: `None` = biner tanpa info debug JRG. `berubah`: sumbernya lebih baru dari binernya.
+fn laporan_json(c: &Core, sama: Option<bool>, jejak: Option<(String, bool, bool)>) -> String {
+    let nama = nama_sinyal(c.sinyal).trim_matches([' ', '(', ')']);
+    let (jejak, terpotong, berubah) = jejak.unwrap_or(("null".into(), false, false));
+    format!("{{\"sinyal\":{},\"nama\":{},\"alamat\":{},\"dikirim\":{},\"cocok\":{},\"jejak\":{},\"terpotong\":{},\"sumber_berubah\":{}}}\n",
+        c.sinyal, if nama.is_empty() { "null".into() } else { json(nama) }, c.alamat.map_or("null".into(), |a| json(&format!("0x{:x}", a))),
+        c.dikirim, sama.map_or("null", |_| "true"), jejak, terpotong, berubah)
+}
+
 fn alasan(c: &Core) -> String {
     let mut s = format!("{} {}{}", pilih("program mati oleh sinyal", "the program was killed by signal"), c.sinyal, nama_sinyal(c.sinyal));
     if let Some(a) = c.alamat { s.push_str(&format!("{} 0x{:x}", pilih(": menyentuh memori yang bukan haknya di", ": it touched memory it may not use at"), a)); }
@@ -104,7 +114,7 @@ fn alasan(c: &Core) -> String {
     s
 }
 
-pub(super) fn mati(app: &Path, core: &Path) -> Result<(), String> {
+pub(super) fn mati(app: &Path, core: &Path, ke_json: bool) -> Result<(), String> {
     let isi = super::muat(app)?;
     let l = super::periksa(&isi)?;
     super::berkas_biasa(core)?;
@@ -113,8 +123,9 @@ pub(super) fn mati(app: &Path, core: &Path) -> Result<(), String> {
     let sama = cocok(&c, &isi);
     // Biner lain menghasilkan jejak dan nilai karangan, jadi ditolak.
     if sama == Some(false) { return Err("core ini bukan dari biner itu: binernya lain, atau sudah dibangun ulang sesudah programnya mati".into()); }
-    crate::host::tulis(&alasan(&c));
-    if sama.is_none() { crate::host::tulis(pilih("core ini tidak menyimpan kepala binernya, jadi tidak bisa dipastikan keduanya cocok\n", "this core does not contain the binary's header, so it cannot be confirmed that the two match\n")); }
+    if ke_json && l.versi.is_none() { crate::host::tulis(&laporan_json(&c, sama, None)); return Ok(()); }
+    if !ke_json { crate::host::tulis(&alasan(&c)); }
+    if sama.is_none() && !ke_json { crate::host::tulis(pilih("core ini tidak menyimpan kepala binernya, jadi tidak bisa dipastikan keduanya cocok\n", "this core does not contain the binary's header, so it cannot be confirmed that the two match\n")); }
     if l.versi.is_none() {
         crate::host::tulis(pilih("jejaknya tidak bisa dibaca: biner ini tanpa info debug JRG (bangun dengan `--emit-llvm -g`)\n",
             "no trace: this binary has no JRG debug info (build with `--emit-llvm -g`)\n"));
@@ -134,7 +145,12 @@ pub(super) fn mati(app: &Path, core: &Path) -> Result<(), String> {
     // Sumber yang lebih baru dari binernya tidak dipakai: barisnya sudah bergeser.
     let umur = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
     let basi = |b: &Bingkai| umur(Path::new(&b.berkas)).is_some_and(|s| umur(app).is_none_or(|a| s > a));
-    crate::host::tulis(&format!("\n{}", sebagai_teks(g, r.terpotong, &|b| if basi(b) { None } else { sumber(b) })));
+    let isi_sumber = |b: &Bingkai| if basi(b) { None } else { sumber(b) };
+    if ke_json {
+        crate::host::tulis(&laporan_json(&c, sama, Some((sebagai_json(g, &isi_sumber), r.terpotong, g.iter().any(basi)))));
+        return Ok(());
+    }
+    crate::host::tulis(&format!("\n{}", sebagai_teks(g, r.terpotong, &isi_sumber)));
     if g.iter().any(basi) {
         crate::host::tulis(pilih("\nsumbernya berubah sesudah biner ini dibangun, jadi baris dan variabel lokalnya tidak ditampilkan, cuma parameter\n",
             "\nthe source changed after this binary was built, so source lines and local variables are not shown, only parameters\n"));

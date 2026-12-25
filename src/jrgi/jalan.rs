@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use super::json;
 use crate::kutip_inti::lolos_utuh;
 use crate::lexer::{SourceFile, TokenKind as T};
 use crate::terjemah::{pilih, t};
@@ -137,6 +138,21 @@ pub(super) fn sebagai_teks(g: &[Bingkai], terpotong: bool, sumber: &dyn Fn(&Bing
     s
 }
 
+/// Jejak yang sama untuk alat lain; `nilai` dan `sumber` yang tidak terbaca = `null`.
+pub(super) fn sebagai_json(g: &[Bingkai], sumber: &dyn Fn(&Bingkai) -> Option<String>) -> String {
+    let bingkai: Vec<String> = g.iter().map(|b| {
+        let isi = sumber(b);
+        let variabel: Vec<String> = saring(b, isi.as_deref().and_then(Sumber::baca).as_ref()).iter().map(|v| {
+            let nilai = if v.nilai == "?" { "null".into() } else { json(&crate::ruang_tipe::bersih(&v.nilai)) };
+            format!("{{\"nama\":{},\"nilai\":{}}}", json(&v.nama), nilai)
+        }).collect();
+        let baris = isi.as_deref().and_then(|t| t.lines().nth(b.baris.wrapping_sub(1))).map_or("null".into(), |l| json(l.trim()));
+        format!("{{\"fungsi\":{},\"berkas\":{},\"baris\":{},\"sumber\":{},\"variabel\":[{}]}}",
+            json(&crate::ruang_tipe::bersih(&b.fungsi)), json(&b.berkas), b.baris, baris, variabel.join(","))
+    }).collect();
+    format!("[{}]", bingkai.join(","))
+}
+
 /// Folder kerja sementara milik sendiri; hilang saat selesai, juga lewat galat.
 pub(super) struct Kerja(pub PathBuf);
 impl Drop for Kerja { fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); } }
@@ -206,7 +222,8 @@ impl Siap {
     }
 }
 
-pub(super) fn jalan(berkas: &Path, argumen: &[String]) -> Result<i32, String> {
+/// `ke_json`: satu baris terakhir di stderr, juga kalau programnya berhasil; stdout tetap milik program.
+pub(super) fn jalan(berkas: &Path, argumen: &[String], ke_json: bool) -> Result<i32, String> {
     let siap = match siapkan(berkas) { Ok(s) => s, Err(e) => return e };
     let lapor = siap.kerja.0.join("lapor");
     let st = siap.perintah(argumen).env("JRGI_LAPOR", &lapor).status()
@@ -216,6 +233,12 @@ pub(super) fn jalan(berkas: &Path, argumen: &[String]) -> Result<i32, String> {
         let sebab = r.galat.map_or(String::new(), |g| format!(" ({})", lolos_utuh(&g)));
         return Err(if r.mulai { format!("gdb tidak bisa menjalankan programnya sampai selesai{}", sebab) }
             else { format!("gdb berhenti sebelum programnya mulai (kode {})", st.code().unwrap_or(-1)) });
+    }
+    if ke_json {
+        let angka = |x: Option<i32>| x.map_or("null".into(), |x| x.to_string());
+        let gagal: Vec<String> = r.gagal.iter().map(|g| sebagai_json(g, &sumber)).collect();
+        eprintln!("\n{{\"kode\":{},\"sinyal\":{},\"gagal\":[{}],\"terpotong\":{}}}", angka(r.kode), angka(r.sinyal), gagal.join(","), r.terpotong);
+        return Ok(r.sinyal.map_or(r.kode.unwrap_or(1), |s| 128 + s));
     }
     if let Some(s) = r.sinyal {
         eprintln!("jrgi: {}", t(&format!("program dihentikan sinyal {} sebelum selesai", s)));

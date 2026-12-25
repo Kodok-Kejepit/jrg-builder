@@ -1,6 +1,15 @@
 // tests/jrgi.rs — perintah `jrgi` atas biner `--emit-llvm` sungguhan.
 
 mod bersama;
+
+/// Baris terakhir sebuah keluaran, dan itu harus JSON yang sah.
+fn json_akhir(b: &[u8]) -> String {
+    let s = String::from_utf8_lossy(b);
+    let j = s.lines().last().unwrap_or_default().to_string();
+    assert!(jrgc::json_inti::urai(&j).is_ok(), "bukan JSON: {}", s);
+    j
+}
+
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -114,8 +123,20 @@ fn jalan_menjelaskan_kegagalan() {
     // Belum berisi di titik gagalnya: tidak ditampilkan.
     assert!(!jejak.contains("\n    isi = ") && !jejak.contains("\n    salah = "), "{}", galat);
 
+    let berjson = |arg: &[&str]| Command::new("timeout").args(["-k", "5", "90", env!("CARGO_BIN_EXE_jrgi"), "jalan", "--json"]).args(arg).output().unwrap();
+    let o = berjson(&[d.join("p.jrg").to_str().unwrap(), "--", "dua kata"]);
+    let j = json_akhir(&o.stderr);
+    assert_eq!((o.status.code(), String::from_utf8_lossy(&o.stdout).as_ref()), (Some(1), "dulu dua kata true\n"), "{}", teks(&o));
+    for ada in ["{\"kode\":1,\"sinyal\":null,\"gagal\":[[{\"fungsi\":\"ambil\",\"berkas\":\"", "/p.jrg\",\"baris\":11,\"sumber\":\"let isi = daftar[ke]\",\"variabel\":[",
+                "{\"nama\":\"nama\",\"nilai\":\"\\\"Budi\\\"\"}", "{\"nama\":\"bentuk\",\"nilai\":\"Kotak(7)\"}", "\"terpotong\":false}"] {
+        assert!(j.contains(ada), "`{}` tidak ada: {}", ada, j);
+    }
+    assert!(!j.contains("\"nama\":\"isi\"") && !j.contains("\"nama\":\"salah\""), "{}", j);
+
     let o = jalan("q.jrg", "package main\nfn beres() { wok(\"beres\") }\npub fn main() {\n    defer beres()\n    exit(3)\n}\n", &[]);
     assert_eq!((o.status.code(), teks(&o).contains("jejak")), (Some(3), false), "{}", teks(&o));
+    let o = berjson(&[d.join("q.jrg").to_str().unwrap()]);
+    assert_eq!((o.status.code(), json_akhir(&o.stderr).as_str()), (Some(3), "{\"kode\":3,\"sinyal\":null,\"gagal\":[],\"terpotong\":false}"));
     // Nama yang diikat pola tampil dengan isinya; yang membayangi di blok dalam menang.
     let o = jalan("s.jrg", "package main\nenum E { A(int), B }\npub fn main() {\n    let e = E::A(9)\n    let b = 1\n    match e {\n        E::A(z) => {\n\
         \x20           let b = 0\n            wok(z / b)\n        }\n        E::B => wok(b)\n    }\n}\n", &[]);
@@ -211,6 +232,15 @@ fn mati_membedah_core() {
     }
     assert!(!s.contains("Budi") && !s.contains("tidak bisa dipastikan"), "{}", s);
 
+    let berjson = |app: &Path, core: &Path| Command::new("timeout").args(["-k", "5", "90", env!("CARGO_BIN_EXE_jrgi"), "mati", "--json"]).arg(app).arg(core).output().unwrap();
+    let o = berjson(&app, &core);
+    let j = json_akhir(&o.stdout);
+    assert!(o.status.success() && o.stdout.iter().filter(|b| **b == b'\n').count() == 1, "{}", teks(&o));
+    for ada in ["{\"sinyal\":6,\"nama\":\"SIGABRT\",\"alamat\":null,", "\"cocok\":true,\"jejak\":[{\"fungsi\":\"rusak\",", "\"baris\":9,\"sumber\":\"abort()\",",
+                "{\"nama\":\"xs\",\"nilai\":\"[4, 5]\"}", "\"sumber_berubah\":false}"] {
+        assert!(j.contains(ada), "`{}` tidak ada: {}", ada, j);
+    }
+
     // Biner yang sama kodenya tapi beda satu angka: core lama tidak boleh dijelaskan dengannya.
     std::fs::write(&sumber, isi.replace("rusak(7", "rusak(8")).unwrap();
     let lain = bangun("lain", &["-g"]);
@@ -219,11 +249,17 @@ fn mati_membedah_core() {
     // Sumbernya sekarang lebih baru dari `app`: barisnya tidak dipercaya, parameternya masih.
     let s = teks(&mati(&app, &core));
     assert!(s.contains("  rusak  p.jrg:9\n    n = 7\n") && !s.contains("nama = ") && s.contains("sumbernya berubah"), "{}", s);
+    let j = json_akhir(&berjson(&app, &core).stdout);
+    assert!(j.contains("\"sumber\":null,") && j.contains("\"sumber_berubah\":true}") && !j.contains("\"nilai\":\"11\""), "{}", j);
+    let o = berjson(&lain, &core);
+    assert!(o.status.code() == Some(1) && o.stdout.is_empty(), "{}", teks(&o));
     let o = mati(&app, &sumber);
     assert!(o.status.code() == Some(1) && teks(&o).contains("bukan core dump"), "{}", teks(&o));
     // Tanpa `-g`: alasannya tetap dijawab, jejaknya disebut tidak ada.
     let polos = bangun("polos", &[]);
-    let s = teks(&mati(&polos, &core_dari(&polos)));
+    let inti = core_dari(&polos);
+    assert!(json_akhir(&berjson(&polos, &inti).stdout).contains("\"jejak\":null,"));
+    let s = teks(&mati(&polos, &inti));
     assert!(s.contains("sinyal 6 (SIGABRT)") && s.contains("tanpa info debug JRG") && !s.contains("rusak"), "{}", s);
     let _ = std::fs::remove_dir_all(&d);
 }
@@ -259,6 +295,15 @@ fn profil_menunjuk_yang_terpanas() {
         if opsi.is_empty() { assert!(b.is_empty() && galat.contains("tanpa info debug JRG"), "{}", galat); }
         else { assert!(f.contains("berat") && b.ends_with("p.jrg:4") && persen(&b) > 80.0, "{}", galat); }
     }
+    let o = Command::new("timeout").args(["-k", "5", "120", env!("CARGO_BIN_EXE_jrgi"), "profil", "--json"]).arg(d.join("cepat")).output().unwrap();
+    let j = json_akhir(&o.stderr);
+    assert_eq!((o.status.code(), String::from_utf8_lossy(&o.stdout).as_ref()), (Some(3), "true true\n"), "{}", j);
+    let sampel = |s: &str| s.split("\"sampel\":").nth(1).and_then(|x| x.split([',', '}']).next()?.parse::<u64>().ok()).unwrap_or_else(|| panic!("{}", j));
+    let (fungsi, baris) = j.split_once("\"baris\":[").unwrap();
+    assert!(j.starts_with("{\"kode\":3,") && j.contains("\"info_debug\":true,\"fungsi\":[{\"nama\":\"berat\",\"asal\":\"program\",\"berkas\":\"/"), "{}", j);
+    assert!(baris.split('}').next().is_some_and(|b| b.contains("/p.jrg\",\"baris\":4,\"sumber\":\"for i in 0..n")), "{}", j);
+    // Tiap sampel terhitung sekali: jumlah per fungsi sama dengan totalnya.
+    assert_eq!(fungsi.split("{\"nama\"").skip(1).map(sampel).sum::<u64>(), sampel(&j), "{}", j);
     // Server tidak pernah selesai sendiri: Ctrl-C (ke seluruh kelompok proses, seperti terminal) tetap menampilkan hasilnya.
     std::fs::write(&sumber, "package main\npub fn main() {\n    var i = 0\n    while true { i = (i * 31 + 7) % 1000003 }\n}\n").unwrap();
     let app = d.join("server");

@@ -51,6 +51,9 @@ enum Perintah {
     #[command(visible_alias = "run")]
     Jalan {
         berkas: std::path::PathBuf,
+        /// Jawaban sebagai JSON: baris terakhir di stderr, karena stdout milik programnya
+        #[arg(long)]
+        json: bool,
         /// Argumen untuk programnya, sesudah `--`
         #[arg(last = true)]
         argumen: Vec<String>,
@@ -62,11 +65,17 @@ enum Perintah {
         berkas: std::path::PathBuf,
         /// Berkas core dump-nya
         core: std::path::PathBuf,
+        /// Jawaban sebagai JSON
+        #[arg(long)]
+        json: bool,
     },
     /// Jalankan biner dan tampilkan fungsi dan baris JRG yang paling banyak memakan waktu (butuh perf)
     #[command(visible_alias = "profile")]
     Profil {
         berkas: std::path::PathBuf,
+        /// Jawaban sebagai JSON: baris terakhir di stderr, karena stdout milik programnya
+        #[arg(long)]
+        json: bool,
         /// Argumen untuk programnya, sesudah `--`
         #[arg(last = true)]
         argumen: Vec<String>,
@@ -92,12 +101,12 @@ pub fn utama(argumen: Vec<String>) {
             },
             #[cfg(not(unix))]
             Perintah::Debug { .. } => Err("`jrgi debug` belum ada di Windows".into()),
-            Perintah::Mati { berkas, core } => mati::mati(&berkas, &core).map(|_| String::new()),
-            Perintah::Profil { berkas, argumen } => match profil::profil(&berkas, &argumen) {
+            Perintah::Mati { berkas, core, json } => mati::mati(&berkas, &core, json).map(|_| String::new()),
+            Perintah::Profil { berkas, json, argumen } => match profil::profil(&berkas, &argumen, json) {
                 Ok(kode) => crate::host::keluar(kode),
                 Err(e) => Err(e),
             },
-            Perintah::Jalan { berkas, argumen } => match jalan::jalan(&berkas, &argumen) {
+            Perintah::Jalan { berkas, json, argumen } => match jalan::jalan(&berkas, &argumen, json) {
                 Ok(kode) => crate::host::keluar(kode),
                 Err(e) => Err(e),
             },

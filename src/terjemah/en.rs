@@ -3055,6 +3055,8 @@ pub(crate) static TABEL: &[(&str, &str)] = &[
      "What is in a binary from `--emit-llvm`: size per part and per origin, largest functions, debug info"),
     ("Jawaban sebagai JSON",
      "Answer as JSON"),
+    ("Jawaban sebagai JSON: baris terakhir di stderr, karena stdout milik programnya",
+     "Answer as JSON: the last line on stderr, because stdout belongs to the program"),
     ("Semua fungsi, bukan cuma sepuluh yang terbesar",
      "All functions, not only the ten largest"),
     ("Bahasa pesan untuk jalan ini: en|id",
