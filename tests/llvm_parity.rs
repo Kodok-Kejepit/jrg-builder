@@ -1061,6 +1061,49 @@ fn info_debug_nilainya_dibaca_gdb() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Nama yang lahir di sebuah blok, kepala `for`, atau lengan `match` cuma terlihat gdb di dalamnya, dan yang membayangi menang.
+#[test]
+fn info_debug_mengenal_cakupan_blok() {
+    if !ada_clang() || !Command::new("gdb").arg("--version").output().is_ok_and(|o| o.status.success()) {
+        eprintln!("lewati: clang/gdb tidak ada"); return;
+    }
+    let dir = dir_uji("debug-blok");
+    let file = dir.join("p.jrg");
+    let sumber = "package main\nenum E { A(int), B }\nfn coba(n: int, e: E) -> int {\n    let x = 1\n    if n > 0 {\n        let x = 2.5\n        \
+        wok(\"satu\", x)\n    }\n    for i in 0..1 {\n        let y = i + 40\n        wok(\"dua\", y)\n    }\n    match e {\n        \
+        E::A(z) => {\n            wok(\"tiga\", z)\n        }\n        E::B => wok(\"b\")\n    }\n    wok(\"empat\", x)\n    return x\n}\n\
+        pub fn main() { wok(coba(3, E::A(9))) }\n";
+    std::fs::write(&file, sumber).expect("tulis sumber");
+    let bin = dir.join("p.bin");
+    let o = Command::new(jrgc()).arg(&file).args(["--emit-llvm", "-g", "-o"]).arg(&bin).output().expect("jrgc");
+    assert!(String::from_utf8_lossy(&o.stdout).contains("satu 2.5\ndua 40\ntiga 9\nempat 1\n1"), "{:?}", o);
+    // Kosong = gdb tidak mengenal namanya di sana.
+    let harap = [("satu", ["2.5", "", "", "", "3"]), ("dua", ["1", "0", "40", "", "3"]), ("tiga", ["1", "", "", "9", "3"]), ("empat", ["1", "", "", "", "3"])];
+    let mut c = Command::new("gdb");
+    c.args(["-nx", "-batch", "-ex", "set pagination off"]);
+    for (kata, _) in &harap {
+        let b = sumber.lines().position(|l| l.contains(&format!("\"{}\"", kata))).unwrap() + 1;
+        c.args(["-ex", &format!("break p.jrg:{}", b)]);
+    }
+    c.args(["-ex", "run"]);
+    for (kata, _) in &harap {
+        for nama in ["x", "i", "y", "z", "n"] { c.args(["-ex", &format!("echo \\n#{}.{}=", kata, nama), "-ex", &format!("output {}", nama)]); }
+        c.args(["-ex", "echo \\n", "-ex", "continue"]);
+    }
+    let o = c.arg(&bin).env("DEBUGINFOD_URLS", "").env("LC_ALL", "C.UTF-8").output().expect("gdb");
+    let teks = String::from_utf8_lossy(&o.stdout).into_owned();
+    let mut beda = Vec::new();
+    for (kata, isi) in &harap {
+        for (nama, h) in ["x", "i", "y", "z", "n"].iter().zip(isi) {
+            let awal = format!("#{}.{}=", kata, nama);
+            let d = teks.lines().find_map(|l| l.strip_prefix(awal.as_str())).unwrap_or("<tidak ada>");
+            if d != *h { beda.push(format!("{}{} (harusnya `{}`)", awal, d, h)); }
+        }
+    }
+    assert!(beda.is_empty(), "{:#?}\n{}\n{}", beda, teks, String::from_utf8_lossy(&o.stderr));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 const SUMBER_GDB: &str = r#"package main
 struct Titik { pub aktif: bool, pub x: int, pub y: float }
 enum Bentuk { Kosong, Lingkar(int), Kotak { lebar: int } }

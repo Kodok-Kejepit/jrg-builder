@@ -199,6 +199,9 @@ pub struct Codegen {
     /// `-g`: jenis tiap variabel, urut nomornya di penanda, dan kebalikannya.
     debug_jenis: Vec<JrgType>,
     debug_nomor: HashMap<JrgType, usize>,
+    /// `-g`: rentang sumber tiap blok (berkas, awal, akhir), dan lengan yang namanya sedang diikat.
+    debug_blok: std::collections::BTreeSet<(u32, u32, u32)>,
+    pub(crate) debug_lengan: Option<Span>,
     pub(crate) debug_arg: Option<usize>,
     /// Memo jumlah karakter per fungsi (`jumlah_karakter`): tempat ptr, panjang, jumlah di blok masuk.
     pub(crate) memo_teks_lokal: Option<(String, String, String)>,
@@ -548,6 +551,8 @@ impl Codegen {
             debug_kepala: String::new(),
             debug_jenis: Vec::new(),
             debug_nomor: HashMap::new(),
+            debug_blok: Default::default(),
+            debug_lengan: None,
             debug_arg: None,
             memo_teks_lokal: None,
             kursor_teks_lokal: None,
@@ -788,12 +793,26 @@ impl Codegen {
         self.isi_var(nama, ty, arg).map_or(String::new(), |v| super::debug::var(&v))
     }
 
+    /// `-g`: nama yang lahir di `sp` cuma terlihat di sana. Benar kalau dicatat; blok buatan parser yang mulai di awal
+    /// pernyataannya sendiri dilewati, supaya nama yang diikat pernyataan itu tidak ikut terkurung.
+    pub(crate) fn catat_blok(&mut self, sp: Span) -> bool {
+        if !self.options.debug || Some(self.unit_kini) == self.unit_lapis || sp.hi.0 <= sp.lo.0 { return false; }
+        self.debug_blok.insert((self.unit_berkas.get(self.unit_kini).copied().unwrap_or(0), sp.lo.0, sp.hi.0));
+        true
+    }
+
+    /// `-g`: seperti `catat_blok` untuk lengan `match`/`select`; hasilnya tempat nama-nama yang diikat polanya.
+    pub(crate) fn catat_lengan(&mut self, sp: Span) -> Option<Span> {
+        let dalam = self.span_kini.is_some_and(|s| s.lo.0 < sp.lo.0 && sp.hi.0 <= s.hi.0);
+        (dalam && self.catat_blok(sp)).then_some(sp)
+    }
+
     fn isi_var<'a>(&mut self, nama: &'a str, ty: &JrgType, arg: Option<usize>) -> Option<super::debug::Var<'a>> {
         if !self.options.debug || Some(self.unit_kini) == self.unit_lapis || nama == "_"
             || nama.starts_with('$') || nama.starts_with("__") || nama.starts_with("_arg") { return None; }
         if self.types.sizeof(ty) == 0 { return None; }
         // Parameter dan tangkapan diikat sebelum badannya diturunkan: tempatnya kepala fungsi, bukan `span_kini`.
-        let tempat = self.span_kini.filter(|s| arg.is_none() && s.hi.0 > s.lo.0)
+        let tempat = self.debug_lengan.or(self.span_kini).filter(|s| arg.is_none() && s.hi.0 > s.lo.0)
             .map(|s| (s.lo.0, self.unit_berkas.get(self.unit_kini).copied().unwrap_or(0)));
         let jenis = match self.debug_nomor.get(ty) {
             Some(n) => *n,
@@ -1501,6 +1520,7 @@ impl Codegen {
             }
         }
         if !self.debug_jenis.is_empty() { out.push_str(&super::debug_jenis::tabel(&self.types, &self.debug_jenis)); }
+        for (berkas, lo, hi) in &self.debug_blok { out.push_str(&super::debug::blok(*berkas, *lo, *hi)); }
         // `var` tingkat modul SESUDAH definisi tipe: `@gv.G = global %"V" …` butuh `%"V"` sudah dikenal.
         for b in &self.var_global_baris {
             out.push_str(b);

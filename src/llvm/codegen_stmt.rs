@@ -52,7 +52,7 @@ impl Codegen {
             Stmt::If(i) => self.codegen_if(i),
             Stmt::While(w) => self.codegen_while(w),
             Stmt::Loop(l) => self.codegen_loop(l),
-            Stmt::For(f) => self.codegen_for(f),
+            Stmt::For(f) => { self.catat_blok(f.span()); self.codegen_for(f) }
             Stmt::Match(m) => { self.codegen_match_stmt(m)?; Ok(()) }
             Stmt::Return(r) => self.codegen_return(r),
             Stmt::Break(b) => self.codegen_break(b),
@@ -68,6 +68,7 @@ impl Codegen {
     }
 
     pub fn codegen_stmt_block(&mut self, block: &Block) -> Result<(), String> {
+        self.catat_blok(block.span);
         self.hoist_fn_bersarang(block);
         let r = (|cg: &mut Self| {
             let mut lepas = Vec::new();

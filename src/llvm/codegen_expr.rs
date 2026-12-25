@@ -196,6 +196,7 @@ impl Codegen {
     }
 
     pub fn codegen_block_expr(&mut self, block: &Block, expected: Option<&JrgType>) -> Result<Val, String> {
+        self.catat_blok(block.span);
         self.push_scope();
         // Fungsi bernama di blok diangkat seperti di badan fungsi (`codegen_stmt_block`).
         self.hoist_fn_bersarang(block);

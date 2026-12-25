@@ -15,6 +15,8 @@ const TANDA: &str = " ;@";
 /// Variabel: di ujung baris yang melahirkan tempatnya, atau baris sendiri di kepala untuk yang tempatnya register masuk.
 const VAR: &str = " ;$";
 const KEPALA_VAR: &str = "; jrg-var ";
+/// Rentang sumber sebuah blok: nama yang lahir di dalamnya tidak terlihat di luarnya.
+const KEPALA_BLOK: &str = "; jrg-blok ";
 /// Slot buatan `isi_debug` yang memegang alamat kotak heap sebuah variabel.
 const SLOT: &str = "%jrg.dbg.";
 /// Nomor metadata pertama: jauh di atas nomor yang dipakai codegen (`!prof`).
@@ -38,6 +40,30 @@ pub(crate) fn var(v: &Var) -> String {
 
 pub(crate) fn var_kepala(reg: &str, v: &Var) -> String { format!("{}{}{}\n", KEPALA_VAR, reg, var(v)) }
 
+pub(crate) fn blok(berkas: u32, lo: u32, hi: u32) -> String { format!("{}{} {} {}\n", KEPALA_BLOK, berkas, lo, hi) }
+
+/// Blok sebuah berkas, urut awalnya (yang luar dulu), masing-masing dengan induknya. Yang bersilangan dibuang.
+fn susun_blok(mut isi: Vec<(u32, u32)>) -> Vec<(u32, u32, Option<usize>)> {
+    isi.sort_by_key(|(lo, hi)| (*lo, std::cmp::Reverse(*hi)));
+    isi.dedup();
+    let mut h: Vec<(u32, u32, Option<usize>)> = Vec::new();
+    for (lo, hi) in isi {
+        let induk = terdalam(&h, h.len(), lo);
+        if induk.is_none_or(|i| hi <= h[i].1) { h.push((lo, hi, induk)); }
+    }
+    h
+}
+
+/// Blok terdalam di antara `n` pertama yang memuat posisi `lo`.
+fn terdalam(blok: &[(u32, u32, Option<usize>)], n: usize, lo: u32) -> Option<usize> {
+    let mut i = n.checked_sub(1);
+    while let Some(k) = i {
+        if lo < blok[k].1 { return Some(k); }
+        i = blok[k].2;
+    }
+    None
+}
+
 /// Pisahkan penanda variabel dari ujung sebuah baris (sesudah tanda posisinya dibuang).
 fn pisah_var(baris: &str) -> (&str, Option<&str>) {
     match baris.rfind(VAR) { Some(i) if baris[i..].matches('\t').count() == 4 => (&baris[..i], Some(&baris[i + VAR.len()..])), _ => (baris, None) }
@@ -60,6 +86,11 @@ struct Info<'a> {
     /// Tabel jenis dari codegen (`debug_jenis::tabel`), dan simpul yang sudah dibuat.
     tabel: Vec<&'a str>,
     jenis: HashMap<usize, usize>,
+    /// Blok tiap berkas (`susun_blok`), dan simpul (fungsi, berkas, blok) yang sudah dibuat.
+    blok: HashMap<u32, Vec<(u32, u32, Option<usize>)>>,
+    cakupan: HashMap<(usize, u32, usize), usize>,
+    /// Fungsi yang sedang dibaca: subprogramnya, berkasnya, awalnya di sumber (`None` = buatan kompilator).
+    fungsi: (usize, u32, Option<u32>),
 }
 
 impl Info<'_> {
@@ -91,6 +122,29 @@ impl Info<'_> {
         let no = self.baru(&format!("!DIFile(filename: {}, directory: {})", kutip(&n), kutip(&dir)));
         self.berkas.insert(id, no);
         no
+    }
+
+    /// Cakupan posisi `lo` di fungsi yang sedang dibaca: blok terdalam yang DIBUKA di fungsi itu, atau fungsinya sendiri.
+    fn cakupan(&mut self, lo: u32, berkas: u32) -> usize {
+        let (sp, milik, Some(awal)) = self.fungsi else { return self.fungsi.0 };
+        if berkas != milik || lo < awal { return sp; }
+        let blok = self.blok.get(&berkas).map(Vec::as_slice).unwrap_or(&[]);
+        let k = terdalam(blok, blok.partition_point(|b| b.0 <= lo), lo);
+        self.simpul_blok(k, berkas, awal)
+    }
+
+    fn simpul_blok(&mut self, k: Option<usize>, berkas: u32, awal: u32) -> usize {
+        let sp = self.fungsi.0;
+        let Some(k) = k else { return sp };
+        if let Some(n) = self.cakupan.get(&(sp, berkas, k)) { return *n; }
+        let (lo, _, induk) = self.blok[&berkas][k];
+        if lo <= awal { return sp; }
+        let atas = self.simpul_blok(induk, berkas, awal);
+        let (f, (l, c)) = (self.berkas(berkas), self.di(lo, berkas).unwrap_or((0, 0)));
+        let c = if c > u16::MAX as usize { 0 } else { c };
+        let n = self.baru(&format!("distinct !DILexicalBlock(scope: !{atas}, file: !{f}, line: {l}, column: {c})"));
+        self.cakupan.insert((sp, berkas, k), n);
+        n
     }
 
     fn lokasi(&mut self, baris: usize, kolom: usize, fungsi: usize) -> usize {
@@ -161,10 +215,11 @@ impl Info<'_> {
         let t = if lo == u32::MAX { None } else { self.di(lo, id) };
         let f = self.berkas(id);
         let jenis = self.jenis(jenis.parse().ok()?);
+        let ruang = if arg == "0" && t.is_some() { self.cakupan(lo, id) } else { fungsi };
         let arg = if arg == "0" { String::new() } else { format!("arg: {}, ", arg) };
         let n = self.baru(&format!("!DILocalVariable(name: {}, {}scope: !{}, file: !{}, line: {}, type: !{})",
-            kutip(nama), arg, fungsi, f, t.map_or(garis, |t| t.0), jenis));
-        let lok = t.map_or(baku, |(l, k)| self.lokasi(l, k, fungsi));
+            kutip(nama), arg, ruang, f, t.map_or(garis, |t| t.0), jenis));
+        let lok = t.map_or(baku, |(l, k)| self.lokasi(l, k, ruang));
         Some(format!("  call void @llvm.dbg.declare(metadata ptr {}, metadata !{}, metadata !DIExpression({})), !dbg !{}\n",
             reg, n, if dalam { "DW_OP_deref" } else { "" }, lok))
     }
@@ -190,7 +245,13 @@ fn simbol(def: &str) -> &str {
 pub fn isi_debug(ir: String, map: &mut SourceMap, optimasi: bool) -> String {
     if !ir.contains(KEPALA) { return ir; }
     let tabel = ir.lines().filter_map(|l| l.strip_prefix(KEPALA_JENIS)?.split_once('\t')).map(|(_, l)| l).collect();
-    let mut i = Info { map, nomor: AWAL, simpul: String::new(), berkas: HashMap::new(), tempat: HashMap::new(), lokasi: HashMap::new(), tabel, jenis: HashMap::new() };
+    let mut blok: HashMap<u32, Vec<(u32, u32)>> = HashMap::new();
+    for l in ir.lines().filter_map(|l| l.strip_prefix(KEPALA_BLOK)) {
+        let a: Vec<u32> = l.split(' ').filter_map(|x| x.parse().ok()).collect();
+        if let [berkas, lo, hi] = a[..] { blok.entry(berkas).or_default().push((lo, hi)); }
+    }
+    let mut i = Info { map, nomor: AWAL, simpul: String::new(), berkas: HashMap::new(), tempat: HashMap::new(), lokasi: HashMap::new(), tabel, jenis: HashMap::new(),
+        blok: blok.into_iter().map(|(b, isi)| (b, susun_blok(isi))).collect(), cakupan: HashMap::new(), fungsi: (0, 0, None) };
     let utama = i.berkas(0);
     let cu = i.baru(&format!("distinct !DICompileUnit(language: DW_LANG_C11, file: !{}, producer: \"jrgc {}\", \
         isOptimized: {}, runtimeVersion: 0, emissionKind: FullDebug)", utama, env!("CARGO_PKG_VERSION"), optimasi));
@@ -204,7 +265,7 @@ pub fn isi_debug(ir: String, map: &mut SourceMap, optimasi: bool) -> String {
     // Slot alamat kotak heap: disisipkan di awal blok `entry` saat fungsinya habis dibaca.
     let (mut awal, mut slot, mut n_slot) = (0, String::new(), 0usize);
     while let Some(b) = baris.next() {
-        if b.starts_with(KEPALA_JENIS) { continue; }
+        if b.starts_with(KEPALA_JENIS) || b.starts_with(KEPALA_BLOK) { continue; }
         if b.starts_with("define ") {
             kini = None;
             let kepala = baris.peek().and_then(|k| k.strip_prefix(KEPALA)).map(str::to_string);
@@ -223,6 +284,7 @@ pub fn isi_debug(ir: String, map: &mut SourceMap, optimasi: bool) -> String {
                     if optimasi { " | DISPFlagOptimized" } else { "" }));
                 let baku = i.lokasi(l, 0, sp);
                 kini = Some((sp, baku, l));
+                i.fungsi = (sp, id, t.map(|_| lo));
                 tunggu.clear();
                 while let Some(v) = baris.peek().and_then(|k| k.strip_prefix(KEPALA_VAR)) {
                     if let (reg, Some(v)) = pisah_var(v.trim_end_matches('\n')) {
@@ -241,7 +303,7 @@ pub fn isi_debug(ir: String, map: &mut SourceMap, optimasi: bool) -> String {
         }
         let Some((sp, baku, garis)) = kini else { out.push_str(b); continue };
         let (isi, tempat) = pisah(b.trim_end_matches('\n'));
-        let lok = tempat.and_then(|(lo, id)| i.di(lo, id)).map(|(l, k)| i.lokasi(l, k, sp));
+        let lok = tempat.and_then(|(lo, id)| i.di(lo, id).map(|t| (t, i.cakupan(lo, id)))).map(|((l, k), c)| i.lokasi(l, k, c));
         let (isi, var) = pisah_var(isi);
         if isi.starts_with("  ") { out.push_str(&std::mem::take(&mut tunggu)); }
         out.push_str(isi);
@@ -274,6 +336,14 @@ pub fn isi_debug(ir: String, map: &mut SourceMap, optimasi: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn blok_bersarang_menurut_rentangnya() {
+        let b = susun_blok(vec![(50, 60), (10, 90), (20, 40), (30, 70), (20, 40), (25, 35)]);
+        assert_eq!(b, vec![(10, 90, None), (20, 40, Some(0)), (25, 35, Some(1)), (50, 60, Some(0))]);
+        let di = |lo: u32| terdalam(&b, b.partition_point(|x| x.0 <= lo), lo);
+        assert_eq!([5, 10, 24, 25, 35, 40, 59, 60, 90].map(di), [None, Some(0), Some(1), Some(2), Some(1), Some(0), Some(3), Some(0), None]);
+    }
 
     #[test]
     fn tanda_dipisah_cuma_kalau_utuh() {

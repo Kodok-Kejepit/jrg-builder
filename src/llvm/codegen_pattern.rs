@@ -245,7 +245,10 @@ impl Codegen {
                     // penanda luar sebelum `c = r`-nya tercapai.
                     let baru = self.pola_pindah_lengan(scrutinee, arm);
                     lama_pindah = Some(std::mem::replace(&mut self.pola_pindah, baru));
+                    let lengan = self.catat_lengan(arm.span);
+                    let luar = std::mem::replace(&mut self.debug_lengan, lengan);
                     let r = self.try_arm(arm, &splace, &sty, &next_lbl);
+                    self.debug_lengan = luar;
                     if r.is_err() { self.pola_pindah = lama_pindah.take().flatten(); }
                     r?;
                 }
