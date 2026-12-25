@@ -11,16 +11,18 @@ use crate::terjemah::{pilih, t};
 const SKRIP: &str = include_str!("gdb_jejak.py");
 
 #[derive(Debug, PartialEq)]
-pub(super) struct Variabel { tetap: bool, pub baris: usize, pub nama: String, nilai: String }
+pub(super) struct Variabel { tetap: bool, pub baris: usize, pub nama: String, pub nilai: String }
 
 #[derive(Debug)]
-pub(super) struct Bingkai { fungsi: String, pub berkas: String, pub baris: usize, isi: Vec<Variabel> }
+pub(super) struct Bingkai { pub fungsi: String, pub berkas: String, pub baris: usize, isi: Vec<Variabel> }
 
 #[derive(Debug, Default)]
 pub(super) struct Rekaman {
     pub gagal: Vec<Vec<Bingkai>>, pub terpotong: bool, pub kode: Option<i32>, pub sinyal: Option<i32>, pub galat: Option<String>, mulai: bool,
     /// Milik sesi `debug`: sebab berhenti, nomor titik henti baru, dan nilai yang diminta.
     pub henti: Option<String>, pub titik: Option<String>, pub nilai: Option<String>,
+    /// Milik `dap`: nomor proses, baris titik henti yang dipakai, dan isi sebuah nilai (langkah, label, punya isi lagi, nilai).
+    pub proses: Option<i32>, pub baris_titik: Option<usize>, pub anak: Vec<(String, String, bool, String)>,
 }
 
 pub(super) fn baca_rekaman(s: &str) -> Rekaman {
@@ -35,7 +37,9 @@ pub(super) fn baca_rekaman(s: &str) -> Rekaman {
             ("E", 2) => r.kode = p[1].parse().ok(),
             ("S", 2) => r.sinyal = p[1].parse().ok(),
             ("H", 2) => r.henti = Some(p[1].into()),
-            ("B", 2) => r.titik = Some(p[1].into()),
+            ("B", 3) => { r.titik = Some(p[1].into()); r.baris_titik = p[2].parse().ok(); }
+            ("P", 2) => r.proses = p[1].parse().ok(),
+            ("C", 5) => r.anak.push((p[1].into(), p[2].into(), p[3] == "1", p[4].into())),
             ("N", 2..) => r.nilai = Some(p[1..].join(" ")),
             ("X", 2..) => r.galat = Some(p[1..].join(" ")),
             ("F", 4) => if let Some(g) = r.gagal.last_mut() {
@@ -197,20 +201,30 @@ pub(super) fn perintah_gdb(gdb: &std::ffi::OsString, kerja: &Kerja) -> Command {
     c
 }
 
-/// `Err(Ok(kode))`: kompilasinya gagal dan galatnya sudah ditampilkan `jrgc`.
-pub(super) fn siapkan(berkas: &Path) -> Result<Siap, Result<i32, String>> {
+/// Kompilasi yang gagal, dengan keluaran `jrgc`-nya.
+pub(super) struct GagalBangun { kode: i32, pub stdout: String, pub stderr: String }
+
+pub(super) fn bangun(berkas: &Path) -> Result<Siap, Result<GagalBangun, String>> {
     if !berkas.is_file() { return Err(Err(format!("`{}` bukan berkas biasa", lolos_utuh(&berkas.to_string_lossy())))); }
     let siap = Siap { gdb: gdb_siap().map_err(Err)?, kerja: folder_kerja().map_err(Err)? };
     let biner = siap.kerja.0.join("program");
     let o = Command::new(jrgc()).arg(berkas).args(["--emit-llvm", "-g", "--no-run", "-o"]).arg(&biner).output()
-        .map_err(|e| -> Result<i32, String> { Err(format!("`jrgc` tidak bisa dijalankan ({})", crate::host::galat_io(&e))) })?;
+        .map_err(|e| -> Result<GagalBangun, String> { Err(format!("`jrgc` tidak bisa dijalankan ({})", crate::host::galat_io(&e))) })?;
     if !o.status.success() || !biner.is_file() {
-        crate::host::tulis(&String::from_utf8_lossy(&o.stdout));
-        crate::host::siram();
-        eprint!("{}", String::from_utf8_lossy(&o.stderr));
-        return Err(Ok(o.status.code().filter(|k| *k != 0).unwrap_or(1)));
+        let teks = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+        return Err(Ok(GagalBangun { kode: o.status.code().filter(|k| *k != 0).unwrap_or(1), stdout: teks(&o.stdout), stderr: teks(&o.stderr) }));
     }
     Ok(siap)
+}
+
+/// `Err(Ok(kode))`: kompilasinya gagal dan galatnya sudah ditampilkan.
+pub(super) fn siapkan(berkas: &Path) -> Result<Siap, Result<i32, String>> {
+    bangun(berkas).map_err(|e| e.map(|g| {
+        crate::host::tulis(&g.stdout);
+        crate::host::siram();
+        eprint!("{}", g.stderr);
+        g.kode
+    }))
 }
 
 impl Siap {

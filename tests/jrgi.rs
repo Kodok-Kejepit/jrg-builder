@@ -194,6 +194,194 @@ fn sesi_debug_menjawab_perintah() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// Klien DAP kecil: tiap pesan yang datang disimpan urut, dan `sampai` menunggu yang memuat potongan tertentu.
+#[cfg(target_os = "linux")]
+struct Klien { anak: std::process::Child, tulis: Option<std::process::ChildStdin>, baca: std::io::BufReader<std::process::ChildStdout>, seq: usize, semua: Vec<String>, dilihat: usize }
+
+#[cfg(target_os = "linux")]
+impl Klien {
+    fn baru() -> Self {
+        // Berbatas waktu: sesi yang macet harus merah dengan pesan-pesannya, bukan menggantung suite.
+        let mut anak = Command::new("timeout").args(["-k", "5", "120", env!("CARGO_BIN_EXE_jrgi"), "dap"]).env("JRG_BAHASA", "id")
+            .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
+        let (tulis, baca) = (anak.stdin.take(), std::io::BufReader::new(anak.stdout.take().unwrap()));
+        Klien { anak, tulis, baca, seq: 0, semua: Vec::new(), dilihat: 0 }
+    }
+    fn kirim(&mut self, perintah: &str, a: &str) {
+        self.seq += 1;
+        let j = format!("{{\"seq\":{},\"type\":\"request\",\"command\":\"{}\",\"arguments\":{}}}", self.seq, perintah, a);
+        std::io::Write::write_all(self.tulis.as_mut().unwrap(), format!("Content-Length: {}\r\n\r\n{}", j.len(), j).as_bytes()).unwrap();
+    }
+    fn terima(&mut self) -> Option<String> {
+        use std::io::{BufRead, Read};
+        let mut l = String::new();
+        self.baca.read_line(&mut l).ok().filter(|n| *n > 0)?;
+        let n = l.trim().strip_prefix("Content-Length: ").unwrap_or_else(|| panic!("bukan DAP: {}", l)).parse().unwrap();
+        self.baca.read_line(&mut l).unwrap();
+        let mut b = vec![0u8; n];
+        self.baca.read_exact(&mut b).unwrap();
+        Some(json_akhir(&b))
+    }
+    /// Pesan berikutnya (sesudah yang terakhir ditunggu) yang memuat `cari`.
+    fn sampai(&mut self, cari: &str) -> String {
+        loop {
+            while self.dilihat < self.semua.len() {
+                self.dilihat += 1;
+                if self.semua[self.dilihat - 1].contains(cari) { return self.semua[self.dilihat - 1].clone(); }
+            }
+            let Some(m) = self.terima() else { panic!("`{}` tidak datang:\n{}", cari, self.semua.join("\n")) };
+            self.semua.push(m);
+        }
+    }
+    /// Mengirim permintaan dan menunggu jawabannya sendiri.
+    fn minta(&mut self, perintah: &str, a: &str) -> String {
+        self.kirim(perintah, a);
+        self.sampai(&format!("\"request_seq\":{},", self.seq))
+    }
+    fn mulai(&mut self, p: &Path, lain: &str) {
+        assert!(self.minta("initialize", "{\"adapterID\":\"jrg\"}").contains("\"supportsConfigurationDoneRequest\":true"));
+        let m = self.minta("launch", &format!("{{\"program\":\"{}\"{}}}", p.display(), lain));
+        assert!(m.contains("\"success\":true"), "{}\n{}", m, self.semua.join("\n"));
+        self.sampai("\"initialized\"");
+    }
+    fn henti(&mut self, p: &Path, baris: &str) -> String {
+        self.minta("setBreakpoints", &format!("{{\"source\":{{\"path\":\"{}\"}},\"breakpoints\":[{}]}}", p.display(), baris))
+    }
+    /// Baris paling atas di tumpukan.
+    fn di(&mut self) -> String { self.minta("stackTrace", "{\"threadId\":1}") }
+    /// Nomor `variablesReference` milik `nama` di jawaban `m`.
+    fn rujukan(m: &str, nama: &str) -> usize {
+        let m = m.split(&format!("\"name\":\"{}\"", nama)).nth(1).unwrap_or_else(|| panic!("`{}` tidak ada: {}", nama, m));
+        m.split("\"variablesReference\":").nth(1).unwrap().split([',', '}']).next().unwrap().parse().unwrap()
+    }
+    fn lokal(&mut self, bingkai: usize) -> String {
+        let m = self.minta("scopes", &format!("{{\"frameId\":{}}}", bingkai));
+        let n = Self::rujukan(&m, "Lokal");
+        self.isi(n)
+    }
+    fn isi(&mut self, n: usize) -> String { self.minta("variables", &format!("{{\"variablesReference\":{}}}", n)) }
+    fn tutup(mut self) {
+        self.kirim("disconnect", "{}");
+        self.sampai("\"command\":\"disconnect\",\"success\":true");
+        self.tulis = None;
+        while self.terima().is_some() {}
+        assert_eq!(self.anak.wait().unwrap().code(), Some(0), "{}", self.semua.join("\n"));
+    }
+}
+
+/// `jrgi dap` dari sudut editor: titik henti, tumpukan, isi nilai bertingkat, langkah, galat program, jeda, dan akhir sesi.
+#[test]
+#[cfg(target_os = "linux")]
+fn dap_melayani_editor() {
+    let ada = |p: &str| Command::new(p).arg("--version").output().is_ok_and(|o| o.status.success());
+    if !ada(&std::env::var("JRGC_CLANG").unwrap_or_else(|_| "clang".into())) || !ada("gdb") { eprintln!("lewati: clang/gdb tidak ada"); return; }
+    let d = bersama::dir_unik("jrg-jrgi-dap");
+    std::fs::create_dir_all(&d).unwrap();
+    let p = d.join("p.jrg");
+    std::fs::write(&p, "package main\nimport \"env\"\nstruct Titik { pub x: int, pub y: (int, bool) }\nfn bagi(a: int, b: int) -> int {\n    let hasil = a / b\n    return hasil\n}\n\n\
+        pub fn main() {\n    let t = Titik { x: 3, y: (4, true) }\n    let peta = {\"satu\": [4, 5], \"dua\": []}\n    wok(\"halo\", env::args()[1])\n    eprint(\"awas\")\n    \
+        let s = bagi(6, 2)\n    wok(s, t, peta)\n    wok(bagi(1, 0))\n}\n").unwrap();
+    let mut k = Klien::baru();
+    k.mulai(&p, ",\"args\":[\"dua kata\"]");
+    // Baris 8 kosong: titik hentinya bergeser ke kode berikutnya, dan pergeserannya dikabarkan.
+    let m = k.henti(&p, "{\"line\":5},{\"line\":8},{\"line\":999},{\"line\":6,\"condition\":\"a > 1\"}");
+    assert!(m.contains("\"verified\":true,\"line\":5}") && m.contains("\"verified\":true,\"line\":9}") && m.contains("tidak ada kode program di tempat ini")
+        && m.contains("bersyarat belum didukung"), "{}", m);
+    k.henti(&p, "{\"line\":5}");
+    k.minta("configurationDone", "{}");
+    // Keluaran program sampai SEBELUM kabar bahwa ia berhenti.
+    k.sampai("\"output\":\"halo dua kata\\n\"");
+    k.sampai("{\"category\":\"stderr\",\"output\":\"awas\\n\"}");
+    k.sampai("\"reason\":\"breakpoint\"");
+    let m = k.di();
+    assert!(m.contains("[{\"id\":1,\"name\":\"bagi\",\"line\":5,") && m.contains("{\"id\":2,\"name\":\"main\",\"line\":14,") && m.contains("/p.jrg\"}") && m.contains("\"totalFrames\":2"), "{}", m);
+    let m = k.lokal(1);
+    assert!(m.contains("[{\"name\":\"a\",\"value\":\"6\",\"variablesReference\":0},{\"name\":\"b\",\"value\":\"2\",\"variablesReference\":0}]"), "{}", m);
+    let m = k.lokal(2);
+    assert!(!m.contains("\"name\":\"s\""), "belum berisi: {}", m);
+    let (t, peta) = (Klien::rujukan(&m, "t"), Klien::rujukan(&m, "peta"));
+    let m = k.isi(t);
+    assert!(m.contains("[{\"name\":\"x\",\"value\":\"3\",\"variablesReference\":0},{\"name\":\"y\",\"value\":\"(4, true)\""), "{}", m);
+    let y = Klien::rujukan(&m, "y");
+    assert!(k.isi(y).contains("[{\"name\":\"0\",\"value\":\"4\",\"variablesReference\":0},{\"name\":\"1\",\"value\":\"true\",\"variablesReference\":0}]"));
+    let m = k.isi(peta);
+    assert_eq!(Klien::rujukan(&m, "\\\"dua\\\""), 0, "{}", m);
+    let satu = Klien::rujukan(&m, "\\\"satu\\\"");
+    assert!(k.isi(satu).contains("{\"name\":\"[1]\",\"value\":\"5\",\"variablesReference\":0}]"));
+    assert!(k.minta("evaluate", "{\"expression\":\"peta[\\\"satu\\\"][-1]\",\"frameId\":2}").contains("\"result\":\"5\""));
+    let m = k.minta("evaluate", "{\"expression\":\"hasil\",\"frameId\":1}");
+    assert!(m.contains("\"success\":false") && m.contains("belum berisi"), "{}", m);
+    k.minta("next", "{\"threadId\":1}");
+    k.sampai("\"reason\":\"step\"");
+    let m = k.isi(satu);
+    assert!(m.contains("\"success\":false") && m.contains("sudah bergerak"), "rujukan lama dijawab: {}", m);
+    assert!(k.lokal(1).contains("{\"name\":\"hasil\",\"value\":\"3\""));
+    k.minta("stepOut", "{\"threadId\":1}");
+    k.sampai("\"reason\":\"step\"");
+    assert!(k.di().contains("[{\"id\":1,\"name\":\"main\""));
+    k.henti(&p, "");
+    k.minta("continue", "{\"threadId\":1}");
+    k.sampai("\"reason\":\"exception\"");
+    assert!(k.di().contains("[{\"id\":1,\"name\":\"bagi\",\"line\":5,"));
+    assert!(k.minta("ngawur", "{}").contains("permintaan `ngawur` belum didukung"));
+    k.minta("continue", "{\"threadId\":1}");
+    k.sampai("\"event\":\"exited\",\"body\":{\"exitCode\":1}");
+    k.sampai("\"terminated\"");
+    k.tutup();
+
+    // Titik henti di baris pertama `main`, tempat program sudah berdiri saat sesi disiapkan; lalu titik henti fungsi.
+    let mut k = Klien::baru();
+    k.mulai(&p, ",\"args\":[\"x\"]");
+    k.henti(&p, "{\"line\":10}");
+    assert!(k.minta("setFunctionBreakpoints", "{\"breakpoints\":[{\"name\":\"bagi\"},{\"name\":\"tidak_ada\"}]}").contains("\"verified\":false"));
+    k.minta("configurationDone", "{}");
+    k.sampai("\"reason\":\"breakpoint\"");
+    assert!(k.di().contains("\"name\":\"main\",\"line\":10,") && !k.semua.iter().any(|m| m.contains("halo")));
+    k.minta("continue", "{\"threadId\":1}");
+    k.sampai("\"reason\":\"breakpoint\"");
+    assert!(k.di().contains("[{\"id\":1,\"name\":\"bagi\""));
+    k.tutup();
+
+    // Program tanpa akhir: titik henti dipasang selagi ia jalan, dijeda, dan dihentikan.
+    let q = d.join("q.jrg");
+    std::fs::write(&q, "package main\npub fn main() {\n    var i = 0\n    while true {\n        i = (i * 31 + 7) % 1000003\n    }\n}\n").unwrap();
+    let mut k = Klien::baru();
+    k.mulai(&q, ",\"stopOnEntry\":true");
+    k.minta("configurationDone", "{}");
+    k.sampai("\"reason\":\"entry\"");
+    k.minta("continue", "{\"threadId\":1}");
+    assert!(k.di().contains("jeda dulu"));
+    k.minta("pause", "{\"threadId\":1}");
+    k.sampai("\"reason\":\"pause\"");
+    assert!(k.di().contains("\"name\":\"main\""));
+    k.minta("continue", "{\"threadId\":1}");
+    let sebelum = k.semua.len();
+    assert!(k.henti(&q, "{\"line\":5}").contains("\"verified\":true,\"line\":5"));
+    k.sampai("\"reason\":\"breakpoint\"");
+    assert!(!k.semua[sebelum..].iter().any(|m| m.contains("\"reason\":\"pause\"")), "jeda dalam ikut dikabarkan: {}", k.semua.join("\n"));
+    k.henti(&q, "");
+    k.minta("continue", "{\"threadId\":1}");
+    k.minta("terminate", "{}");
+    k.sampai("\"terminated\"");
+    k.tutup();
+    // Diputus selagi program jalan: `jrgi` selesai dan programnya ikut mati.
+    let mut k = Klien::baru();
+    k.mulai(&q, ",\"noDebug\":true");
+    k.minta("configurationDone", "{}");
+    k.tutup();
+    let sisa = std::process::Command::new("ps").args(["-eo", "args"]).output().unwrap();
+    assert!(!String::from_utf8_lossy(&sisa.stdout).lines().any(|l| l.contains("jrgi-") && l.trim_end().ends_with("/program")), "{}", teks(&sisa));
+
+    let r = d.join("r.jrg");
+    std::fs::write(&r, "package main\npub fn main() { wok(tidak_ada) }\n").unwrap();
+    let mut k = Klien::baru();
+    k.minta("initialize", "{}");
+    let m = k.minta("launch", &format!("{{\"program\":\"{}\"}}", r.display()));
+    assert!(m.contains("\"success\":false") && m.contains("tidak bisa dikompilasi") && k.semua.iter().any(|m| m.contains("\"stderr\"") && m.contains("tidak_ada")), "{}", k.semua.join("\n"));
+    k.tutup();
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 /// `jrgi mati` atas core sungguhan: sinyalnya, jejaknya, dan isi variabelnya; core dari biner lain ditolak.
 #[test]
 #[cfg(target_os = "linux")]

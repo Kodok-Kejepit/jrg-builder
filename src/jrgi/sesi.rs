@@ -4,7 +4,7 @@ use std::io::{BufRead, BufReader, IsTerminal, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 
-use super::jalan::{baca_rekaman, kepala, lokal, nilai_tampil, saring, sebagai_teks, siapkan, sumber, Bingkai, Rekaman, Sumber};
+use super::jalan::{baca_rekaman, kepala, lokal, nilai_tampil, saring, sebagai_teks, siapkan, sumber, Bingkai, Rekaman, Siap, Sumber};
 use crate::kutip_inti::{kutip, lolos_utuh};
 use crate::terjemah::{pilih, t};
 
@@ -79,27 +79,50 @@ fn baca_baris() -> Option<String> {
     Some(String::from_utf8_lossy(&b).into_owned())
 }
 
-struct Gdb { kirim: UnixStream, terima: BufReader<UnixStream>, anak: std::process::Child }
+/// `buntung`: jawaban yang baru separuh datang.
+pub(super) struct Gdb { kirim: UnixStream, terima: BufReader<UnixStream>, anak: std::process::Child, buntung: Vec<u8> }
+
+const PUTUS: &str = "gdb berhenti di tengah sesi";
 
 impl Drop for Gdb {
     fn drop(&mut self) {
         // Soket yang tertutup menghentikan gdb, dan gdb membawa serta programnya.
         let _ = self.kirim.shutdown(std::net::Shutdown::Both);
+        for _ in 0..150 {
+            if !matches!(self.anak.try_wait(), Ok(None)) { return; }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let _ = self.anak.kill();
         let _ = self.anak.wait();
     }
 }
 
 impl Gdb {
-    fn minta(&mut self, p: &[&str]) -> Result<Rekaman, String> {
-        let putus = || "gdb berhenti di tengah sesi".to_string();
-        self.kirim.write_all(format!("{}\n", p.join("\t")).as_bytes()).map_err(|_| putus())?;
-        let mut h = String::new();
+    pub fn kirim(&mut self, p: &[&str]) -> Result<(), String> {
+        self.kirim.write_all(format!("{}\n", p.join("\t")).as_bytes()).map_err(|_| PUTUS.to_string())
+    }
+
+    /// `None` = belum ada jawaban dalam batas tunggu soketnya (cuma `dap` yang memasangnya).
+    pub fn terima(&mut self) -> Result<Option<Rekaman>, String> {
+        use std::io::ErrorKind::{Interrupted, TimedOut, WouldBlock};
         loop {
-            let mut l = Vec::new();
-            if self.terima.read_until(b'\n', &mut l).map_err(|_| putus())? == 0 { return Err(putus()); }
-            if l == b".\n" { return Ok(baca_rekaman(&h)); }
-            h.push_str(&String::from_utf8_lossy(&l));
+            match self.terima.read_until(b'\n', &mut self.buntung) {
+                Ok(0) => return Err(PUTUS.into()),
+                Ok(_) if self.buntung == b".\n" || self.buntung.ends_with(b"\n.\n") => {
+                    let h = std::mem::take(&mut self.buntung);
+                    return Ok(Some(baca_rekaman(&String::from_utf8_lossy(&h[..h.len() - 2]))));
+                }
+                Ok(_) => {}
+                Err(e) if e.kind() == Interrupted => {}
+                Err(e) if matches!(e.kind(), WouldBlock | TimedOut) => return Ok(None),
+                Err(_) => return Err(PUTUS.into()),
+            }
         }
+    }
+
+    pub fn minta(&mut self, p: &[&str]) -> Result<Rekaman, String> {
+        self.kirim(p)?;
+        loop { if let Some(r) = self.terima()? { return Ok(r); } }
     }
 }
 
@@ -132,7 +155,7 @@ fn tempat(r: &Rekaman) {
     }
 }
 
-fn lihat(g: &mut Gdb, apa: &str) -> Result<String, String> {
+pub(super) fn lihat(g: &mut Gdb, apa: &str) -> Result<String, String> {
     let Some((nama, langkah)) = urai_jalur(apa) else {
         return Err("yang bisa dilihat: nama variabel, diikuti `.field`, `[2]`, atau `[\"kunci\"]` bila perlu".into());
     };
@@ -148,7 +171,7 @@ fn lihat(g: &mut Gdb, apa: &str) -> Result<String, String> {
     p.extend(langkah.iter().map(|l| l.as_str()));
     let r = g.minta(&p)?;
     match (r.nilai, r.galat.as_deref()) {
-        (Some(n), _) => Ok(format!("{} = {}\n", lolos_utuh(apa.trim()), nilai_tampil(&n))),
+        (Some(n), _) => Ok(nilai_tampil(&n)),
         (None, Some("kunci")) => Err("kunci itu tidak ada di dict-nya".into()),
         (None, Some("batas")) => Err("indeks itu di luar batas".into()),
         (None, Some("bukan_larik")) => Err("cuma larik dan dict yang bisa dilihat lewat `[..]`".into()),
@@ -157,14 +180,14 @@ fn lihat(g: &mut Gdb, apa: &str) -> Result<String, String> {
     }
 }
 
-pub(super) fn debug(berkas: &Path, argumen: &[String]) -> Result<i32, String> {
-    let siap = match siapkan(berkas) { Ok(s) => s, Err(e) => return e };
+/// Menjalankan gdb dan menyambung ke skripnya. `batas`: lama `terima` menunggu sebelum menjawab `None`.
+pub(super) fn sambung(siap: &Siap, mut c: std::process::Command, batas: Option<std::time::Duration>) -> Result<Gdb, String> {
     let soket = siap.kerja.0.join("soket");
     let gagal = |e: std::io::Error| format!("gdb tidak bisa dijalankan ({})", crate::host::galat_io(&e));
     let dengar = UnixListener::bind(&soket).map_err(gagal)?;
     dengar.set_nonblocking(true).map_err(gagal)?;
     // Keluaran program per baris: urutannya harus cocok dengan langkah yang sedang dilihat.
-    let mut anak = siap.perintah(argumen).env("JRGI_SOKET", &soket).env("JRG_STDOUT", "baris").spawn().map_err(gagal)?;
+    let mut anak = c.env("JRGI_SOKET", &soket).env("JRG_STDOUT", "baris").spawn().map_err(gagal)?;
     let s = loop {
         if let Ok((s, _)) = dengar.accept() { break s; }
         if let Ok(Some(st)) = anak.try_wait() {
@@ -173,7 +196,13 @@ pub(super) fn debug(berkas: &Path, argumen: &[String]) -> Result<i32, String> {
         std::thread::sleep(std::time::Duration::from_millis(20));
     };
     s.set_nonblocking(false).map_err(gagal)?;
-    let mut g = Gdb { terima: BufReader::new(s.try_clone().map_err(gagal)?), kirim: s, anak };
+    s.set_read_timeout(batas).map_err(gagal)?;
+    Ok(Gdb { terima: BufReader::new(s.try_clone().map_err(gagal)?), kirim: s, anak, buntung: Vec::new() })
+}
+
+pub(super) fn debug(berkas: &Path, argumen: &[String]) -> Result<i32, String> {
+    let siap = match siapkan(berkas) { Ok(s) => s, Err(e) => return e };
+    let mut g = sambung(&siap, siap.perintah(argumen), None)?;
     let nama = berkas.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let terminal = std::io::stdin().is_terminal();
     if terminal { tampil(pilih("`bantuan` menampilkan daftar perintah\n", "`help` shows the command list\n")); }
@@ -199,7 +228,7 @@ pub(super) fn debug(berkas: &Path, argumen: &[String]) -> Result<i32, String> {
                 let p = match aksi { Aksi::Lanjut => "continue", Aksi::Langkah => "next", Aksi::Masuk => "step", _ => "finish" };
                 match gerak(&mut g, p) { Ok(Some(k)) => return Ok(k), Ok(None) => Ok(()), Err(e) => Err(e) }
             }
-            Aksi::Henti if sisa.is_empty() || sisa.contains(['\t', '"', '\'', '*']) || sisa.starts_with('-') =>
+            Aksi::Henti if !tempat_sah(sisa) =>
                 Err("`henti` butuh satu tempat: nomor baris, `berkas.jrg:baris`, atau nama fungsi".into()),
             Aksi::Henti => {
                 let angka = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
@@ -215,7 +244,7 @@ pub(super) fn debug(berkas: &Path, argumen: &[String]) -> Result<i32, String> {
                 Err(_) => Err("`hapus` butuh nomor titik henti".into()),
                 Ok(n) => g.minta(&["hapus", &n.to_string()]).and_then(|r| if r.galat.is_none() { Ok(()) } else { Err(format!("titik henti nomor {} tidak ada", n)) }),
             },
-            Aksi::Lihat => lihat(&mut g, sisa).map(|s| tampil(&s)),
+            Aksi::Lihat => lihat(&mut g, sisa).map(|n| tampil(&format!("{} = {}\n", lolos_utuh(sisa), n))),
             Aksi::Lokal => g.minta(&["tempat"]).map(|r| if let Some(b) = bingkai(&r) {
                 let s = lokal(b, sumber(b).as_deref());
                 tampil(if s.is_empty() { pilih("    belum ada variabel yang berisi\n", "    no variable has a value yet\n") } else { &s });
@@ -229,8 +258,11 @@ pub(super) fn debug(berkas: &Path, argumen: &[String]) -> Result<i32, String> {
     }
 }
 
+/// Yang bisa dititipkan ke gdb sebagai satu nama, bukan opsi, ekspresi, atau perintah.
+pub(super) fn tempat_sah(s: &str) -> bool { !s.is_empty() && !s.contains(['\t', '\n', '\r', '"', '\'', '*', '\\']) && !s.starts_with('-') }
+
 /// Satu kata untuk lokasi gdb, dengan kutip tunggal (kutipnya sendiri sudah ditolak pemanggil).
-fn petik(s: &str) -> String { format!("'{}'", s.trim()) }
+pub(super) fn petik(s: &str) -> String { format!("'{}'", s.trim()) }
 
 #[cfg(test)]
 mod tests {

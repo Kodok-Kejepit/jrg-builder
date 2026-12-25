@@ -1,5 +1,7 @@
 // src/jrgi/mod.rs — `jrgi` (JRG Info): melihat biner dan program JRG tanpa mengubahnya. Rancangannya di dokumentasi/jrgi.md.
 
+#[cfg(unix)]
+mod dap;
 mod elf;
 mod jalan;
 mod mati;
@@ -40,6 +42,8 @@ enum Perintah {
         #[arg(long, visible_alias = "all")]
         semua: bool,
     },
+    /// Server Debug Adapter Protocol untuk editor, lewat stdin dan stdout (butuh gdb)
+    Dap,
     /// Sesi interaktif: titik henti, langkah per baris, dan isi variabel (butuh gdb)
     Debug {
         berkas: std::path::PathBuf,
@@ -99,6 +103,10 @@ pub fn utama(argumen: Vec<String>) {
                 Ok(kode) => crate::host::keluar(kode),
                 Err(e) => Err(e),
             },
+            #[cfg(unix)]
+            Perintah::Dap => { dap::dap(); Ok(String::new()) }
+            #[cfg(not(unix))]
+            Perintah::Dap => Err("`jrgi dap` belum ada di Windows".into()),
             #[cfg(not(unix))]
             Perintah::Debug { .. } => Err("`jrgi debug` belum ada di Windows".into()),
             Perintah::Mati { berkas, core, json } => mati::mati(&berkas, &core, json).map(|_| String::new()),

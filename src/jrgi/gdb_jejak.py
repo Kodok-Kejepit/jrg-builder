@@ -6,7 +6,8 @@ import socket
 import gdb
 
 BATAS_BINGKAI, BATAS_ISI, BATAS_TEKS, BATAS_LAPORAN = 40, 10, 120, 5
-SOKET = os.environ.get("JRGI_SOKET")
+BATAS_ANAK = 200
+SOKET, DAP = os.environ.get("JRGI_SOKET"), "JRGI_DAP" in os.environ
 if SOKET:
     sambungan = socket.socket(socket.AF_UNIX)
     sambungan.connect(SOKET)
@@ -219,7 +220,7 @@ def siapkan_proses():
     """Setelan untuk program yang dijalankan; sebagian ditolak gdb kalau yang dibuka core dump."""
     for p in ("startup-with-shell off", "disable-randomization off"):
         gdb.execute("set " + p)
-    for nama in ("LINES", "COLUMNS", "JRGI_LAPOR", "JRGI_SOKET"):
+    for nama in ("LINES", "COLUMNS", "JRGI_LAPOR", "JRGI_SOKET", "JRGI_DAP"):
         gdb.execute("unset environment " + nama)
     gdb.execute("handle all nostop noprint pass", to_string=True)
     gdb.events.exited.connect(keluar)
@@ -257,7 +258,7 @@ class Sesi:
 
     def saat_henti(self, e):
         if isinstance(e, gdb.SignalEvent):
-            self.sebab = "sinyal"
+            self.sebab = "jeda" if e.stop_signal == "SIGINT" else "sinyal"
         elif isinstance(e, gdb.BreakpointEvent):
             self.sebab = "gagal" if any(x.location == "*jrg_henti_debug" for x in e.breakpoints) else "henti"
         else:
@@ -274,6 +275,7 @@ class Sesi:
         if self.jalan() and self.sebab in ("henti", "langkah") and di_kepala(gdb.newest_frame()) == 1:
             gdb.execute("next")
         if self.jalan():
+            tulis("P", gdb.selected_inferior().pid)
             tulis("H", self.sebab)
             self.tempat()
 
@@ -296,17 +298,18 @@ class Sesi:
                 t.delete()
             return tulis("X", "tempat")
         self.titik[t.number] = t
-        tulis("B", t.number)
+        # Tempat yang benar-benar dipakai: baris kosong digeser gdb ke kode berikutnya.
+        try:
+            di = [x.source[1] for x in t.locations if x.source]
+        except (AttributeError, gdb.error):
+            di = []
+        tulis("B", t.number, di[0] if di else "")
 
     def lihat(self, dari, nama, langkah):
         global BATAS_ISI, BATAS_TEKS
-        b = self.pilihan()
-        s = next(s for s in variabel(b) if s.name == nama and s.line == int(dari))
-        v = s.value(b)
-        for p in langkah:
-            v = telusuri(v, p[0], p[1:])
-            if isinstance(v, str):
-                return tulis("X", v)
+        v = self.nilai_di(dari, nama, langkah)
+        if isinstance(v, str):
+            return tulis("X", v)
         simpan = BATAS_ISI, BATAS_TEKS
         BATAS_ISI, BATAS_TEKS = 200, 4000
         try:
@@ -315,6 +318,29 @@ class Sesi:
             tulis("N", TAK_TERBACA)
         finally:
             BATAS_ISI, BATAS_TEKS = simpan
+
+    def nilai_di(self, dari, nama, langkah):
+        b = self.pilihan()
+        v = next(s for s in variabel(b) if s.name == nama and s.line == int(dari)).value(b)
+        for p in langkah:
+            v = telusuri(v, p[0], p[1:])
+            if isinstance(v, str):
+                break
+        return v
+
+    def anak(self, dari, nama, langkah):
+        v = self.nilai_di(dari, nama, langkah)
+        if isinstance(v, str):
+            return tulis("X", v)
+        for n, (jalan, label, x) in enumerate(anak(v)):
+            if n == BATAS_ANAK:
+                return tulis("C", "", "…", 0, "…")
+            try:
+                punya = next(anak(x), None) is not None
+                isi = nilai(x)
+            except (gdb.error, ValueError, OverflowError, RuntimeError):
+                punya, isi = False, TAK_TERBACA
+            tulis("C", jalan, label, int(punya), isi)
 
     def kerjakan(self, p):
         if p[0] == "mulai":
@@ -342,6 +368,10 @@ class Sesi:
             self.tempat()
         elif p[0] == "tempat":
             self.tempat()
+        elif p[0] == "bingkai":
+            self.bingkai = int(p[1])
+        elif p[0] == "anak":
+            self.anak(p[1], p[2], p[3:])
         elif p[0] == "lihat":
             self.lihat(p[1], p[2], p[3:])
 
@@ -349,6 +379,34 @@ class Sesi:
 class HentiGagal(gdb.Breakpoint):
     def stop(self):
         return True
+
+
+def anak(v):
+    """Isi satu tingkat: (langkah untuk `telusuri`, label, nilai). Aturannya sama dengan `telusuri`; langkah kosong = tidak bisa ditelusuri."""
+    t = v.type.strip_typedefs()
+    if t.code == gdb.TYPE_CODE_PTR and t.target().sizeof > 0 and not (t.target().name or "").startswith("isi "):
+        yield from anak(v.dereference())
+        return
+    nama = v.type.name or ""
+    if nama.startswith("dict<"):
+        for i in range(panjang(v)):
+            k = v["ptr"][i]["kunci"]
+            n = panjang(k)
+            b = bytes(gdb.selected_inferior().read_memory(int(k["ptr"]), min(n, BATAS_TEKS))) if n else b""
+            s = b.decode("utf-8", "replace")
+            utuh = n <= BATAS_TEKS and s.encode() == b and not any(c in s for c in "\t\n\r")
+            yield ('"' + s if utuh else ""), kutip(b, n > BATAS_TEKS), v["ptr"][i]["nilai"]
+    elif t.code == gdb.TYPE_CODE_ARRAY or nama.startswith("array<"):
+        larik = t.code == gdb.TYPE_CODE_ARRAY
+        for i in range(t.range()[1] - t.range()[0] + 1 if larik else panjang(v)):
+            yield "#%d" % i, "[%d]" % i, (v[i] if larik else v["ptr"][i])
+    elif t.code == gdb.TYPE_CODE_STRUCT and nama not in ("string", "nilai bertag") and not nama.startswith("fn("):
+        f = t.fields()
+        if f and f[0].name == "varian" and f[0].type.code == gdb.TYPE_CODE_ENUM:
+            return
+        for x in f:
+            n = x.name[1:] if nama.startswith("(") else x.name
+            yield "." + n, n, v[x.name]
 
 
 def telusuri(v, jenis, isi):
@@ -390,6 +448,9 @@ def layani():
     siapkan_proses()
     sesi = Sesi()
     gdb.execute("set breakpoint pending off")
+    if DAP:
+        # Dipakai `dap` untuk menjeda; programnya sendiri tidak menerimanya.
+        gdb.execute("handle SIGINT stop noprint nopass", to_string=True)
     for pola in ("*.c", "*.rs", "*.h"):
         gdb.execute("skip -gfi " + pola, to_string=True)
     gdb.events.stop.connect(sesi.saat_henti)
