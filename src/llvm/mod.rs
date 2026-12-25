@@ -133,6 +133,19 @@ pub fn generate_ir_dgn_jalur(
     options: CodegenOptions,
     jalur: &[std::path::PathBuf],
 ) -> Result<String, Vec<String>> {
+    // Dugaan penjaga arena yang meleset: hasilnya dibuang, diulang sekali dengan aturan ketat (#1597).
+    codegen_arena_penjaga::mulai_penjaga(false);
+    let r = generate_ir_ragam_jawa(file, options, jalur);
+    if !codegen_arena_penjaga::duga_meleset() { return r; }
+    codegen_arena_penjaga::mulai_penjaga(true);
+    generate_ir_ragam_jawa(file, options, jalur)
+}
+
+fn generate_ir_ragam_jawa(
+    file: &ParsedFile,
+    options: CodegenOptions,
+    jalur: &[std::path::PathBuf],
+) -> Result<String, Vec<String>> {
     // Registri `jawa::` bertag diputuskan per program: putaran bulat yang memintanya diulang sekali (#1384).
     codegen_jawa::mulai_mode(false);
     let r = generate_ir_inti(file, options, jalur);

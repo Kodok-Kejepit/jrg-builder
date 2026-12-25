@@ -80,7 +80,7 @@ pub(crate) fn catat_pulih(f: impl FnOnce() -> String) {
 }
 
 impl Codegen {
-    fn skalar(t: &JrgType) -> bool {
+    pub(crate) fn skalar(t: &JrgType) -> bool {
         t.is_numeric() || matches!(t, JrgType::Bool | JrgType::Rune | JrgType::Unit)
     }
 

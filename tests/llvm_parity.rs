@@ -3306,9 +3306,13 @@ fn loop_tangkap_penulis_dan_langkah_dipulihkan() {
         ("closure_di_loop", "var total = 0\n var teks = \"\"\n for i in 0..800000 {\n let catat = |x: int| { teks = str::repeat(\"z\", 40) + str(x + i)\n total += len(teks) }\n catat(i)\n catat(1) }\n wok(total, teks)"),
         ("langkah", "var n = 0\n var s = \"\"\n for i := 0; i < 1500000; i += len(str::repeat(\"z\", 60) + str(i)) - len(str(i)) - 59 { n += 1 }\n for j := 0; j < 700000; s = str::repeat(\"y\", 60) + str(j) { j += 1 }\n wok(n, s)"),
         ("kotak_i", "var t = 0\n for i in 0..9000000 { let f = |x: int| x + i\n t += f(1) }\n for i in 0..9000000 { t += i }\n wok(t)"),
+        // #1597: closure yang jadi nilai (dioper, `move`, di larik) dan cuma menulis angka.
+        ("dioper", "var t = 0\n let f = |x: int| { t = t + len(str::repeat(\"z\", 60) + str(x)) }\n for i in 0..1200000 { panggil(f, i) }\n wok(t)"),
+        ("pindah", "var t = 0\n var s = 0\n let f = move |x: int| { t = t + len(str::repeat(\"z\", 60) + str(x))\n t }\n for i in 0..1200000 { s = f(i) }\n wok(s, t)"),
+        ("dibuat_di_loop", "var t = 0\n var ada = false\n for i in 0..1200000 { panggil(|x: int| { t += len(str::repeat(\"z\", 60) + str(x))\n ada = !ada }, i) }\n wok(t, ada)"),
     ] {
         let file = dir.join(format!("{}.jrg", nama));
-        std::fs::write(&file, format!("package main\npub fn main() {{\n {}\n}}\n", badan)).unwrap();
+        std::fs::write(&file, format!("package main\nfn panggil(f: fn(int), x: int) {{ f(x) }}\npub fn main() {{\n {}\n}}\n", badan)).unwrap();
         let jalan = |tanpa: bool| {
             let mut c = Command::new(jrgc());
             c.arg(&file).arg("--emit-llvm").arg("-o").arg(dir.join(format!("{}{}.bin", nama, tanpa)))
@@ -3324,6 +3328,32 @@ fn loop_tangkap_penulis_dan_langkah_dipulihkan() {
         let mati = jalan(true);
         assert!(!mati.status.success() && String::from_utf8_lossy(&mati.stderr).contains("memori habis"),
             "{}: tanpa pemulihan seharusnya melewati 64 MiB:\n{}", nama, String::from_utf8_lossy(&mati.stderr));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// #1597: closure yang jadi nilai dan menulis tangkapan BUKAN skalar menitipkan penunjuk arena, jadi dugaan skalar penjaga wajib
+/// dibatalkan. Tiap kasus satu program, karena satu closure begitu mengubah aturan seluruh program.
+#[test]
+fn dugaan_skalar_penjaga_dibatalkan() {
+    if lewati_tanpa_clang("dugaan_skalar_penjaga_dibatalkan") { return; }
+    let dir = dir_uji("duga_skalar_arena");
+    for (nama, atas, badan) in [
+        ("dioper", "", "var s = \"\"\n let f = |x: int| { s = \"isi\" + str(x) }\n for i in 0..9 { panggil(f, i)\n let z = str::repeat(\"q\", 9)\n wok(s, z) }\n wok(s)"),
+        ("pindah", "", "var s = \"\"\n let f = move |x: int| { s = s + str(x)\n s }\n for i in 0..9 { wok(f(i), str::repeat(\"q\", 9)) }\n wok(f(9))"),
+        ("ganti_jenis", "", "var s = 0\n let f = |x: int| { s = \"isi\" + str(x) }\n for i in 0..9 { panggil(f, i)\n let z = str::repeat(\"q\", 9)\n wok(s, z) }\n wok(s)"),
+        ("bersarang", "", "var s = \"\"\n let f = |x: int| { let g = |y: int| { s = \"isi\" + str(y) }\n panggil(g, x + 1) }\n for i in 0..9 { panggil(f, i)\n let z = str::repeat(\"q\", 9)\n wok(s, z) }\n wok(s)"),
+        ("senama_var_modul", "var s = 0", "wok(s)\n var s = \"\"\n let f = |x: int| { s = \"isi\" + str(x) }\n for i in 0..9 { panggil(f, i)\n let z = str::repeat(\"q\", 9)\n wok(s, z) }\n wok(s)"),
+        ("elemen", "", "var xs = [\"a\", \"b\"]\n let f = |x: int| { xs[x % 2] = \"isi\" + str(x) }\n for i in 0..9 { panggil(f, i)\n let z = str::repeat(\"q\", 9)\n wok(xs, z) }\n wok(xs)"),
+    ] {
+        let file = dir.join(format!("{}.jrg", nama));
+        std::fs::write(&file, format!("package main\n{}\nfn panggil(f: fn(int), x: int) {{ f(x) }}\npub fn main() {{\n {}\n}}\n", atas, badan)).unwrap();
+        let llvm = Command::new(jrgc()).arg(&file).arg("--emit-llvm").arg("-o").arg(dir.join(format!("{}.bin", nama)))
+            .env("JRG_SOPAN", "1").env("JRG_ARENA_RACUN", "1").output().unwrap();
+        let vm = Command::new(jrgc()).arg(&file).arg("--vm").env("JRG_SOPAN", "1").output().unwrap();
+        assert!(vm.status.success() && llvm.status.success(), "{}:\n{}{}", nama,
+            String::from_utf8_lossy(&vm.stderr), String::from_utf8_lossy(&llvm.stderr));
+        assert_eq!(String::from_utf8_lossy(&llvm.stdout), String::from_utf8_lossy(&vm.stdout), "{}", nama);
     }
     let _ = std::fs::remove_dir_all(&dir);
 }

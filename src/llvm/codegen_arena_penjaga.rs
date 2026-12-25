@@ -13,6 +13,28 @@ use super::types::JrgType;
 /// Kunci memo penjaga di `fungsi_bersih_memo` (`\0` tidak bisa ditulis di nama JRG).
 const KUNCI: &str = "\u{0}penjaga-program";
 
+type Letak = (usize, u32, u32);
+
+thread_local! {
+    /// Putaran kompilasi kedua: closure yang menulis nama di luar dirinya selalu menggugurkan penjaga.
+    static KETAT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Penjaga menganggap tulisan sebuah closure skalar tanpa mengetahui tipenya.
+    static DUGA: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Closure yang ternyata menulis tangkapan bukan skalar, dan yang tulisannya sudah diperiksa di loop pemanggilnya.
+    static TULIS: std::cell::RefCell<(HashSet<Letak>, HashSet<Letak>)> = std::cell::RefCell::new(Default::default());
+}
+
+pub(crate) fn mulai_penjaga(ketat: bool) {
+    KETAT.with(|k| k.set(ketat));
+    DUGA.with(|d| d.set(false));
+    TULIS.with(|t| *t.borrow_mut() = Default::default());
+}
+
+/// Dugaan skalar penjaga meleset di kompilasi ini: hasilnya tidak boleh dipakai, ulangi dengan mode ketat.
+pub(crate) fn duga_meleset() -> bool {
+    !KETAT.with(|k| k.get()) && DUGA.with(|d| d.get()) && TULIS.with(|t| { let t = t.borrow(); t.0.iter().any(|x| !t.1.contains(x)) })
+}
+
 fn bawaan() -> &'static HashSet<String> {
     static B: OnceLock<HashSet<String>> = OnceLock::new();
     B.get_or_init(|| crate::vm::daftar_builtin().into_iter().collect())
@@ -606,11 +628,11 @@ impl Codegen {
         r
     }
 
-    /// Closure yang DIBUAT di badan yang diperiksa: tulisannya tidak boleh mengenai lokal di luar badan itu.
+    /// Closure yang DIBUAT di badan yang diperiksa: tulisannya ke lokal di luar badan itu cuma boleh skalar.
     pub(crate) fn closure_di_badan_bersih(&mut self, params: &[FnParam], body: &Expr) -> bool {
         let mut t = Tulisan::baru(params);
         t.expr(body);
-        t.nama.iter().all(|n| self.lookup_local(n).is_none()) && self.penjaga_program()
+        t.nama.iter().all(|n| self.lookup_local(n).map_or(true, |(_, ty)| Self::skalar(&ty))) && self.penjaga_program()
     }
 
     /// `tangkap` di unit ini fungsi atau `var` milik program, bukan bawaan.
@@ -692,6 +714,10 @@ impl Codegen {
             if Some(u) == lapis { continue; }
             if p.terlarang { super::codegen_arena::catat_pulih(|| format!("penjaga: konstruksi terlarang di unit {}", u)); return false; }
             let ok = self.dengan_unit(u, |cg| {
+                for b in p.langsung.iter().map(|(_, b)| b).chain(p.hof.iter().map(|(_, _, b)| b)) {
+                    let l = cg.letak(b);
+                    TULIS.with(|t| t.borrow_mut().1.insert(l));
+                }
                 p.nilai.iter().all(|n| { let b = cg.nilai_nama_aman(n); if !b { super::codegen_arena::catat_pulih(|| format!("penjaga: nilai `{}` (unit {})", n, u)); } b })
                     && p.jalur.iter().all(|j| { let b = cg.nilai_jalur_aman(j); if !b { super::codegen_arena::catat_pulih(|| format!("penjaga: jalur {:?} (unit {})", j, u)); } b })
                     && p.closure.iter().all(|(ps, b)| { let k = cg.closure_aman(ps, b); if !k { super::codegen_arena::catat_pulih(|| format!("penjaga: closure (unit {})", u)); } k })
@@ -754,8 +780,25 @@ impl Codegen {
     fn closure_aman(&mut self, params: &[FnParam], body: &Expr) -> bool {
         let mut t = Tulisan::baru(params);
         t.expr(body);
-        if t.luar || !t.nama.is_empty() { return false; }
+        if t.luar { return false; }
+        // Tulisan skalar tidak menitipkan penunjuk arena, siapa pun pemanggilnya (#1597). Tipenya dibuktikan `tandai_tulis_closure`.
+        if !t.nama.is_empty() {
+            if KETAT.with(|k| k.get()) { return false; }
+            DUGA.with(|d| d.set(true));
+        }
         self.badan_closure_bersih(params, body)
+    }
+
+    fn letak(&self, body: &Expr) -> Letak { let s = body.span(); (self.unit_kini, s.lo.0, s.hi.0) }
+
+    /// Closure yang sedang diturunkan: catat kalau ada tangkapan bukan skalar yang ditulisnya.
+    pub(crate) fn tandai_tulis_closure(&self, params: &[FnParam], body: &Expr) {
+        let mut t = Tulisan::baru(params);
+        t.expr(body);
+        if t.nama.iter().any(|n| self.lookup_local(n).is_some_and(|(_, ty)| !Self::skalar(&ty))) {
+            let l = self.letak(body);
+            TULIS.with(|t| t.borrow_mut().0.insert(l));
+        }
     }
 
     /// Badan closure yang nama bebasnya milik fungsi yang tidak sedang diturunkan.

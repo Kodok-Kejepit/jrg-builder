@@ -147,6 +147,7 @@ impl Codegen {
             }
         }
 
+        self.tandai_tulis_closure(params, body);
         // Lingkungan: larik penunjuk ke kotak masing-masing tangkapan. Yang
         // disalin penunjuknya, bukan nilainya — itulah yang membuat mutasi
         // terlihat dari kedua arah.
