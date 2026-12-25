@@ -1151,11 +1151,12 @@ impl Codegen {
     }
 
     pub(crate) fn codegen_continue(&mut self, c: &ContinueStmt) -> Result<(), String> {
+        // Wilayah loop dalam yang dilompati ditutup DULU, supaya hasil langkah `for` luar tidak lahir di sana (#1604).
+        self.reset_pembawa_dilompati(&c.label);
         if let Some(p) = self.find_loop(&c.label).and_then(|ctx| ctx.langkah.clone()) {
             self.codegen_stmt(&p)?;
             if self.terminated { return Ok(()); }
         }
-        self.reset_pembawa_dilompati(&c.label);
         let target = self.find_loop(&c.label).map(|ctx| ctx.continue_bb.clone());
         match target {
             Some(bb) => { self.terminate(format!("br label %{}", bb)); Ok(()) }
