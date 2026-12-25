@@ -783,6 +783,27 @@ void jrg_evak_kuras(void) {
     }
 }
 
+// Kotak tangkapan closure yang bisa ditulis lewat nilai fungsi (#1601): rantai di arena, terbaru di depan, jadi yang lahir
+// sesudah titik selalu bersambung di kepala. Isinya diboyong bersama pembawa; kotaknya sendiri tidak pernah pindah.
+typedef struct JrgSel { struct JrgSel *lalu; void (*boyong)(void *); void *kotak; } JrgSel;
+JrgSel *jrg_sel;
+static JrgSel *jrg_sel_dasar;
+void jrg_sel_catat(void *kotak, void (*boyong)(void *)) {
+    JrgSel *s = jrg_alloc((int64_t)sizeof *s, 8);
+    s->lalu = jrg_sel;
+    s->boyong = boyong;
+    s->kotak = kotak;
+    jrg_sel = s;
+}
+void jrg_sel_jelajah(int32_t masuk) {
+    if (masuk) jrg_sel = jrg_sel_dasar;
+    else for (jrg_sel_dasar = jrg_sel; jrg_evak_perlu_pindah(jrg_sel_dasar);) jrg_sel_dasar = jrg_sel_dasar->lalu;
+    for (JrgSel *s = jrg_sel_dasar; s != 0; s = s->lalu) {
+        jrg_evak_catat((int64_t)sizeof *s);
+        s->boyong(s->kotak);
+    }
+}
+
 // Daftar kerja salin-dalam tipe rekursif (#1389): `@salin.tipe.T` menunda kotak di dalamnya alih-alih memanggil
 // dirinya; pintu masuknya menguras. Terpisah dari daftar evakuasi: salinan bisa lahir di mana saja, evakuasi tidak.
 static JrgEvakTunda *jrg_salin_tunda_isi;

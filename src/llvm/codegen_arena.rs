@@ -200,6 +200,8 @@ impl Codegen {
     /// skalar), 2 menulis `var` modul — jalan di arena bersama, dibereskan pelayanan `dok::serve` (`jrg_layan_akhir`).
     pub(crate) fn fungsi_jembatan_bersih(&mut self, e: &Expr) -> i64 {
         if self.options.ptr32 || self.types.lebar_ptr != 8 || std::env::var_os("JRGC_TANPA_PULIH_ARENA").is_some() { return 0; }
+        // Kotak tangkapan yang ditulis dari wilayah pribadi callback tidak diboyong.
+        super::codegen_arena_penjaga::tandai_tak_sel();
         if log_pulih() { LOG_PULIH.with(|l| l.borrow_mut().0.clear()); }
         let pembawa = self.kumpul_pembawa.take();
         let tipe = std::mem::take(&mut self.tipe_lokal_badan);
@@ -863,6 +865,13 @@ impl Codegen {
     fn badan_loop_putaran(&mut self, body: &Block) -> Result<(), String> {
         let buka = self.buka_wilayah();
         let titik = self.simpan_putaran();
+        let sel = super::codegen_arena_penjaga::sel_aktif().then(|| {
+            self.ensure_extern("@jrg_sel = external global ptr", "jrg_sel");
+            let (s, v) = (self.alloca_raw("sel.", "ptr", Some(8)), self.fresh("selv."));
+            self.emit(format!("{} = load ptr, ptr @jrg_sel", v));
+            self.emit(format!("store ptr {}, ptr {}", v, s));
+            s
+        });
         let pulih = self.fresh_label("arena.pulih.");
         let kap_sebelum: std::collections::HashSet<String> = self.kap_tumbuh.values().cloned().collect();
         let lanjut = match self.loop_stack.last_mut() {
@@ -885,6 +894,12 @@ impl Codegen {
         let kap: Vec<String> = self.kap_tumbuh.values().filter(|k| !k.starts_with('@') && !kap_sebelum.contains(*k)).cloned().collect();
         self.start_block(pulih);
         self.pulihkan_putaran(&titik, &kap);
+        // Kotak yang lahir di putaran ini ikut hilang: rantainya kembali ke awal putaran.
+        if let Some(s) = sel {
+            let v = self.fresh("selv.");
+            self.emit(format!("{} = load ptr, ptr {}", v, s));
+            self.emit(format!("store ptr {}, ptr @jrg_sel", v));
+        }
         let (v, c, tutup, usai) = (self.fresh("wlv."), self.fresh("wlc."), self.fresh_label("wil.tutup."), self.fresh_label("wil.usai."));
         self.emit(format!("{} = load i8, ptr {}", v, buka));
         self.emit(format!("{} = icmp ne i8 {}, 0", c, v));
@@ -1085,7 +1100,12 @@ impl Codegen {
         self.start_block(evak);
         self.emit(format!("call void @jrg_evak_mulai(ptr {})", titik));
         for (_, slot, ty) in pembawa { self.evak_tempat(slot, ty); }
-        if modul { self.emit("call void @jrgr.modul(i1 false)".to_string()); }
+        if modul { self.emit("call void @jrgr.modul(i1 false)".to_string()); self.pakai_modul = true; }
+        let sel = super::codegen_arena_penjaga::sel_aktif();
+        if sel {
+            self.ensure_extern("declare void @jrg_sel_jelajah(i32)", "jrg_sel_jelajah");
+            self.emit("call void @jrg_sel_jelajah(i32 0)".to_string());
+        }
         self.kuras_evak_kotak();
         let ok = self.fresh("evo.");
         self.emit(format!("{} = call i1 @jrg_evak_tengah()", ok));
@@ -1098,6 +1118,7 @@ impl Codegen {
             }
         }
         if modul { self.emit("call void @jrgr.modul(i1 true)".to_string()); }
+        if sel { self.emit("call void @jrg_sel_jelajah(i32 1)".to_string()); }
         self.kuras_evak_kotak();
         // Alamat lama sudah dilepas: memo teks, kursor UTF-8, dan kapasitas lokal yang menunjuk ke sana dilupakan.
         let (lp, ll, _) = self.memo_lokal();

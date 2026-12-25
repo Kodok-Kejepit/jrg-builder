@@ -192,6 +192,11 @@ pub struct Codegen {
     pub(crate) fungsi_pakai_ko: std::collections::HashSet<String>,
     /// `var` modul yang diboyong `@jrgr.modul`, dan jumlahnya saat terakhir dipancarkan.
     pub(crate) modul_dibawa: std::collections::BTreeSet<String>,
+    /// `@jrgr.modul` dipanggil: tanpa `var` modul yang diboyong ia tetap butuh badan (kosong).
+    pub(crate) pakai_modul: bool,
+    /// Tipe isi kotak tangkapan yang diboyong `@evak.sel.N` (#1601), dan jumlah yang sudah dipancarkan.
+    pub(crate) evak_sel: Vec<JrgType>,
+    pub(crate) evak_sel_terpancar: usize,
     pub(crate) modul_terpancar: usize,
     pub(crate) cur_label: String,
     pub(crate) cur_lines: Vec<String>,
@@ -521,6 +526,9 @@ impl Codegen {
             pakai_ko: false,
             fungsi_pakai_ko: std::collections::HashSet::new(),
             modul_dibawa: std::collections::BTreeSet::new(),
+            pakai_modul: false,
+            evak_sel: Vec::new(),
+            evak_sel_terpancar: 0,
             modul_terpancar: 0,
             cur_label: String::new(),
             tunda: None,
@@ -1453,6 +1461,11 @@ impl Codegen {
                     if let Err(e) = self.pancarkan_metode_dinamis() { self.errors.push(e); }
                 }
                 None if self.modul_terpancar < self.modul_dibawa.len() => self.pancarkan_modul_dibawa(),
+                None if self.evak_sel_terpancar < self.evak_sel.len() => {
+                    let no = self.evak_sel_terpancar;
+                    self.evak_sel_terpancar += 1;
+                    self.pancarkan_evak_sel(no);
+                }
                 None if self.pakai_evak_buram && self.evak_terpancar < self.tipe_buram.len() => {
                     let no = self.evak_terpancar;
                     self.evak_terpancar += 1;
@@ -1562,6 +1575,7 @@ impl Codegen {
             out.push_str(&self.definisi_evak_buram());
         }
         if self.modul_terpancar > 0 { out.push_str(&self.definisi_modul_dibawa()); }
+        else if self.pakai_modul { out.push_str("define internal void @jrgr.modul(i1 %masuk) nounwind {\n  ret void\n}\n"); }
         if self.pakai_sama_buram {
             out.push_str(&self.definisi_sama_buram());
         }

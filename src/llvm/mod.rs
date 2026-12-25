@@ -133,11 +133,18 @@ pub fn generate_ir_dgn_jalur(
     options: CodegenOptions,
     jalur: &[std::path::PathBuf],
 ) -> Result<String, Vec<String>> {
-    // Dugaan penjaga arena yang meleset: hasilnya dibuang, diulang sekali dengan aturan ketat (#1597).
-    codegen_arena_penjaga::mulai_penjaga(false);
+    // Dugaan penjaga arena yang meleset: hasilnya dibuang, diulang dengan kotak tangkapan yang diboyong (#1601), lalu dengan
+    // aturan ketat (#1597) kalau itu pun tidak bisa.
+    use codegen_arena_penjaga::Ragam;
+    codegen_arena_penjaga::mulai_penjaga(Ragam::Duga);
     let r = generate_ir_ragam_jawa(file, options, jalur);
     if !codegen_arena_penjaga::duga_meleset() { return r; }
-    codegen_arena_penjaga::mulai_penjaga(true);
+    if codegen_arena_penjaga::sel_bisa() {
+        codegen_arena_penjaga::mulai_penjaga(Ragam::Sel);
+        let r = generate_ir_ragam_jawa(file, options, jalur);
+        if !codegen_arena_penjaga::duga_meleset() { return r; }
+    }
+    codegen_arena_penjaga::mulai_penjaga(Ragam::Ketat);
     generate_ir_ragam_jawa(file, options, jalur)
 }
 
@@ -196,8 +203,10 @@ fn generate_ir_inti(
     // apakah `main` memanggil penunggu goroutine di ujungnya.
     cg.berkonkurensi = unit.iter().filter(|u| u.nama != modul::NAMA_LAPIS).any(|u| {
         let teks = format!("{:?}", u.file.items);
+        if teks.contains("Ident(\"tangkap\"") { codegen_arena_penjaga::tandai_tak_sel(); }
         ["Spawn(", "\"Future\"", "\"Task\""].iter().any(|k| teks.contains(k))
     });
+    if cg.berkonkurensi { codegen_arena_penjaga::tandai_tak_sel(); }
     cg.register_all_struct_enum_layouts();
     if !cg.errors.is_empty() {
         return Err(cg.errors.clone());

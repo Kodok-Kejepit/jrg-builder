@@ -41,6 +41,7 @@ impl Codegen {
         let arg = std::mem::take(&mut self.debug_arg);
         let tanda = self.tanda_var(nama, ty, arg);
         self.emit(format!("{} = call ptr @jrg_alloc(i64 {}, i64 {}){}", p, uk, al, tanda));
+        self.catat_sel(&p, ty);
         self.define_local(nama, p.clone(), ty.clone());
         p
     }
@@ -163,6 +164,7 @@ impl Codegen {
                 let al = self.types.alignof(ty).max(1);
                 let baru = self.fresh("mvkotak.");
                 self.emit(format!("{} = call ptr @jrg_alloc(i64 {}, i64 {})", baru, uk, al));
+                self.catat_sel(&baru, ty);
                 let nilai = self.fresh("mvnilai.");
                 self.emit(format!("{} = load {}, ptr {}", nilai, ty.llvm_ty(), ptr));
                 let nilai = self.salin_dalam(&Val { text: nilai, ty: ty.clone() }).text;
