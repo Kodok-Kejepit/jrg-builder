@@ -39,6 +39,23 @@ ndk_termux() {
   export ANDROID_NDK_HOME="$b"
 }
 ndk_termux
+# d8, apksigner, dan lld di SDK berbaris `#!/bin/bash`, yang juga tidak ada di Termux: SDK bayangan dengan bash Termux.
+sdk_termux() {
+  [ -n "${PREFIX:-}" ] && [ -x "$PREFIX/bin/bash" ] && [ ! -e /bin/bash ] || return 0
+  asli="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
+  [ -d "$asli/build-tools" ] || return 0
+  b="$IDE/target/sdk-termux"; rm -rf "$b"
+  cermin_dir "$asli" "$b"; rm "$b/build-tools"; cermin_dir "$asli/build-tools" "$b/build-tools"
+  for v in "$asli"/build-tools/*/; do
+    v=$(basename "$v"); rm "$b/build-tools/$v"; cermin_dir "$asli/build-tools/$v" "$b/build-tools/$v"
+    for f in "$b/build-tools/$v"/*; do
+      [ -f "$f" ] && head -c 11 "$f" | grep -q '^#!/bin/bash' || continue
+      asal=$(readlink "$f"); rm "$f"; sed "1s|^#!/bin/bash|#!$PREFIX/bin/bash|" "$asal" > "$f"; chmod 755 "$f"
+    done
+  done
+  export ANDROID_HOME="$b"
+}
+sdk_termux
 alat_bt() {
   # Termux: zipalign dan apksigner dari pkg, di PATH.
   if command -v zipalign >/dev/null && command -v apksigner >/dev/null; then echo PATH; return; fi
@@ -69,7 +86,7 @@ dex_sisipan() {
 # Sumber bahasa JRG ikut di versi Terminal (perintah `jrg-sumber` di Ubuntu). Daftar yang BOLEH ikut, bukan yang
 # dilarang: berkas nyasar di akar (zip, sesi chat, unduhan) tidak pernah terbawa. Tanpa hasil bangun dan kunci.
 SUMBER_JRG="Cargo.toml Cargo.lock README.md CHANGELOG.md LICENSE CONTRIBUTING.md panduan
-  .gitignore src runtime jembatan stdlib editor web examples examples_llvm examples_projects
+  .gitignore src inti runtime jembatan stdlib editor web examples examples_llvm examples_projects
   benchmarks perkakas rilis ide"
 arsip_sumber() {
   ada=""
@@ -91,10 +108,12 @@ jrgrt_glibc() {
   fi
   [ "$(uname -m)" = aarch64 ] && command -v proot-distro >/dev/null || return 1
   tmp="$IDE/target/jrgrt-tamu"
-  rm -rf "$tmp" && mkdir -p "$tmp" && cp -r "$rt/Cargo.toml" "$rt/Cargo.lock" "$rt/src" "$tmp/"
+  rm -rf "$tmp" && mkdir -p "$tmp/runtime" "$tmp/inti" && cp -r "$rt/Cargo.toml" "$rt/Cargo.lock" "$rt/src" "$tmp/runtime/" || return 1
+  # runtime/ memakai crate `inti` lewat ../inti.
+  cp -r "$rt/../inti/Cargo.toml" "$rt/../inti/src" "$tmp/inti/" || return 1
   proot-distro login ubuntu -- env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root \
-      sh -c "command -v cargo >/dev/null && cd '$tmp' && cargo build --release --offline -q" >&2 &&
-    cp "$tmp/target/release/libjrgrt.a" "$1"
+      sh -c "command -v cargo >/dev/null && cd '$tmp/runtime' && cargo build --release --offline -q" >&2 &&
+    cp "$tmp/runtime/target/release/libjrgrt.a" "$1"
 }
 if [ "$MAU" = play ] || [ "$MAU" = semua ]; then
   (cd "$IDE" && "$JRGM" apk)

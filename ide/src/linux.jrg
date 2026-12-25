@@ -354,10 +354,10 @@ fn atur_tamu(os, akar) {
     let jrgc = env_atau("JRG_JRGC", "")
     if jrgc != "" && str::starts_with(jrgc, "/") {
         // Mesin Native: clang Ubuntu + runtime glibc (siapkan_jrgrt); tanpa runtime bawaan APK, sumbernya
-        // dibongkar dari arsip sumber JRG dan dibangun cargo Ubuntu saat pertama dipakai.
+        // dibongkar dari arsip sumber JRG dan dibangun cargo Ubuntu saat pertama dipakai (runtime memakai ../inti).
         let rt = "/" + JRGRT_TAMU
         var j = "#!/bin/sh\nexport JRGC_RUNTIME_DIR=\"${JRGC_RUNTIME_DIR:-" + rt + "}\"\n"
-        j = j + "case \" $* \" in *\" --emit-llvm\"*) [ -f \"$JRGC_RUNTIME_DIR/Cargo.toml\" ] || [ ! -f " + SUMBER_TAMU + " ] || { mkdir -p \"$JRGC_RUNTIME_DIR\" && tar -xzf " + SUMBER_TAMU + " -C \"$JRGC_RUNTIME_DIR\" --strip-components=2 --no-same-owner jrg-lang/runtime; };; esac\n"
+        j = j + "case \" $* \" in *\" --emit-llvm\"*) [ -f \"$JRGC_RUNTIME_DIR/Cargo.toml\" ] || [ ! -f " + SUMBER_TAMU + " ] || { mkdir -p \"$JRGC_RUNTIME_DIR\" && tar -xzf " + SUMBER_TAMU + " -C \"$JRGC_RUNTIME_DIR\" --strip-components=2 --no-same-owner jrg-lang/runtime && tar -xzf " + SUMBER_TAMU + " -C \"$JRGC_RUNTIME_DIR/..\" --strip-components=1 --no-same-owner jrg-lang/inti; };; esac\n"
         tulis_tamu(os, "usr/local/bin/jrgc", j + "exec " + kutip(jrgc) + " \"$@\"\n", 493)
         siapkan_jrgrt(os)
         tulis_tamu(os, "usr/local/bin/jrgm", "#!/bin/sh\nexec " + kutip(jrgc) + " --jrgm \"$@\"\n", 493)

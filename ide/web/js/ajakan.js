@@ -5,7 +5,7 @@
   'use strict';
 
   var U = IDE.util, esc = U.esc;
-  var KUNCI = 'jrgide.ajakan', RILIS = 'https://github.com/Kodok-Kejepit/jrg/releases/latest';
+  var KUNCI = 'jrgide.ajakan', RILIS = 'https://github.com/Olsyren/jrg-ide/releases/latest';
   var TUNDA = 25000, SEMINGGU = 7 * 864e5, BATAS_TOLAK = 3;
 
   function baca() { try { return JSON.parse(localStorage.getItem(KUNCI) || '{}') || {}; } catch (e) { return {}; } }

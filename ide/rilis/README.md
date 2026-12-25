@@ -1,0 +1,37 @@
+# JRG IDE++
+
+Penyunting kode untuk [JRG](https://jrg-lang.org), JavaScript, Python, C, dan bahasa lain, di Android, Linux, macOS, dan Windows.
+Ada terminal, Git, pemeriksa kesalahan, dan pembungkus proyek jadi APK.
+
+Unduh dari [Releases](https://github.com/Olsyren/jrg-ide/releases/latest).
+
+| sistem | berkas | membuka |
+|---|---|---|
+| Android 8 ke atas (arm64) | `...-android-arm64.apk` | pasang APK-nya |
+| Linux | `...-linux-....tar.gz` | bongkar, jalankan `./jrg-ide`; `./jrg-ide --menu` memasang ikonnya |
+| macOS | `...-macos-....tar.gz` | bongkar, buka `JRG IDE++.app` |
+| Windows 10/11 | `...-windows-....zip` | ekstrak semua, buka `JRG IDE++.cmd` |
+
+Terminal penuh di Windows butuh [Git for Windows](https://gitforwindows.org).
+
+## Memeriksa unduhan
+
+Paketnya tidak bersertifikat, jadi Windows dan macOS bisa menampilkan peringatan saat pertama dibuka. Yang bisa kamu periksa adalah checksum:
+taruh `SHA256SUMS` di folder yang sama dengan unduhanmu.
+
+```sh
+sha256sum -c SHA256SUMS --ignore-missing          # Linux, Termux
+shasum -a 256 -c SHA256SUMS --ignore-missing      # macOS
+```
+
+```powershell
+Get-FileHash .\nama-berkas.zip -Algorithm SHA256  # Windows: bandingkan dengan barisnya di SHA256SUMS
+```
+
+Kalau tidak cocok, jangan dibuka; unduh ulang dari halaman Releases di atas. Checksum membuktikan berkasnya sama dengan yang ada di halaman
+rilis ini, bukan pengganti sertifikat.
+
+## Lisensi
+
+JRG IDE++ berlisensi MIT. APK Android membawa [proot](https://github.com/termux/proot) (GPL-2.0) dan talloc; versi, tambalan, dan cara
+membangunnya ada di `proot/`.
