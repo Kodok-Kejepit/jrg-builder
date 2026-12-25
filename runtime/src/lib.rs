@@ -733,7 +733,19 @@ pub unsafe extern "C" fn jrg_evak_tengah() -> bool {
     let e = &mut *core::ptr::addr_of_mut!(EVAK);
     e.samping = ARENA;
     ARENA = e.utama;
-    if e.gagal { return false; }
+    if e.gagal {
+        // Fase 1 sudah mengarahkan penunjuk pembawa ke salinannya: arena samping diadopsi di atas arena utama, tidak
+        // dilepas. Dulu `jrg_evak_selesai` melepasnya dan pembawa menunjuk memori bebas (#1602).
+        let mut c = e.samping.chunk;
+        if c != 0 {
+            while *(c as *const usize) != 0 { c = *(c as *const usize); }
+            *(c as *mut usize) = ARENA.chunk;
+            if ARENA.chunk != 0 { *((ARENA.chunk + 8) as *mut usize) = ARENA.ujung; }
+            ARENA = e.samping;
+            e.samping = Arena { kursor: 0, ujung: 0, terakhir: 0, chunk: 0 };
+        }
+        return false;
+    }
     jrg_arena_pulih_ke(e.titik_kursor, e.titik_chunk);
     e.fase = 2;
     true
@@ -743,8 +755,17 @@ pub unsafe extern "C" fn jrg_evak_tengah() -> bool {
 /// penyangga hilang saat disalin, jadi pertumbuhan pertama sesudahnya (salin + gandakan = 3×) tidak boleh langsung memicu
 /// evakuasi lagi — dengan 2× pengumpul `acc = acc + [i]` jadi kuadratik (terukur 400 ribu putaran: 161 s lawan 0,3 s).
 #[no_mangle]
-pub unsafe extern "C" fn jrg_evak_selesai(titik: *const usize, ambang: *mut i64) {
+pub unsafe extern "C" fn jrg_evak_selesai(titik: *mut usize, ambang: *mut i64) {
     let e = &mut *core::ptr::addr_of_mut!(EVAK);
+    // Yang batal: semua yang sudah ada menetap dan titiknya maju ke sini. Tanpa itu satu closure yang disimpan membatalkan
+    // tiap evakuasi loop ini sesudahnya.
+    if e.gagal {
+        e.gagal = false;
+        e.fase = 0;
+        jrg_arena_titik(titik);
+        *ambang = 1 << 20;
+        return;
+    }
     // Yang terbaru (terbesar untuk keadaan yang tumbuh) disimpan untuk evakuasi berikutnya; sisanya dilepas.
     let mut c = e.samping.chunk;
     if c != 0 {

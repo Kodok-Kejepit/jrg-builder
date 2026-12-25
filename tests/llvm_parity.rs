@@ -3334,6 +3334,26 @@ fn loop_tangkap_penulis_dan_langkah_dipulihkan() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// #1602: closure baru yang disimpan membatalkan evakuasi. Salinan fase pertamanya dulu dilepas padahal pembawa sudah menunjuk ke sana,
+/// dan loopnya tidak pernah dipulihkan lagi. Racun arena, 64 MiB.
+#[test]
+fn evakuasi_yang_batal_tidak_melepas_salinannya() {
+    if lewati_tanpa_clang("evakuasi_yang_batal_tidak_melepas_salinannya") { return; }
+    let src = "package main\npub fn main() {\n    var fs: []fn(int) -> string = []\n    var log: []string = []\n    var salah = 0\n    for i in 0..800000 {\n        log = log + [str::repeat(\"z\", 80) + str(i)]\n        if len(log) > 60 { log = log[50:] }\n        if i % 100000 == 5 { let k = \"k\" + str(i)\n            fs = fs + [|x: int| k + str(x)] }\n        if len(log[0]) < 81 || len(log[0]) > 86 { salah += 1 }\n    }\n    wok(salah, len(fs), log)\n    for j, f in fs { wok(f(j)) }\n}\n";
+    let dir = dir_uji("evak_batal");
+    let file = dir.join("uji.jrg");
+    std::fs::write(&file, src).unwrap();
+    let vm = Command::new(jrgc()).arg(&file).arg("--vm").env("JRG_SOPAN", "1").output().unwrap();
+    assert!(vm.status.success(), "{}", String::from_utf8_lossy(&vm.stderr));
+    let mut c = Command::new(jrgc());
+    c.arg(&file).arg("--emit-llvm").arg("-o").arg(dir.join("uji.bin")).env("JRG_SOPAN", "1").env("JRG_ARENA_RACUN", "1");
+    if !std::env::var("JRGC_BATAS_MEMORI").is_ok_and(|v| v.trim().is_empty()) { c.env("JRGC_BATAS_MEMORI", "64"); }
+    let llvm = c.output().unwrap();
+    assert!(llvm.status.success(), "{}", String::from_utf8_lossy(&llvm.stderr));
+    assert_eq!(String::from_utf8_lossy(&llvm.stdout), String::from_utf8_lossy(&vm.stdout));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// #1601: closure yang jadi nilai dan menulis tangkapan berpenyangga: kotaknya diboyong seperti `var` modul. Muat 64 MiB di bawah
 /// racun arena; dengan `JRGC_TANPA_BOYONG_SEL=1` harus kehabisan, supaya tiap kasus bisa gagal.
 #[test]

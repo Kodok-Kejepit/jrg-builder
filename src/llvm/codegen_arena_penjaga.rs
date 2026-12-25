@@ -654,7 +654,7 @@ impl Codegen {
         t.expr(body);
         let berat: Vec<JrgType> = t.nama.iter().filter_map(|n| self.lookup_local(n)).map(|(_, ty)| ty).filter(|ty| !Self::skalar(ty)).collect();
         if !berat.is_empty() {
-            if !sel_aktif() || !berat.iter().all(|ty| self.evakuabel(ty)) { return false; }
+            if !sel_aktif() || !berat.iter().all(|ty| self.evakuabel(ty)) { DUGA.with(|d| d.set(true)); return false; }
             self.tulis_modul = true;
         }
         self.penjaga_program()
