@@ -97,6 +97,7 @@ impl Gdb {
         loop {
             let mut l = Vec::new();
             if self.terima.read_until(b'\n', &mut l).map_err(|_| putus())? == 0 { return Err(putus()); }
+            if std::env::var_os("JRGI_CATAT").is_some() { eprintln!("[jrgi] {:?} -> {}", p, String::from_utf8_lossy(&l).trim_end()); }
             if l == b".\n" { return Ok(baca_rekaman(&h)); }
             h.push_str(&String::from_utf8_lossy(&l));
         }

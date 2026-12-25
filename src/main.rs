@@ -370,6 +370,7 @@ fn run_sumber(nama: &str, src: String, dir: PathBuf, cli: &Cli) -> Result<(), Ve
     }
 
     // 3. Parsing
+    let n_token = tokens.len();
     let (ast, parse_errors) = parse(tokens, cli.recover);
 
     if !parse_errors.is_empty() {
@@ -441,6 +442,11 @@ fn run_sumber(nama: &str, src: String, dir: PathBuf, cli: &Cli) -> Result<(), Ve
         })?;
         let ir = llvm::isi_situs(ir, &mut source_map);
         let ir = if cli.debug { llvm::isi_debug(ir, &mut source_map, effective_opt_level > 0) } else { ir };
+        let pilih = jrgc::terjemah::pilih;
+        let pendek = std::path::Path::new(nama).file_name().unwrap_or_default().to_string_lossy();
+        jrgc::putar::catat(pilih("sumber", "source"), format!("{}, {} token{}", pendek, n_token, pilih("", "s")));
+        jrgc::putar::catat("parsing", format!("{} {}", ast.items.len(), pilih("deklarasi", "items")));
+        jrgc::putar::catat("LLVM IR", format!("{} {}", ir.lines().count(), pilih("baris", "lines")));
 
         if cli.emit_wasm {
             // `-o` bawaan (`a.out`) jadi `<nama-sumber>.wasm` di folder kerja.

@@ -609,7 +609,7 @@ pub fn ensure_runtime(verbose: bool, target: Option<&str>) -> Result<PathBuf, St
         if let Some(triple) = target {
             cmd.arg("--target").arg(triple);
         }
-        let out = crate::putar::jalankan(cmd.current_dir(&dir), "membangun runtime jrgrt (sekali, di-cache)")
+        let out = crate::putar::jalankan(cmd.current_dir(&dir), crate::terjemah::pilih("membangun runtime jrgrt (sekali, di-cache)", "building the jrgrt runtime (once, cached)"))
             .map_err(|e| format!("gagal menjalankan `cargo build` untuk runtime: {}", e))?;
         if !out.status.success() {
             return Err(format!(
@@ -696,7 +696,7 @@ pub fn ensure_jembatan_untuk(verbose: bool, sasaran: Option<(&str, &Path, &Path)
                 .env(format!("CC_{}", t.replace('-', "_")), penaut)
                 .env(format!("AR_{}", t.replace('-', "_")), ar);
         }
-        let out = crate::putar::jalankan(&mut cmd, "membangun jembatan builtin (sekali, di-cache)")
+        let out = crate::putar::jalankan(&mut cmd, crate::terjemah::pilih("membangun jembatan builtin (sekali, di-cache)", "building the builtin bridge (once, cached)"))
             .map_err(|e| format!("gagal menjalankan `cargo build` untuk jembatan: {}", e))?;
         if !out.status.success() {
             return Err(format!("gagal membangun jembatan builtin:\n{}", String::from_utf8_lossy(&out.stderr)));
@@ -717,6 +717,8 @@ pub fn compile_ir_to_native(
 ) -> Result<PathBuf, String> {
     options.validate()?;
     let clang = find_clang()?;
+    let tahap_clang = format!("{} -O{}", crate::terjemah::pilih("optimasi + kode mesin, clang", "optimization + codegen, clang"), options.opt_level);
+    crate::putar::rencana(&tahap_clang);
     let runtime_lib = ensure_runtime(verbose, options.target.as_deref())?;
 
     if let Some(parent) = output.parent() {
@@ -879,7 +881,7 @@ pub fn compile_ir_to_native(
     if verbose {
         eprintln!("[jrgc] {} {}", clang.display(), format_cmd_args(&cmd));
     }
-    let out = cmd.output().map_err(|e| format!("gagal menjalankan clang ({}): {}", clang.display(), e));
+    let out = crate::putar::jalankan_diam(&mut cmd, &tahap_clang).map_err(|e| format!("gagal menjalankan clang ({}): {}", clang.display(), e));
     if jaga_sementara {
         let _ = std::fs::remove_file(&jaga);
         if let Some(d) = jaga.parent() { let _ = std::fs::remove_dir(d); }

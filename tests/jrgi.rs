@@ -83,7 +83,7 @@ fn jalan_menjelaskan_kegagalan() {
     let jalan = |nama: &str, isi: &str, arg: &[&str]| {
         let p = d.join(nama);
         std::fs::write(&p, isi).unwrap();
-        Command::new(env!("CARGO_BIN_EXE_jrgi")).env("JRG_BAHASA", "id").arg("jalan").arg(&p).arg("--").args(arg).output().unwrap()
+        Command::new("timeout").args(["-k", "5", "90", env!("CARGO_BIN_EXE_jrgi")]).env("JRG_BAHASA", "id").arg("jalan").arg(&p).arg("--").args(arg).output().unwrap()
     };
     let o = jalan("p.jrg", "package main\nimport \"env\"\nstruct Titik { pub x: int, pub y: float }\nenum Bentuk { Kosong, Kotak(int) }\n\
         fn ambil(daftar: []int, ke: int) -> int {\n    let nama = \"Budi\"\n    if ke < 0 {\n        let salah = 1\n        wok(salah)\n    }\n\
@@ -125,12 +125,13 @@ fn sesi_debug_menjawab_perintah() {
     // Dikirim bertahap seperti orang mengetik: `tok()` membaca pipa berpenyangga dan akan menelan perintah berikutnya.
     let sesi = |awal: &str, tunggu: &str, sisa: &str| {
         use std::io::{BufRead, BufReader, Read, Write};
-        let mut a = Command::new(env!("CARGO_BIN_EXE_jrgi")).env("JRG_BAHASA", "id").arg("debug").arg(&p)
+        // Berbatas waktu: sesi yang macet harus merah dengan keluarannya, bukan menggantung suite.
+        let mut a = Command::new("timeout").args(["-k", "5", "90", env!("CARGO_BIN_EXE_jrgi")]).env("JRG_BAHASA", "id").env("JRGI_CATAT", "1").arg("debug").arg(&p)
             .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
         let (mut tulis, mut baca, mut keluar) = (a.stdin.take().unwrap(), BufReader::new(a.stdout.take().unwrap()), String::new());
         tulis.write_all(awal.as_bytes()).unwrap();
         while !tunggu.is_empty() && !keluar.contains(tunggu) && baca.read_line(&mut keluar).unwrap() > 0 {}
-        tulis.write_all(sisa.as_bytes()).unwrap();
+        let _ = tulis.write_all(sisa.as_bytes());
         drop(tulis);
         baca.read_to_string(&mut keluar).unwrap();
         let mut o = a.wait_with_output().unwrap();
