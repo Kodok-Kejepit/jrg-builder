@@ -1,5 +1,5 @@
 # src/jrgi/gdb_jejak.py — dijalankan di dalam gdb oleh `jrgi`: membaca tumpukan dan nilai program JRG.
-# `jalan`: hasilnya baris bertab di berkas $JRGI_LAPOR. `debug`: menjawab perintah lewat soket $JRGI_SOKET.
+# `jalan`, `mati`, `profil`: hasilnya baris bertab di berkas $JRGI_LAPOR. `debug`: menjawab perintah lewat soket $JRGI_SOKET.
 # Penyaringan dan bentuk akhirnya di `jalan.rs` dan `sesi.rs`.
 import os
 import socket
@@ -394,8 +394,33 @@ def layani():
         tulis(".")
 
 
+def bedah_core():
+    try:
+        isi = jejak()
+        tulis("G")
+        lapor.write("".join(isi))
+    except (gdb.error, RuntimeError) as e:
+        tulis("X", e)
+
+
+def tempat_alamat():
+    """Fungsi terdalam di alamat itu, termasuk yang badannya lebur ke pemanggilnya, dan barisnya; yang bukan JRG dilewati."""
+    for l in open(os.environ["JRGI_ALAMAT"], encoding="utf-8"):
+        a = int(l)
+        sal, blok = gdb.find_pc_line(a), gdb.block_for_pc(a)
+        while blok is not None and blok.function is None:
+            blok = blok.superblock
+        if blok is None or sal.symtab is None or sal.line <= 0 or not sal.symtab.filename.endswith(".jrg"):
+            continue
+        tulis("A", a, blok.function.name, sal.symtab.fullname(), sal.line)
+
+
 if SOKET:
     layani()
+elif "JRGI_ALAMAT" in os.environ:
+    tempat_alamat()
+elif "JRGI_MATI" in os.environ:
+    bedah_core()
 else:
     jalankan()
 lapor.close()

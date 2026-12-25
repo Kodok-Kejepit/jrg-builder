@@ -867,6 +867,8 @@ pub fn compile_ir_to_native(
         // tabel situs sendiri, runtime `panic = abort`; simbol tetap ada untuk `perf`/`gdb`.
         cmd.arg("-Wl,--strip-debug");
     }
+    // Sidik isi biner di halaman pertamanya: `jrgi mati` mencocokkan core dengan binernya lewat itu.
+    if options.debug && linker_flavor == TargetLinkerFlavor::Elf { cmd.arg("-Wl,--build-id"); }
     match linker_flavor {
         TargetLinkerFlavor::Elf => {
             cmd.arg("-lm").arg("-pthread").arg("-ldl");

@@ -124,7 +124,7 @@ pub(super) fn lokal(b: &Bingkai, isi: Option<&str>) -> String {
     saring(b, sumber.as_ref()).iter().map(|v| format!("    {} = {}\n", lolos_utuh(&v.nama), nilai_tampil(&v.nilai))).collect()
 }
 
-pub(super) fn sebagai_teks(g: &[Bingkai], terpotong: bool) -> String {
+pub(super) fn sebagai_teks(g: &[Bingkai], terpotong: bool, sumber: &dyn Fn(&Bingkai) -> Option<String>) -> String {
     if g.is_empty() {
         return pilih("jejaknya tidak terbaca: tidak ada fungsi program di tumpukan panggilan\n", "no trace: there is no program function on the call stack\n").into();
     }
@@ -153,22 +153,38 @@ fn jrgc() -> PathBuf {
 /// Program yang sudah dibangun `-g` dan gdb yang siap menjalankannya.
 pub(super) struct Siap { pub kerja: Kerja, gdb: std::ffi::OsString }
 
+pub(super) fn gdb_siap() -> Result<std::ffi::OsString, String> {
+    let gdb = std::env::var_os("JRGI_GDB").filter(|p| !p.is_empty()).unwrap_or_else(|| "gdb".into());
+    let uji = Command::new(&gdb).args(["-nx", "-batch", "-ex", "python print(\"py-ada\")"]).stdin(std::process::Stdio::null()).output()
+        .map_err(|_| "perintah ini butuh gdb, dan gdb tidak ditemukan\nbantuan: pasang paket `gdb`, atau tunjuk lewat JRGI_GDB")?;
+    if !String::from_utf8_lossy(&uji.stdout).contains("py-ada") { return Err("gdb di mesin ini dibangun tanpa Python, dan `jrgi` membutuhkannya".into()); }
+    Ok(gdb)
+}
+
+/// Folder sementara berisi skrip gdb-nya.
+pub(super) fn folder_kerja() -> Result<Kerja, String> {
+    let nano = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    let d = std::env::temp_dir().join(format!("jrgi-{}-{}", std::process::id(), nano));
+    let gagal = |e: std::io::Error| format!("folder kerja sementara tidak bisa ditulis ({})", crate::host::galat_io(&e));
+    // `create_dir`, bukan `create_dir_all`: folder yang sudah ada milik orang lain ditolak.
+    std::fs::create_dir(&d).map_err(gagal)?;
+    let kerja = Kerja(d);
+    std::fs::write(kerja.0.join("jejak.py"), SKRIP).map_err(gagal)?;
+    Ok(kerja)
+}
+
+/// gdb dengan skrip `jrgi`; keluaran gdb sendiri dibuang.
+pub(super) fn perintah_gdb(gdb: &std::ffi::OsString, kerja: &Kerja) -> Command {
+    let mut c = Command::new(gdb);
+    c.args(["-nx", "-q", "-batch", "-iex", "set logging file /dev/null", "-iex", "set logging redirect on",
+        "-iex", "set logging enabled on", "-x"]).arg(kerja.0.join("jejak.py")).env("DEBUGINFOD_URLS", "");
+    c
+}
+
 /// `Err(Ok(kode))`: kompilasinya gagal dan galatnya sudah ditampilkan `jrgc`.
 pub(super) fn siapkan(berkas: &Path) -> Result<Siap, Result<i32, String>> {
     if !berkas.is_file() { return Err(Err(format!("`{}` bukan berkas biasa", lolos_utuh(&berkas.to_string_lossy())))); }
-    let gdb = std::env::var_os("JRGI_GDB").filter(|p| !p.is_empty()).unwrap_or_else(|| "gdb".into());
-    let uji = Command::new(&gdb).args(["-nx", "-batch", "-ex", "python print(\"py-ada\")"]).stdin(std::process::Stdio::null()).output()
-        .map_err(|_| -> Result<i32, String> { Err("`jrgi jalan` dan `jrgi debug` butuh gdb, dan gdb tidak ditemukan\nbantuan: pasang paket `gdb`, atau tunjuk lewat JRGI_GDB".to_string()) })?;
-    if !String::from_utf8_lossy(&uji.stdout).contains("py-ada") {
-        return Err(Err("gdb di mesin ini dibangun tanpa Python, dan `jrgi` membutuhkannya".into()));
-    }
-    let nano = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
-    let d = std::env::temp_dir().join(format!("jrgi-{}-{}", std::process::id(), nano));
-    let gagal = |e: std::io::Error| -> Result<i32, String> { Err(format!("folder kerja sementara tidak bisa ditulis ({})", crate::host::galat_io(&e))) };
-    // `create_dir`, bukan `create_dir_all`: folder yang sudah ada milik orang lain ditolak.
-    std::fs::create_dir(&d).map_err(gagal)?;
-    let siap = Siap { kerja: Kerja(d), gdb };
-    std::fs::write(siap.kerja.0.join("jejak.py"), SKRIP).map_err(gagal)?;
+    let siap = Siap { gdb: gdb_siap().map_err(Err)?, kerja: folder_kerja().map_err(Err)? };
     let biner = siap.kerja.0.join("program");
     let o = Command::new(jrgc()).arg(berkas).args(["--emit-llvm", "-g", "--no-run", "-o"]).arg(&biner).output()
         .map_err(|e| -> Result<i32, String> { Err(format!("`jrgc` tidak bisa dijalankan ({})", crate::host::galat_io(&e))) })?;
@@ -182,12 +198,10 @@ pub(super) fn siapkan(berkas: &Path) -> Result<Siap, Result<i32, String>> {
 }
 
 impl Siap {
-    /// stdin/stdout/stderr diwarisi: program berbicara langsung dengan terminalnya, keluaran gdb sendiri dibuang.
+    /// stdin/stdout/stderr diwarisi: program berbicara langsung dengan terminalnya.
     pub fn perintah(&self, argumen: &[String]) -> Command {
-        let mut c = Command::new(&self.gdb);
-        c.args(["-nx", "-q", "-batch", "-iex", "set logging file /dev/null", "-iex", "set logging redirect on",
-            "-iex", "set logging enabled on", "-x"]).arg(self.kerja.0.join("jejak.py")).arg("--args").arg(self.kerja.0.join("program"))
-            .args(argumen).env("DEBUGINFOD_URLS", "");
+        let mut c = perintah_gdb(&self.gdb, &self.kerja);
+        c.arg("--args").arg(self.kerja.0.join("program")).args(argumen);
         c
     }
 }
@@ -207,7 +221,7 @@ pub(super) fn jalan(berkas: &Path, argumen: &[String]) -> Result<i32, String> {
         eprintln!("jrgi: {}", t(&format!("program dihentikan sinyal {} sebelum selesai", s)));
         return Ok(128 + s);
     }
-    for g in &r.gagal { eprintln!("{}", sebagai_teks(g, r.terpotong)); }
+    for g in &r.gagal { eprintln!("{}", sebagai_teks(g, r.terpotong, &sumber)); }
     Ok(r.kode.unwrap_or(1))
 }
 

@@ -2,6 +2,8 @@
 
 mod elf;
 mod jalan;
+mod mati;
+mod profil;
 #[cfg(unix)]
 mod sesi;
 
@@ -52,6 +54,22 @@ enum Perintah {
         #[arg(last = true)]
         argumen: Vec<String>,
     },
+    /// Bedah core dump: kenapa programnya mati, jejak panggilannya, dan isi variabelnya (butuh gdb)
+    #[command(visible_alias = "dead")]
+    Mati {
+        /// Biner yang mati, dibangun dengan `--emit-llvm -g`
+        berkas: std::path::PathBuf,
+        /// Berkas core dump-nya
+        core: std::path::PathBuf,
+    },
+    /// Jalankan biner dan tampilkan fungsi dan baris JRG yang paling banyak memakan waktu (butuh perf)
+    #[command(visible_alias = "profile")]
+    Profil {
+        berkas: std::path::PathBuf,
+        /// Argumen untuk programnya, sesudah `--`
+        #[arg(last = true)]
+        argumen: Vec<String>,
+    },
 }
 
 /// Berkas yang lebih besar dari ini ditolak, bukan dimuat ke memori.
@@ -73,6 +91,11 @@ pub fn utama(argumen: Vec<String>) {
             },
             #[cfg(not(unix))]
             Perintah::Debug { .. } => Err("`jrgi debug` belum ada di Windows".into()),
+            Perintah::Mati { berkas, core } => mati::mati(&berkas, &core).map(|_| String::new()),
+            Perintah::Profil { berkas, argumen } => match profil::profil(&berkas, &argumen) {
+                Ok(kode) => crate::host::keluar(kode),
+                Err(e) => Err(e),
+            },
             Perintah::Jalan { berkas, argumen } => match jalan::jalan(&berkas, &argumen) {
                 Ok(kode) => crate::host::keluar(kode),
                 Err(e) => Err(e),
@@ -86,10 +109,16 @@ pub fn utama(argumen: Vec<String>) {
     crate::host::keluar(0);
 }
 
+/// Diperiksa sebelum dibuka: membuka FIFO menunggu penulisnya tanpa batas.
+fn berkas_biasa(p: &std::path::Path) -> Result<(), String> {
+    let nama = lolos_utuh(&p.to_string_lossy());
+    let m = std::fs::metadata(p).map_err(|e| format!("`{}` tidak bisa dibaca ({})", nama, crate::host::galat_io(&e)))?;
+    if m.is_file() { Ok(()) } else { Err(format!("`{}` bukan berkas biasa", nama)) }
+}
+
 fn muat(p: &std::path::Path) -> Result<Vec<u8>, String> {
     let gagal = |e: std::io::Error| format!("`{}` tidak bisa dibaca ({})", lolos_utuh(&p.to_string_lossy()), crate::host::galat_io(&e));
-    // Diperiksa sebelum dibuka: membuka FIFO menunggu penulisnya tanpa batas.
-    if !std::fs::metadata(p).map_err(gagal)?.is_file() { return Err(format!("`{}` bukan berkas biasa", lolos_utuh(&p.to_string_lossy()))); }
+    berkas_biasa(p)?;
     let mut b = Vec::new();
     std::fs::File::open(p).map_err(gagal)?.take(BATAS + 1).read_to_end(&mut b).map_err(gagal)?;
     if b.len() as u64 > BATAS { return Err("biner ini lebih dari 1 GiB, terlalu besar untuk `jrgi biner`".into()); }
@@ -135,6 +164,13 @@ impl Laporan {
     }
 }
 
+/// Fungsi lokal ikut berkas asalnya: IR program (`*.ll`), runtime Rust (`jrgrt.*`), runtime C (`jaga-*.c`).
+fn asal(e: &Elf, f: &elf::Fungsi) -> Asal {
+    let dari = f.berkas.map_or("", |i| e.berkas[i].as_str());
+    if ["jrg_", "jrg."].iter().any(|a| f.nama.starts_with(a)) || dari.starts_with("jrgrt.") || dari.starts_with("jaga") { Asal::Runtime }
+    else if dari.ends_with(".ll") || f.nama == "main" { Asal::Program } else { Asal::Pustaka }
+}
+
 fn periksa(b: &[u8]) -> Result<Laporan, String> {
     let e = Elf::baca(b)?;
     let ada_jrg = |f: &elf::Fungsi| f.nama.starts_with("jrg_");
@@ -148,14 +184,7 @@ fn periksa(b: &[u8]) -> Result<Laporan, String> {
     let simbol = jumlah(&|s| s.nama == ".symtab" || s.nama == ".strtab");
     let versi = e.seksi(".debug_str")?.and_then(|s| s.split(|c| *c == 0)
         .find_map(|t| std::str::from_utf8(t).ok()?.strip_prefix("jrgc ").filter(|v| v.starts_with(|c: char| c.is_ascii_digit())).map(str::to_string)));
-    let fungsi = e.fungsi.iter().map(|f| {
-        // Fungsi lokal ikut berkas asalnya: IR program (`*.ll`), runtime Rust (`jrgrt.*`), runtime C (`jaga-*.c`).
-        let dari = f.berkas.map_or("", |i| e.berkas[i].as_str());
-        let asal = if ["jrg_", "jrg."].iter().any(|a| f.nama.starts_with(a)) || dari.starts_with("jrgrt.") || dari.starts_with("jaga") { Asal::Runtime }
-            else if dari.ends_with(".ll") || f.nama == "main" { Asal::Program } else { Asal::Pustaka };
-        (crate::ruang_tipe::bersih(&f.nama).into_owned(), f.uk, asal)
-    });
-    let mut fungsi: Vec<_> = fungsi.collect();
+    let mut fungsi: Vec<_> = e.fungsi.iter().map(|f| (crate::ruang_tipe::bersih(&f.nama).into_owned(), f.uk, asal(&e, f))).collect();
     fungsi.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     Ok(Laporan {
         besar: b.len() as u64,

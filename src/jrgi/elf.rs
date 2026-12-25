@@ -1,7 +1,7 @@
 // src/jrgi/elf.rs — pembaca ELF kecil untuk `jrgi biner`: seksi, simbol, dan pustaka yang ditaut.
 // Berkasnya tidak dipercaya: tiap ofset dan panjang diperiksa, dan yang tidak masuk akal ditolak dengan kalimat.
 
-pub(crate) struct Seksi { pub nama: String, pub jenis: u32, pub bendera: u64, pub ofs: u64, pub uk: u64, pub taut: u32 }
+pub(crate) struct Seksi { pub nama: String, pub jenis: u32, pub bendera: u64, pub alamat: u64, pub ofs: u64, pub uk: u64, pub taut: u32 }
 
 /// Satu fungsi dari `.symtab`; `berkas` = simbol FILE yang menaunginya (cuma untuk simbol lokal).
 pub(crate) struct Fungsi { pub nama: String, pub alamat: u64, pub uk: u64, pub berkas: Option<usize> }
@@ -16,9 +16,9 @@ pub(crate) struct Elf<'a> {
     pub ada_simbol: bool,
 }
 
-const RUSAK: &str = "tabel di dalam biner ini rusak atau terpotong, jadi isinya tidak bisa dibaca";
+pub(super) const RUSAK: &str = "tabel di dalam biner ini rusak atau terpotong, jadi isinya tidak bisa dibaca";
 
-fn angka(b: &[u8], i: usize, n: usize) -> Result<u64, String> {
+pub(super) fn angka(b: &[u8], i: usize, n: usize) -> Result<u64, String> {
     let s = i.checked_add(n).and_then(|j| b.get(i..j)).ok_or(RUSAK)?;
     Ok(s.iter().rev().fold(0, |a, x| a << 8 | *x as u64))
 }
@@ -63,7 +63,7 @@ impl<'a> Elf<'a> {
             // Kepala seksi: nama, jenis (4 byte), lalu bendera, alamat, ofset, ukuran selebar mesin, lalu taut.
             i_nama.push(angka(s, 0, 4)?);
             e.seksi.push(Seksi { nama: String::new(), jenis: angka(s, 4, 4)? as u32, bendera: angka(s, 8, l)?,
-                ofs: angka(s, 8 + 2 * l, l)?, uk: angka(s, 8 + 3 * l, l)?, taut: angka(s, 8 + 4 * l, 4)? as u32 });
+                alamat: angka(s, 8 + l, l)?, ofs: angka(s, 8 + 2 * l, l)?, uk: angka(s, 8 + 3 * l, l)?, taut: angka(s, 8 + 4 * l, 4)? as u32 });
         }
         if n > 0 {
             let isi = e.isi(nama as usize)?;
@@ -82,6 +82,17 @@ impl<'a> Elf<'a> {
     /// Isi seksi bernama itu; `None` kalau tidak ada atau disimpan terkompresi.
     pub fn seksi(&self, nama: &str) -> Result<Option<&'a [u8]>, String> {
         match self.seksi.iter().position(|s| s.nama == nama && s.bendera & 0x800 == 0) { Some(i) => self.isi(i).map(Some), None => Ok(None) }
+    }
+
+    /// Alamat kode yang disimpan di ofset berkas itu.
+    pub fn alamat(&self, ofs: u64) -> Option<u64> {
+        self.seksi.iter().find(|s| s.jenis != 8 && s.bendera & 4 != 0 && ofs >= s.ofs && ofs - s.ofs < s.uk).and_then(|s| s.alamat.checked_add(ofs - s.ofs))
+    }
+
+    /// Fungsi yang memuat alamat itu.
+    pub fn di(&self, alamat: u64) -> Option<&Fungsi> {
+        let f = &self.fungsi[self.fungsi.partition_point(|f| f.alamat <= alamat).checked_sub(1)?];
+        (alamat - f.alamat < f.uk).then_some(f)
     }
 
     fn simbol(&mut self) -> Result<(), String> {

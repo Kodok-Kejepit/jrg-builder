@@ -220,7 +220,7 @@ pub(super) fn debug(berkas: &Path, argumen: &[String]) -> Result<i32, String> {
                 let s = lokal(b, sumber(b).as_deref());
                 tampil(if s.is_empty() { pilih("    belum ada variabel yang berisi\n", "    no variable has a value yet\n") } else { &s });
             }),
-            Aksi::Jejak => g.minta(&["jejak"]).map(|r| tampil(&sebagai_teks(r.gagal.first().map_or(&[][..], |g| &g[..]), r.terpotong))),
+            Aksi::Jejak => g.minta(&["jejak"]).map(|r| tampil(&sebagai_teks(r.gagal.first().map_or(&[][..], |g| &g[..]), r.terpotong, &sumber))),
             Aksi::Naik | Aksi::Turun => g.minta(&["pindah", if *aksi == Aksi::Naik { "1" } else { "-1" }]).and_then(|r|
                 if r.galat.is_some() { Err("sudah di ujung jejaknya".into()) } else { tempat(&r); Ok(()) }),
         };

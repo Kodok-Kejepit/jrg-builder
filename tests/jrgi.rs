@@ -1,4 +1,4 @@
-// tests/jrgi.rs — `jrgi biner`, `jalan`, dan `debug` atas biner `--emit-llvm` sungguhan.
+// tests/jrgi.rs — perintah `jrgi` atas biner `--emit-llvm` sungguhan.
 
 mod bersama;
 use std::path::Path;
@@ -157,5 +157,95 @@ fn sesi_debug_menjawab_perintah() {
     assert_eq!(o.status.code(), Some(1), "{}", s);
     let o = sesi("selesai\n", "", "");
     assert!(o.status.success() && !teks(&o).contains("halo"), "{}", teks(&o));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// `jrgi mati` atas core sungguhan: sinyalnya, jejaknya, dan isi variabelnya; core dari biner lain ditolak.
+#[test]
+#[cfg(target_os = "linux")]
+fn mati_membedah_core() {
+    let ada = |p: &str| Command::new(p).arg("--version").output().is_ok_and(|o| o.status.success());
+    if !ada(&std::env::var("JRGC_CLANG").unwrap_or_else(|_| "clang".into())) || !ada("gdb") { eprintln!("lewati: clang/gdb tidak ada"); return; }
+    let d = bersama::dir_unik("jrg-jrgi-mati");
+    std::fs::create_dir_all(&d).unwrap();
+    let sumber = d.join("p.jrg");
+    let isi = "package main\nextern \"C\" {\n    fn abort()\n}\nfn rusak(n: int, xs: []int) {\n    let nama = \"Budi\"\n    if n > 3 {\n        let nama = xs[0] + n\n\
+        \x20       abort()\n        wok(nama)\n    }\n    wok(nama)\n}\npub fn main() {\n    let titik = (1, 2.5)\n    rusak(7, [4, 5])\n    wok(titik)\n}\n";
+    std::fs::write(&sumber, isi).unwrap();
+    let bangun = |nama: &str, opsi: &[&str]| {
+        let p = d.join(nama);
+        let o = Command::new(env!("CARGO_BIN_EXE_jrgc")).arg(&sumber).args(["--emit-llvm", "--no-run", "-o"]).arg(&p).args(opsi).output().unwrap();
+        assert!(p.is_file(), "{}", teks(&o));
+        p
+    };
+    let core_dari = |app: &Path| {
+        let c = app.with_extension("core");
+        let o = Command::new("timeout").args(["-k", "5", "90", "gdb", "-nx", "-batch", "-ex", "run", "-ex"]).arg(format!("generate-core-file {}", c.display()))
+            .arg(app).env("DEBUGINFOD_URLS", "").output().unwrap();
+        assert!(c.is_file(), "{}", teks(&o));
+        c
+    };
+    let mati = |app: &Path, core: &Path| Command::new("timeout").args(["-k", "5", "90", env!("CARGO_BIN_EXE_jrgi")]).env("JRG_BAHASA", "id")
+        .arg("mati").arg(app).arg(core).output().unwrap();
+    let app = bangun("app", &["-g"]);
+    let core = core_dari(&app);
+    let o = mati(&app, &core);
+    let s = teks(&o);
+    assert!(o.status.success(), "{}", s);
+    for ada in ["program mati oleh sinyal 6 (SIGABRT)\n", "  rusak  p.jrg:9\n    | abort()\n", "    n = 7\n", "    xs = [4, 5]\n", "    nama = 11\n",
+                "  main  p.jrg:16\n", "    titik = (1, 2.5)\n"] {
+        assert!(s.contains(ada), "`{}` tidak ada: {}", ada, s);
+    }
+    assert!(!s.contains("Budi") && !s.contains("tidak bisa dipastikan"), "{}", s);
+
+    // Biner yang sama kodenya tapi beda satu angka: core lama tidak boleh dijelaskan dengannya.
+    std::fs::write(&sumber, isi.replace("rusak(7", "rusak(8")).unwrap();
+    let lain = bangun("lain", &["-g"]);
+    let o = mati(&lain, &core);
+    assert!(o.status.code() == Some(1) && o.stdout.is_empty() && teks(&o).contains("bukan dari biner itu"), "{}", teks(&o));
+    // Sumbernya sekarang lebih baru dari `app`: barisnya tidak dipercaya, parameternya masih.
+    let s = teks(&mati(&app, &core));
+    assert!(s.contains("  rusak  p.jrg:9\n    n = 7\n") && !s.contains("nama = ") && s.contains("sumbernya berubah"), "{}", s);
+    let o = mati(&app, &sumber);
+    assert!(o.status.code() == Some(1) && teks(&o).contains("bukan core dump"), "{}", teks(&o));
+    // Tanpa `-g`: alasannya tetap dijawab, jejaknya disebut tidak ada.
+    let polos = bangun("polos", &[]);
+    let s = teks(&mati(&polos, &core_dari(&polos)));
+    assert!(s.contains("sinyal 6 (SIGABRT)") && s.contains("tanpa info debug JRG") && !s.contains("rusak"), "{}", s);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// `jrgi profil` menunjuk fungsi dan baris yang memang memakan waktunya, juga sesudah fungsinya lebur di `-O3`.
+#[test]
+#[cfg(target_os = "linux")]
+fn profil_menunjuk_yang_terpanas() {
+    let d = bersama::dir_unik("jrg-jrgi-profil");
+    std::fs::create_dir_all(&d).unwrap();
+    let bisa = |c: &mut Command| c.output().is_ok_and(|o| o.status.success());
+    let perf = bisa(Command::new("perf").args(["record", "-q", "-o"]).arg(d.join("coba")).args(["--", "true"]));
+    if !perf || !bisa(Command::new("gdb").arg("--version")) {
+        assert!(std::env::var_os("JRG_PERF_WAJIB").is_none(), "perf atau gdb tidak bisa dipakai");
+        eprintln!("lewati: perf/gdb tidak ada");
+        return;
+    }
+    let sumber = d.join("p.jrg");
+    std::fs::write(&sumber, "package main\nfn berat(n: int) -> int {\n    var h = 7\n    for i in 0..n { h = (h * 31 + i) % 1000003 }\n    return h\n}\n\
+        fn ringan(n: int) -> int {\n    return berat(n / 100) + 1\n}\npub fn main() {\n    wok(berat(300000000) > 0, ringan(100) > 0)\n    exit(3)\n}\n").unwrap();
+    for (nama, opsi) in [("cepat", &["-g", "-O3"][..]), ("polos", &[])] {
+        let app = d.join(nama);
+        let o = Command::new(env!("CARGO_BIN_EXE_jrgc")).arg(&sumber).args(["--emit-llvm", "--no-run", "-o"]).arg(&app).args(opsi).output().unwrap();
+        assert!(app.is_file(), "{}", teks(&o));
+        let o = Command::new("timeout").args(["-k", "5", "120", env!("CARGO_BIN_EXE_jrgi")]).env("JRG_BAHASA", "id").arg("profil").arg(&app).output().unwrap();
+        let galat = String::from_utf8_lossy(&o.stderr).into_owned();
+        assert_eq!((o.status.code(), String::from_utf8_lossy(&o.stdout).as_ref()), (Some(3), "true true\n"), "{}", galat);
+        let sesudah = |judul: &str| galat.split(judul).nth(1).and_then(|s| s.lines().nth(1)).unwrap_or("").to_string();
+        let persen = |l: &str| l.trim().split('%').next().and_then(|p| p.parse::<f64>().ok()).unwrap_or(0.0);
+        let (f, b) = (sesudah("fungsi terpanas"), sesudah("baris terpanas"));
+        assert!(persen(&f) > 80.0, "{}", galat);
+        if opsi.is_empty() { assert!(b.is_empty() && galat.contains("tanpa info debug JRG"), "{}", galat); }
+        else { assert!(f.contains("berat") && b.ends_with("p.jrg:4") && persen(&b) > 80.0, "{}", galat); }
+    }
+    let o = Command::new(env!("CARGO_BIN_EXE_jrgi")).envs([("JRG_BAHASA", "id"), ("JRGI_PERF", "/tidak/ada/perf")]).arg("profil").arg(d.join("polos")).output().unwrap();
+    assert!(o.status.code() == Some(1) && o.stdout.is_empty() && teks(&o).contains("butuh perf"), "{}", teks(&o));
     let _ = std::fs::remove_dir_all(&d);
 }
