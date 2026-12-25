@@ -3483,33 +3483,6 @@ pub fn main() {
     assert!(salah.is_empty(), "{}", salah.join("\n"));
     let _ = std::fs::remove_dir_all(&dir);
 }
-pub fn main() {
-    var salah = 0
-    for i in 0..3000 {
-        if i > 0 && S != str::repeat("q", 60) + str(i - 1) { salah += 1 }
-        var x = [P { y: "a" }, P { y: "b" }]
-        x[catat(i)].y = str::repeat("v", 30) + str(i)
-        N += len(x[i % 2].y)
-    }
-    wok(salah, N, S)
-    for i in 0..3000 {
-        if i > 0 && S != str::repeat("q", 60) + str(i - 1) { salah += 1 }
-        N += lewat_fungsi(i)
-    }
-    wok(salah, N, S)
-}
-"#;
-    let dir = dir_uji("indeks_tengah");
-    let file = dir.join("uji.jrg");
-    std::fs::write(&file, src).unwrap();
-    let vm = Command::new(jrgc()).arg(&file).arg("--vm").env("JRG_SOPAN", "1").output().unwrap();
-    assert!(vm.status.success(), "{}", String::from_utf8_lossy(&vm.stderr));
-    let llvm = Command::new(jrgc()).arg(&file).arg("--emit-llvm").arg("-o").arg(dir.join("uji.bin"))
-        .env("JRG_SOPAN", "1").env("JRG_ARENA_RACUN", "1").output().unwrap();
-    assert!(llvm.status.success(), "{}", String::from_utf8_lossy(&llvm.stderr));
-    assert_eq!(String::from_utf8_lossy(&llvm.stdout), String::from_utf8_lossy(&vm.stdout));
-    let _ = std::fs::remove_dir_all(&dir);
-}
 
 /// #1601: closure yang jadi nilai dan menulis tangkapan berpenyangga: kotaknya diboyong seperti `var` modul. Muat 64 MiB di bawah
 /// racun arena; dengan `JRGC_TANPA_BOYONG_SEL=1` harus kehabisan, supaya tiap kasus bisa gagal.
