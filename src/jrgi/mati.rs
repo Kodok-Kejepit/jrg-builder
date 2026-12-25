@@ -124,11 +124,13 @@ pub(super) fn mati(app: &Path, core: &Path) -> Result<(), String> {
     let gdb = gdb_siap()?;
     let kerja = folder_kerja()?;
     let lapor = kerja.0.join("lapor");
-    let st = perintah_gdb(&gdb, &kerja).arg(app).arg(core).env("JRGI_LAPOR", &lapor).env("JRGI_MATI", "1").stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status()
+    let o = perintah_gdb(&gdb, &kerja).arg(app).arg(core).env("JRGI_LAPOR", &lapor).env("JRGI_MATI", "1").stdin(std::process::Stdio::null())
+        .output()
         .map_err(|e| format!("gdb tidak bisa dijalankan ({})", crate::host::galat_io(&e)))?;
     let r = baca_rekaman(&String::from_utf8_lossy(&std::fs::read(&lapor).unwrap_or_default()));
-    let Some(g) = r.gagal.first() else { return Err(format!("gdb tidak bisa membaca core ini (kode {})", st.code().unwrap_or(-1))) };
+    let Some(g) = r.gagal.first() else {
+        return Err(format!("gdb tidak bisa membaca core ini ({})", lolos_utuh(&r.galat.unwrap_or_else(|| o.status.to_string()))));
+    };
     // Sumber yang lebih baru dari binernya tidak dipakai: barisnya sudah bergeser.
     let umur = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
     let basi = |b: &Bingkai| umur(Path::new(&b.berkas)).is_some_and(|s| umur(app).is_none_or(|a| s > a));

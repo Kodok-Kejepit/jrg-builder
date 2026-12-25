@@ -15,7 +15,7 @@ const BANYAK: usize = 10;
 /// Di bawah ini persentasenya masih banyak bergerak dari satu jalan ke jalan berikutnya.
 const SEDIKIT: u64 = 100;
 
-/// Sampel menurut ofset di berkas biner; `luar` = pustaka bersama, kernel, dan proses lain.
+/// Sampel menurut ofset di berkas biner; `luar` = pustaka bersama dan proses lain.
 #[derive(Debug, Default, PartialEq)]
 struct Sampel { di: BTreeMap<u64, u64>, luar: u64 }
 
@@ -91,7 +91,7 @@ fn laporan(e: &Elf, s: &Sampel, tempat: &Tempat) -> String {
         *fungsi.entry(kunci).or_insert(0) += n;
         if let Some((_, b, l)) = di_sumber { *baris.entry((b.clone(), *l)).or_insert(0) += n; }
     }
-    if s.luar > 0 { *fungsi.entry((pilih("<di luar biner>", "<outside the binary>").into(), pilih("pustaka sistem, kernel", "system libraries, kernel").into())).or_insert(0) += s.luar; }
+    if s.luar > 0 { *fungsi.entry((pilih("<di luar biner>", "<outside the binary>").into(), pilih("pustaka sistem", "system libraries").into())).or_insert(0) += s.luar; }
     let persen = |n: u64| format!("{:>6.1}%", n as f64 * 100.0 / semua as f64);
     let mut h = format!("{} ({} {})\n", pilih("fungsi terpanas", "hottest functions"), semua, pilih("sampel", "samples"));
     for ((f, dari), n) in urut(fungsi).iter().take(BANYAK) {
@@ -117,7 +117,7 @@ fn perf_siap(kerja: &Kerja) -> Result<OsString, String> {
     if !berhasil(Command::new(&perf).arg("--version")) {
         return Err("`jrgi profil` butuh perf, dan perf tidak ditemukan\nbantuan: pasang paket `linux-perf` atau `linux-tools`, atau tunjuk lewat JRGI_PERF".into());
     }
-    if !berhasil(Command::new(&perf).args(["record", "-q", "-o"]).arg(kerja.0.join("coba.data")).args(["--", "true"])) {
+    if !berhasil(Command::new(&perf).args(["record", "-q", "--all-user", "-o"]).arg(kerja.0.join("coba.data")).args(["--", "true"])) {
         let batas = std::fs::read_to_string("/proc/sys/kernel/perf_event_paranoid").unwrap_or_default();
         return Err(format!("perf tidak diizinkan merekam di mesin ini (kernel.perf_event_paranoid = {})\nbantuan: pemilik mesin bisa menurunkannya jadi 2 lewat `sysctl`",
             if batas.trim().is_empty() { "?" } else { batas.trim() }));
@@ -137,7 +137,9 @@ pub(super) fn profil(app: &Path, argumen: &[String]) -> Result<i32, String> {
     let gdb = if l.versi.is_some() { Some(gdb_siap()?) } else { None };
     let data = kerja.0.join("perf.data");
     let gagal = |e: std::io::Error| format!("perf tidak bisa dijalankan ({})", crate::host::galat_io(&e));
-    let st = Command::new(&perf).args(["record", "-q", "-F", "997", "-o"]).arg(&data).arg("--").arg(&app).args(argumen).status().map_err(gagal)?;
+    // `--all-user`: jawabannya sama di mesin yang mengizinkan kernel dan yang tidak, tanpa peringatan perf di layar program.
+    let st = tahan_ctrl_c(|| Command::new(&perf).args(["record", "-q", "--all-user", "-F", "997", "-o"]).arg(&data).arg("--").arg(&app).args(argumen).status())
+        .map_err(gagal)?;
     let o = Command::new(&perf).args(["script", "-f", "-F", "pid,ip", "--show-mmap-events", "-i"]).arg(&data).stdin(Stdio::null()).output().map_err(gagal)?;
     if !o.status.success() { return Err("rekaman perf tidak bisa dibaca".into()); }
     let s = baca_perf(&String::from_utf8_lossy(&o.stdout), &app.to_string_lossy());
@@ -148,8 +150,25 @@ pub(super) fn profil(app: &Path, argumen: &[String]) -> Result<i32, String> {
         eprintln!("{}", pilih("\nbaris sumbernya tidak ada: biner ini tanpa info debug JRG (bangun dengan `--emit-llvm -g -O3`)",
             "\nno source lines: this binary has no JRG debug info (build with `--emit-llvm -g -O3`)"));
     }
+    #[cfg(unix)]
+    if let Some(s) = std::os::unix::process::ExitStatusExt::signal(&st) { return Ok(128 + s); }
     Ok(st.code().unwrap_or(1))
 }
+
+/// Ctrl-C selama merekam menghentikan program dan perf, bukan `jrgi`: server tidak punya cara lain untuk selesai.
+#[cfg(unix)]
+fn tahan_ctrl_c<T>(f: impl FnOnce() -> T) -> T {
+    extern "C" fn diam(_: i32) {}
+    unsafe extern "C" { fn signal(nomor: i32, tangan: usize) -> usize; }
+    // Penangan kosong, bukan SIG_IGN: yang diabaikan ikut terwaris ke program, penangan tidak.
+    let lama = unsafe { signal(2, diam as extern "C" fn(i32) as usize) };
+    let h = f();
+    unsafe { signal(2, lama); }
+    h
+}
+
+#[cfg(not(unix))]
+fn tahan_ctrl_c<T>(f: impl FnOnce() -> T) -> T { f() }
 
 #[cfg(test)]
 mod tests {

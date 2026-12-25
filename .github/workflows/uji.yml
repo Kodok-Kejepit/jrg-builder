@@ -72,11 +72,10 @@ jobs:
       - name: QEMU (--bebas) dan gdb (-g)
         run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends qemu-system-x86 ovmf grub-efi-amd64-bin grub-common gdb
 
-      # `perf` untuk `profil_menunjuk_yang_terpanas`. Dipanggil langsung: pembungkus Ubuntu menolak versi kernel yang beda.
+      # `perf` untuk `profil_menunjuk_yang_terpanas`. Image runner biasanya sudah membawanya.
       - name: perf (jrgi profil)
         run: |
-          sudo apt-get install -y --no-install-recommends linux-tools-azure
-          sudo ln -sf "$(ls /usr/lib/linux-tools*/perf /usr/lib/linux-tools/*/perf 2>/dev/null | sort -V | tail -1)" /usr/local/bin/perf
+          perf --version || sudo apt-get install -y --no-install-recommends linux-perf
           sudo sysctl -w kernel.perf_event_paranoid=1
           perf --version
 

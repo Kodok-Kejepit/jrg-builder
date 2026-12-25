@@ -211,16 +211,22 @@ def keluar(e):
             tulis("X", "program berhenti tanpa kode")
 
 
-for p in ("pagination off", "confirm off", "startup-with-shell off", "disable-randomization off", "print thread-events off",
-          "print inferior-events off", "print frame-arguments none"):
+for p in ("pagination off", "confirm off", "print thread-events off", "print inferior-events off", "print frame-arguments none"):
     gdb.execute("set " + p)
-for nama in ("LINES", "COLUMNS", "JRGI_LAPOR", "JRGI_SOKET"):
-    gdb.execute("unset environment " + nama)
-gdb.execute("handle all nostop noprint pass", to_string=True)
-gdb.events.exited.connect(keluar)
+
+
+def siapkan_proses():
+    """Setelan untuk program yang dijalankan; sebagian ditolak gdb kalau yang dibuka core dump."""
+    for p in ("startup-with-shell off", "disable-randomization off"):
+        gdb.execute("set " + p)
+    for nama in ("LINES", "COLUMNS", "JRGI_LAPOR", "JRGI_SOKET"):
+        gdb.execute("unset environment " + nama)
+    gdb.execute("handle all nostop noprint pass", to_string=True)
+    gdb.events.exited.connect(keluar)
 
 
 def jalankan():
+    siapkan_proses()
     Henti("*jrg_henti_awal", internal=True)
     Henti("*jrg_henti_debug", internal=True)
     tulis("M")
@@ -381,6 +387,7 @@ def telusuri(v, jenis, isi):
 
 
 def layani():
+    siapkan_proses()
     sesi = Sesi()
     gdb.execute("set breakpoint pending off")
     for pola in ("*.c", "*.rs", "*.h"):

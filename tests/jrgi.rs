@@ -238,6 +238,7 @@ fn profil_menunjuk_yang_terpanas() {
         let o = Command::new("timeout").args(["-k", "5", "120", env!("CARGO_BIN_EXE_jrgi")]).env("JRG_BAHASA", "id").arg("profil").arg(&app).output().unwrap();
         let galat = String::from_utf8_lossy(&o.stderr).into_owned();
         assert_eq!((o.status.code(), String::from_utf8_lossy(&o.stdout).as_ref()), (Some(3), "true true\n"), "{}", galat);
+        assert!(galat.trim_start().starts_with("fungsi terpanas"), "perf ikut menulis ke layar: {}", galat);
         let sesudah = |judul: &str| galat.split(judul).nth(1).and_then(|s| s.lines().nth(1)).unwrap_or("").to_string();
         let persen = |l: &str| l.trim().split('%').next().and_then(|p| p.parse::<f64>().ok()).unwrap_or(0.0);
         let (f, b) = (sesudah("fungsi terpanas"), sesudah("baris terpanas"));
@@ -245,6 +246,26 @@ fn profil_menunjuk_yang_terpanas() {
         if opsi.is_empty() { assert!(b.is_empty() && galat.contains("tanpa info debug JRG"), "{}", galat); }
         else { assert!(f.contains("berat") && b.ends_with("p.jrg:4") && persen(&b) > 80.0, "{}", galat); }
     }
+    // Server tidak pernah selesai sendiri: Ctrl-C (ke seluruh kelompok proses, seperti terminal) tetap menampilkan hasilnya.
+    std::fs::write(&sumber, "package main\npub fn main() {\n    var i = 0\n    while true { i = (i * 31 + 7) % 1000003 }\n}\n").unwrap();
+    let app = d.join("server");
+    let o = Command::new(env!("CARGO_BIN_EXE_jrgc")).arg(&sumber).args(["--emit-llvm", "--no-run", "-g", "-o"]).arg(&app).output().unwrap();
+    assert!(app.is_file(), "{}", teks(&o));
+    let a = std::os::unix::process::CommandExt::process_group(Command::new(env!("CARGO_BIN_EXE_jrgi")).env("JRG_BAHASA", "id").arg("profil").arg(&app), 0)
+        .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
+    let kelompok = format!("-{}", a.id());
+    let (beres, tanda) = std::sync::mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        let kirim = |s: &str| Command::new("kill").args([s, "--", &kelompok]).status().unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(4));
+        kirim("-INT");
+        // Berbatas waktu: yang macet harus merah, bukan menggantung suite.
+        if tanda.recv_timeout(std::time::Duration::from_secs(60)) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) { kirim("-KILL"); }
+    });
+    let o = a.wait_with_output().unwrap();
+    drop(beres);
+    let galat = teks(&o);
+    assert!(galat.trim_start().starts_with("fungsi terpanas") && galat.contains("p.jrg:4\n") && o.status.code().is_some_and(|k| k != 0), "{:?} {}", o.status, galat);
     let o = Command::new(env!("CARGO_BIN_EXE_jrgi")).envs([("JRG_BAHASA", "id"), ("JRGI_PERF", "/tidak/ada/perf")]).arg("profil").arg(d.join("polos")).output().unwrap();
     assert!(o.status.code() == Some(1) && o.stdout.is_empty() && teks(&o).contains("butuh perf"), "{}", teks(&o));
     let _ = std::fs::remove_dir_all(&d);

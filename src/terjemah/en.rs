@@ -3036,7 +3036,7 @@ pub(crate) static TABEL: &[(&str, &str)] = &[
     ("berkas ini bukan core dump", "this file is not a core dump"),
     ("core ini bukan dari biner itu: binernya lain, atau sudah dibangun ulang sesudah programnya mati",
      "this core is not from that binary: it is a different one, or it was rebuilt after the program died"),
-    ("gdb tidak bisa membaca core ini (kode {})", "gdb could not read this core (code {})"),
+    ("gdb tidak bisa membaca core ini ({})", "gdb could not read this core ({})"),
     ("`jrgi profil` butuh perf, dan perf tidak ditemukan\nbantuan: pasang paket `linux-perf` atau `linux-tools`, atau tunjuk lewat JRGI_PERF",
      "`jrgi profile` needs perf, and perf was not found\nhelp: install the `linux-perf` or `linux-tools` package, or point to it with JRGI_PERF"),
     ("perf tidak diizinkan merekam di mesin ini (kernel.perf_event_paranoid = {})\nbantuan: pemilik mesin bisa menurunkannya jadi 2 lewat `sysctl`",
