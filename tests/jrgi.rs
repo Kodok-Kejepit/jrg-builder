@@ -200,9 +200,10 @@ struct Klien { anak: std::process::Child, tulis: Option<std::process::ChildStdin
 
 #[cfg(target_os = "linux")]
 impl Klien {
-    fn baru() -> Self {
+    /// `d` jadi folder sementaranya, jadi proses dan berkas yang tertinggal pasti miliknya.
+    fn baru(d: &Path) -> Self {
         // Berbatas waktu: sesi yang macet harus merah dengan pesan-pesannya, bukan menggantung suite.
-        let mut anak = Command::new("timeout").args(["-k", "5", "120", env!("CARGO_BIN_EXE_jrgi"), "dap"]).env("JRG_BAHASA", "id")
+        let mut anak = Command::new("timeout").args(["-k", "5", "120", env!("CARGO_BIN_EXE_jrgi"), "dap"]).env("JRG_BAHASA", "id").env("TMPDIR", d)
             .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
         let (tulis, baca) = (anak.stdin.take(), std::io::BufReader::new(anak.stdout.take().unwrap()));
         Klien { anak, tulis, baca, seq: 0, semua: Vec::new(), dilihat: 0 }
@@ -281,7 +282,7 @@ fn dap_melayani_editor() {
     std::fs::write(&p, "package main\nimport \"env\"\nstruct Titik { pub x: int, pub y: (int, bool) }\nfn bagi(a: int, b: int) -> int {\n    let hasil = a / b\n    return hasil\n}\n\n\
         pub fn main() {\n    let t = Titik { x: 3, y: (4, true) }\n    let peta = {\"satu\": [4, 5], \"dua\": []}\n    wok(\"halo\", env::args()[1])\n    eprint(\"awas\")\n    \
         let s = bagi(6, 2)\n    wok(s, t, peta)\n    wok(bagi(1, 0))\n    akhir()\n}\nfn akhir() {\n    wok(1)\n\n    wok(2)\n}\n").unwrap();
-    let mut k = Klien::baru();
+    let mut k = Klien::baru(&d);
     k.mulai(&p, ",\"args\":[\"dua kata\"]");
     // Baris 21 kosong di dalam fungsi: bergeser dan dikabarkan. Baris 8 di luar fungsi: ditolak, tidak dipindah ke fungsi lain.
     let m = k.henti(&p, "{\"line\":5},{\"line\":21},{\"line\":8},{\"line\":999},{\"line\":6,\"condition\":\"a > 1\"}");
@@ -330,7 +331,7 @@ fn dap_melayani_editor() {
     k.tutup();
 
     // Titik henti di baris pertama `main`, tempat program sudah berdiri saat sesi disiapkan; lalu titik henti fungsi.
-    let mut k = Klien::baru();
+    let mut k = Klien::baru(&d);
     k.mulai(&p, ",\"args\":[\"x\"]");
     k.henti(&p, "{\"line\":10}");
     assert!(k.minta("setFunctionBreakpoints", "{\"breakpoints\":[{\"name\":\"bagi\"},{\"name\":\"tidak_ada\"}]}").contains("\"verified\":false"));
@@ -345,7 +346,7 @@ fn dap_melayani_editor() {
     // Program tanpa akhir: titik henti dipasang selagi ia jalan, dijeda, dan dihentikan.
     let q = d.join("q.jrg");
     std::fs::write(&q, "package main\npub fn main() {\n    var i = 0\n    while true {\n        i = (i * 31 + 7) % 1000003\n    }\n}\n").unwrap();
-    let mut k = Klien::baru();
+    let mut k = Klien::baru(&d);
     k.mulai(&q, ",\"stopOnEntry\":true");
     k.minta("configurationDone", "{}");
     k.sampai("\"reason\":\"entry\"");
@@ -365,16 +366,18 @@ fn dap_melayani_editor() {
     k.sampai("\"terminated\"");
     k.tutup();
     // Diputus selagi program jalan: `jrgi` selesai dan programnya ikut mati.
-    let mut k = Klien::baru();
+    let mut k = Klien::baru(&d);
     k.mulai(&q, ",\"noDebug\":true");
     k.minta("configurationDone", "{}");
     k.tutup();
-    let sisa = std::process::Command::new("ps").args(["-eo", "args"]).output().unwrap();
-    assert!(!String::from_utf8_lossy(&sisa.stdout).lines().any(|l| l.contains("jrgi-") && l.trim_end().ends_with("/program")), "{}", teks(&sisa));
+    let ps = Command::new("ps").args(["-eo", "args"]).output().unwrap();
+    let sisa: Vec<String> = String::from_utf8_lossy(&ps.stdout).lines().filter(|l| l.contains(&*d.to_string_lossy())).map(str::to_string)
+        .chain(std::fs::read_dir(&d).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).filter(|n| n.starts_with("jrgi-"))).collect();
+    assert!(sisa.is_empty(), "tertinggal: {:?}", sisa);
 
     let r = d.join("r.jrg");
     std::fs::write(&r, "package main\npub fn main() { wok(tidak_ada) }\n").unwrap();
-    let mut k = Klien::baru();
+    let mut k = Klien::baru(&d);
     k.minta("initialize", "{}");
     let m = k.minta("launch", &format!("{{\"program\":\"{}\"}}", r.display()));
     assert!(m.contains("\"success\":false") && m.contains("tidak bisa dikompilasi") && k.semua.iter().any(|m| m.contains("\"stderr\"") && m.contains("tidak_ada")), "{}", k.semua.join("\n"));
