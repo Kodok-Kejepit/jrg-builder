@@ -280,12 +280,12 @@ fn dap_melayani_editor() {
     let p = d.join("p.jrg");
     std::fs::write(&p, "package main\nimport \"env\"\nstruct Titik { pub x: int, pub y: (int, bool) }\nfn bagi(a: int, b: int) -> int {\n    let hasil = a / b\n    return hasil\n}\n\n\
         pub fn main() {\n    let t = Titik { x: 3, y: (4, true) }\n    let peta = {\"satu\": [4, 5], \"dua\": []}\n    wok(\"halo\", env::args()[1])\n    eprint(\"awas\")\n    \
-        let s = bagi(6, 2)\n    wok(s, t, peta)\n    wok(bagi(1, 0))\n}\n").unwrap();
+        let s = bagi(6, 2)\n    wok(s, t, peta)\n    wok(bagi(1, 0))\n    akhir()\n}\nfn akhir() {\n    wok(1)\n\n    wok(2)\n}\n").unwrap();
     let mut k = Klien::baru();
     k.mulai(&p, ",\"args\":[\"dua kata\"]");
-    // Baris 8 kosong: titik hentinya bergeser ke kode berikutnya, dan pergeserannya dikabarkan.
-    let m = k.henti(&p, "{\"line\":5},{\"line\":8},{\"line\":999},{\"line\":6,\"condition\":\"a > 1\"}");
-    assert!(m.contains("\"verified\":true,\"line\":5}") && m.contains("\"verified\":true,\"line\":9}") && m.contains("tidak ada kode program di tempat ini")
+    // Baris 21 kosong di dalam fungsi: bergeser dan dikabarkan. Baris 8 di luar fungsi: ditolak, tidak dipindah ke fungsi lain.
+    let m = k.henti(&p, "{\"line\":5},{\"line\":21},{\"line\":8},{\"line\":999},{\"line\":6,\"condition\":\"a > 1\"}");
+    assert!(m.contains("\"verified\":true,\"line\":5}") && m.contains("\"verified\":true,\"line\":22}") && m.matches("tidak ada kode program di tempat ini").count() == 2
         && m.contains("bersyarat belum didukung"), "{}", m);
     k.henti(&p, "{\"line\":5}");
     k.minta("configurationDone", "{}");
