@@ -3357,12 +3357,15 @@ fn evakuasi_yang_batal_tidak_melepas_salinannya() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// #1603: indeks di TENGAH jalur tulisan (`x[f(i)].y = v`) juga dijalankan, jadi `f` yang menulis `var` modul harus terlihat penjaga.
-/// Dulu teks milik `var` modul itu menunjuk arena yang sudah dipulihkan. Racun arena.
+/// Yang ikut dijalankan sebuah putaran tapi tidak tertulis sebagai panggilan biasa: indeks di TENGAH jalur tulisan (#1603), nilai
+/// bawaan field, operator lewat `+=` dan prefix (#1605). Dulu teks `var` modul yang ditulisnya menunjuk arena yang sudah dipulihkan.
 #[test]
-fn indeks_di_tengah_jalur_tulisan_diperiksa() {
-    if lewati_tanpa_clang("indeks_di_tengah_jalur_tulisan_diperiksa") { return; }
-    let src = r#"package main
+fn panggilan_tersirat_di_loop_diperiksa() {
+    if lewati_tanpa_clang("panggilan_tersirat_di_loop_diperiksa") { return; }
+    let dir = dir_uji("panggilan_tersirat");
+    let mut salah = Vec::new();
+    for (nama, src) in [
+        ("indeks_tengah", r#"package main
 struct P { pub y: string }
 var S: string = "awal"
 var N = 0
@@ -3372,6 +3375,113 @@ fn lewat_fungsi(i: int) -> int {
     var x = [P { y: "a" }, P { y: "b" }]
     x[catat(i)].y = "w" + str(i)
     return len(x[0].y) + len(x[1].y)
+}
+pub fn main() {
+    var salah = 0
+    for i in 0..3000 {
+        if i > 0 && S != str::repeat("q", 60) + str(i - 1) { salah += 1 }
+        var x = [P { y: "a" }, P { y: "b" }]
+        x[catat(i)].y = str::repeat("v", 30) + str(i)
+        N += len(x[i % 2].y)
+    }
+    wok(salah, N, S)
+    for i in 0..3000 {
+        if i > 0 && S != str::repeat("q", 60) + str(i - 1) { salah += 1 }
+        N += lewat_fungsi(i)
+    }
+    wok(salah, N, S)
+}
+"#),
+        ("bawaan_field", r#"package main
+var S: string = "awal"
+fn catat(i: int) -> int { S = str::repeat("q", 60) + str(i)
+    return i }
+struct P { pub a: int = catat(7), pub b: int }
+pub fn main() {
+    var salah = 0
+    var n = 0
+
+    for i in 0..3000 {
+        if i > 0 && len(S) != 61 { salah += 1 }
+        let t = str::repeat("v", 40) + str(i)
+        n += len(t)
+        let p = P { b: i }
+ n += p.a + p.b
+    }
+    wok(salah, n, S)
+}
+"#),
+        ("op_tugas", r#"package main
+var S: string = "awal"
+fn catat(i: int) -> int { S = str::repeat("q", 60) + str(i)
+    return i }
+struct P { pub a: int }
+impl P { fn add(self, o: P) -> P { catat(7)
+ return P { a: self.a + o.a } } }
+pub fn main() {
+    var salah = 0
+    var n = 0
+    var k = P { a: 0 }
+    for i in 0..3000 {
+        if i > 0 && len(S) != 61 { salah += 1 }
+        let t = str::repeat("v", 40) + str(i)
+        n += len(t)
+        k += P { a: i }
+ n += k.a % 3
+    }
+    wok(salah, n, S)
+}
+"#),
+        ("prefix", r#"package main
+var S: string = "awal"
+fn catat(i: int) -> int { S = str::repeat("q", 60) + str(i)
+    return i }
+struct P { pub a: int }
+impl P { fn neg(self) -> P { catat(7)
+ return P { a: 0 - self.a } } }
+pub fn main() {
+    var salah = 0
+    var n = 0
+
+    for i in 0..3000 {
+        if i > 0 && len(S) != 61 { salah += 1 }
+        let t = str::repeat("v", 40) + str(i)
+        n += len(t)
+        let p = P { a: i }
+ let q = -p
+ n += q.a
+    }
+    wok(salah, n, S)
+}
+"#),
+        ("bawaan_bersarang", r#"package main
+struct X { pub d: dict<string, int> = dict { a: 1 }, pub t: string = str(len("abc")), pub y: Y = Y { } }
+struct Y { pub n: int = len(str(12)), pub z: []Y = [] }
+pub fn main() {
+    var n = 0
+    for i in 0..3000 {
+        let x = X { t: str::repeat("v", 40) + str(i) }
+        n += len(x.t) + x.y.n + len(x.d)
+        let y = X { }
+        n += len(y.t)
+    }
+    wok(n)
+}
+"#),
+    ] {
+        let file = dir.join(format!("{}.jrg", nama));
+        std::fs::write(&file, src).unwrap();
+        let vm = Command::new(jrgc()).arg(&file).arg("--vm").env("JRG_SOPAN", "1").output().unwrap();
+        assert!(vm.status.success(), "{}: {}", nama, String::from_utf8_lossy(&vm.stderr));
+        let llvm = Command::new(jrgc()).arg(&file).arg("--emit-llvm").arg("-o").arg(dir.join(format!("{}.bin", nama)))
+            .env("JRG_SOPAN", "1").env("JRG_ARENA_RACUN", "1").output().unwrap();
+        if llvm.stdout != vm.stdout {
+            salah.push(format!("{}: LLVM {:?} VM {:?}\n{}", nama, String::from_utf8_lossy(&llvm.stdout),
+                String::from_utf8_lossy(&vm.stdout), String::from_utf8_lossy(&llvm.stderr)));
+        }
+    }
+    assert!(salah.is_empty(), "{}", salah.join("\n"));
+    let _ = std::fs::remove_dir_all(&dir);
 }
 pub fn main() {
     var salah = 0

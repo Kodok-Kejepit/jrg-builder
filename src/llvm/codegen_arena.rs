@@ -56,6 +56,8 @@ const HOOK: &[&str] = &["to_string", "add", "sub", "mul", "div", "rem", "pow", "
 // ternyata kotor, yang selesai sesudah ia mulai dibuang dari memo — mereka mungkin bersandar pada anggapan itu.
 thread_local! {
     static URUT_MEMO: std::cell::RefCell<(usize, Vec<String>)> = const { std::cell::RefCell::new((0, Vec::new())) };
+    /// Nilai bawaan field yang sedang diperiksa `bawaan_field_bersih` (letak, unit).
+    static BAWAAN_JALAN: std::cell::RefCell<Vec<(u32, usize)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 // `JRGC_LOG_PULIH=1`: tiap loop yang tidak dipulihkan dicetak ke stderr beserta pernyataan dan fungsi yang menahannya.
@@ -319,6 +321,9 @@ impl Codegen {
             Stmt::Assign(a) => {
                 a.targets.iter().all(|t| self.sasaran_bersih(t, luar))
                     && a.values.iter().all(|e| self.expr_bersih(e))
+                    // `a += b` memanggil method operator milik program, seperti `a + b` (#1605).
+                    && (matches!(a.op, AssignOp::Eq) || !self.ada_hook()
+                        || a.targets.iter().chain(&a.values).all(|e| self.tampil_polos(e)))
             }
             Stmt::If(i) => self.if_bersih(i, luar),
             Stmt::For(ForStmt::Classic { init, cond, post, body, .. }) => {
@@ -452,6 +457,8 @@ impl Codegen {
             // Batas rentang bisa memanggil fungsi yang menyimpan ke luar putaran (AGI-20261118-11).
             Expr::Range { lo, hi, .. } => lo.as_ref().map_or(true, |x| self.expr_bersih(x))
                 && hi.as_ref().map_or(true, |x| self.expr_bersih(x)),
+            // `-x`, `!x`, `~x` bisa memanggil method milik program (#1605).
+            Expr::Unary { op: UnaryOp::Neg | UnaryOp::Not | UnaryOp::BitNot, expr, .. } => self.expr_bersih(expr) && self.tampil_polos(expr),
             // `x?` cuma membaca, atau `return` dengan nilai yang dibawa pemanggilnya (aturan `Stmt::Return`).
             Expr::Unary { expr, .. } | Expr::Cast { expr, .. } | Expr::Field { obj: expr, .. } | Expr::Propagate { expr, .. } =>
                 self.expr_bersih(expr),
@@ -537,8 +544,8 @@ impl Codegen {
                 let polos = tipe.is_some_and(|t| Self::skalar(&t) || t == JrgType::Str);
                 polos && self.expr_bersih(obj) && args.iter().all(|x| self.expr_bersih(x) && self.tampil_polos(x))
             }
-            Expr::Struct { fields, spread, .. } => fields.iter().all(|f| self.expr_bersih(&f.value))
-                && spread.as_ref().map_or(true, |s| self.expr_bersih(s)),
+            Expr::Struct { ty, fields, spread, .. } => fields.iter().all(|f| self.expr_bersih(&f.value))
+                && spread.as_ref().map_or(true, |s| self.expr_bersih(s)) && self.bawaan_field_bersih(ty, fields),
             Expr::Call { func, args, .. } => self.panggilan_bersih(func, args),
             // Closure: badan dan tangkapannya diperiksa penjaga tingkat program; lingkungannya yang terbawa ke luar
             // putaran membatalkan evakuasi (`jrg_evak_cek`).
@@ -551,6 +558,29 @@ impl Codegen {
             Expr::MakeChan { cap, .. } => { self.pakai_ko = true; cap.as_ref().map_or(true, |c| self.expr_bersih(c)) }
             _ => false,
         }
+    }
+
+    /// Nilai bawaan field yang tidak ditulis di literalnya juga dijalankan (`a: int = f()`, #1605). Nama yang tidak dikenali
+    /// (`Self`, alias) memeriksa semua struct program; `f` dicari di unit pembuat literal DAN unit pemilik structnya.
+    fn bawaan_field_bersih(&mut self, ty: &TypeExpr, fields: &[FieldInit]) -> bool {
+        let nama = match ty { TypeExpr::Named(nt) => nt.name.as_str(), _ => "" };
+        let cocok = |s: &str| crate::ruang_tipe::bersih(s) == crate::ruang_tipe::bersih(nama);
+        let kenal = self.tables.structs.keys().any(|s| cocok(s));
+        let mut calon: Vec<String> = self.tables.structs.keys().filter(|s| !kenal || cocok(s)).cloned().collect();
+        calon.sort();
+        let bawaan: Vec<(String, Expr)> = calon.iter().flat_map(|s| self.tables.field_rata(s))
+            .filter(|(_, f)| !fields.iter().any(|x| x.name == f.name))
+            .filter_map(|(t, f)| f.default.filter(|d| !matches!(**d, Expr::Literal(..))).map(|d| (t, *d))).collect();
+        bawaan.iter().all(|(t, d)| {
+            let u = self.tables.unit_tipe.get(t).copied().unwrap_or(0);
+            // Bawaan yang memuat literal struct lain bisa kembali ke sini: yang sedang diperiksa tidak diulang.
+            let letak = (d.span().lo.0, u);
+            if BAWAAN_JALAN.with(|b| b.borrow().contains(&letak)) { return true; }
+            BAWAAN_JALAN.with(|b| b.borrow_mut().push(letak));
+            let ok = self.expr_bersih(d) && (u == self.unit_kini || self.dengan_unit(u, |cg| cg.expr_bersih(d)));
+            BAWAAN_JALAN.with(|b| { b.borrow_mut().pop(); });
+            ok
+        })
     }
 
     /// `evakuabel` menolak elemen berisi pegangan (channel lewat channel): channel buatan putaran ini bisa lolos lewat sana.
