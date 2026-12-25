@@ -126,7 +126,7 @@ fn sesi_debug_menjawab_perintah() {
     let sesi = |awal: &str, tunggu: &str, sisa: &str| {
         use std::io::{BufRead, BufReader, Read, Write};
         // Berbatas waktu: sesi yang macet harus merah dengan keluarannya, bukan menggantung suite.
-        let mut a = Command::new("timeout").args(["-k", "5", "90", env!("CARGO_BIN_EXE_jrgi")]).env("JRG_BAHASA", "id").env("JRGI_CATAT", "1").arg("debug").arg(&p)
+        let mut a = Command::new("timeout").args(["-k", "5", "90", env!("CARGO_BIN_EXE_jrgi")]).env("JRG_BAHASA", "id").arg("debug").arg(&p)
             .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
         let (mut tulis, mut baca, mut keluar) = (a.stdin.take().unwrap(), BufReader::new(a.stdout.take().unwrap()), String::new());
         tulis.write_all(awal.as_bytes()).unwrap();

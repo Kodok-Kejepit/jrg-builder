@@ -141,8 +141,25 @@ def variabel(b):
         blok = blok.superblock
 
 
+def di_kepala(b):
+    """0 = badannya sudah jalan; 1 = masih di baris `fn`, badannya di baris lain; 2 = sama, tapi seluruh fungsinya sebaris.
+    Di kepala, parameter belum disimpan ke tempatnya: yang terbaca di sana sampah."""
+    ada = milik_jrg(b)
+    if ada is None or ada[1].line != ada[0].line or b.level() != 0:
+        return 0
+    blok = b.block()
+    while blok.function is None:
+        blok = blok.superblock
+    baris_nya = [x for x in ada[1].symtab.linetable() if blok.start <= x.pc < blok.end and x.line > 0]
+    if any(x.line > ada[0].line for x in baris_nya):
+        return 1
+    return 2 if b.pc() <= sorted({x.pc for x in baris_nya})[:2][-1] else 0
+
+
 def isi_bingkai(b):
     f, sal = milik_jrg(b)
+    if di_kepala(b):
+        return [baris("F", f.name, sal.symtab.fullname(), sal.line)]
     return [baris("F", f.name, sal.symtab.fullname(), sal.line)] + [
         baris("V", int(s.is_argument or s.line == f.line), s.line, s.name, aman(s, b)) for s in variabel(b)]
 
@@ -248,6 +265,8 @@ class Sesi:
             if not self.jalan() or self.sebab != "langkah" or milik_jrg(gdb.newest_frame()):
                 break
             gdb.execute("finish" if any(True for _ in bingkai_jrg()) else "continue")
+        if self.jalan() and self.sebab in ("henti", "langkah") and di_kepala(gdb.newest_frame()) == 1:
+            gdb.execute("next")
         if self.jalan():
             tulis("H", self.sebab)
             self.tempat()
