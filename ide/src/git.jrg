@@ -17,11 +17,13 @@ pub fn depan_tamu() {
 }
 
 /// `cara`: {"program", "depan"} dari pelayan: `git` langsung, atau `masuk` dengan depan `depan_tamu()`.
-fn argumen(cara, dir, args) { return cara["depan"] + ["-c", "core.quotePath=false", "-C", dir] + args }
+/// Jalur dari halaman nama berkas, bukan pola: tanpa `--literal-pathspecs`, `[id].tsx` juga mengenai `i.tsx`.
+fn argumen(cara, dir, args) { return cara["depan"] + ["--literal-pathspecs", "-c", "core.quotePath=false", "-c", "core.fsmonitor=false", "-C", dir] + args }
 
 /// Satu perintah git sampai selesai: `{sukses, keluaran, galat}`.
-pub fn jalan(cara, dir, args) {
-    match proses::keluaran(cara["program"], argumen(cara, dir, args), {"batas_ms": BATAS_MS, "dir": dir, "env": ENV}) {
+pub fn jalan(cara, dir, args) { return jalan_env(cara, dir, args, ENV) }
+fn jalan_env(cara, dir, args, env) {
+    match proses::keluaran(cara["program"], argumen(cara, dir, args), {"batas_ms": BATAS_MS, "dir": dir, "env": env}) {
         Ok(h) => { return {"sukses": h.sukses, "keluaran": h.keluaran, "galat": str::trim(h.galat)} }
         Err(e) => { return {"sukses": false, "keluaran": "", "galat": str(e)} }
     }
@@ -91,9 +93,28 @@ fn berkas_status(b) {
     return {"jalur": jalur, "lama": lama, "x": x, "y": y}
 }
 
+/// Nama filter (`filter.x.clean`) yang dipasang `.git` proyek ini sendiri, "" kalau tidak ada. Filter di `~/.gitconfig`
+/// milik pemakai, jadi tidak dihitung. Git cuma ditanya kalau berkas config-nya mungkin memuatnya.
+fn filter_proyek(cara, repo) {
+    let t = str::lower(fs::try_read(fs::join(folder_git(repo), "config")).unwrap_or("filter"))
+    if !arr::any(["filter", "include", "worktreeconfig"], |k| str::contains(t, k)) { return "" }
+    let h = jalan(cara, repo, ["config", "--show-scope", "--name-only", "--get-regexp", "^filter\\..*\\.(clean|process)$"])
+    for _, b in str::split(h["keluaran"], "\n") {
+        let p = str::split(b, "\t")
+        if len(p) == 2 && (p[0] == "local" || p[0] == "worktree") { return p[1] }
+    }
+    return ""
+}
+
 /// Keadaan repo: cabang, hulu dan selisihnya, berkas yang berubah. `repo` jalur penuh akar repo.
+/// Jalan sendiri tiap folder dibuka, jadi tidak boleh menjalankan titipan `.git` proyek: filter, hook, config submodul,
+/// dan perintah ssh untuk mengambil objek klon sebagian (ide/README.md, "Git").
 pub fn status(cara, repo) {
-    let h = jalan(cara, repo, ["status", "--porcelain=v1", "--branch", "--untracked-files=all"])
+    let titipan = filter_proyek(cara, repo)
+    if titipan != "" { return {"galat": "Config git proyek ini memasang program sendiri (" + titipan + "), jadi panel Git tidak membukanya. Kalau kamu percaya proyeknya, pakai git di Terminal."} }
+    // Di Ubuntu env dibawa lewat `/usr/bin/env` di depan perintahnya (`depan_tamu`), bukan lewat env proses.
+    let c = len(cara["depan"]) == 0 $ cara : {"program": cara["program"], "depan": [cara["depan"][0], "GIT_NO_LAZY_FETCH=1"] + arr::skip(cara["depan"], 1)}
+    let h = jalan_env(c, repo, ["-c", "core.hooksPath=/dev/null", "status", "--porcelain=v1", "--branch", "--untracked-files=all", "--ignore-submodules=dirty"], dict::set(ENV, "GIT_NO_LAZY_FETCH", "1"))
     if !h["sukses"] { return {"galat": galat_dari(h)} }
     var cabang = ""
     var hulu = ""
@@ -127,8 +148,8 @@ pub fn status(cara, repo) {
 
 /// Beda satu berkas. `siap`: yang sudah ditahap (`--cached`); berkas baru yang belum dilacak dibanding dengan kosong.
 pub fn beda(cara, repo, jalur, siap, baru) {
-    let args = baru $ ["diff", "--no-color", "--no-index", "--", "/dev/null", jalur] : (siap $ ["diff", "--no-color", "--cached", "--", jalur] : ["diff", "--no-color", "--", jalur])
-    let h = jalan(cara, repo, args)
+    let args = baru $ ["--no-index", "--", "/dev/null", jalur] : (siap $ ["--cached", "--", jalur] : ["--", jalur])
+    let h = jalan(cara, repo, ["diff", "--no-color", "--no-ext-diff", "--no-textconv"] + args)
     // `--no-index` keluar 1 kalau ada beda; itu bukan gagal.
     if !h["sukses"] && h["keluaran"] == "" { return Err(galat_dari(h)) }
     let t = h["keluaran"]
@@ -189,7 +210,7 @@ pub fn riwayat(cara, repo) {
 
 /// Isi satu commit (statistik dan beda), dipotong seperti `beda`.
 pub fn lihat(cara, repo, id) {
-    let h = jalan(cara, repo, ["show", "--no-color", "--stat", "--patch", "--format=%H%n%an <%ae>%n%ad%n%n%B", id])
+    let h = jalan(cara, repo, ["show", "--no-color", "--no-ext-diff", "--no-textconv", "--stat", "--patch", "--format=%H%n%an <%ae>%n%ad%n%n%B", id])
     if !h["sukses"] { return Err(galat_dari(h)) }
     let t = h["keluaran"]
     return Ok(str::len(t) > BEDA_MAKS $ str::slice(t, 0, BEDA_MAKS) + "\n… (dipotong)\n" : t)

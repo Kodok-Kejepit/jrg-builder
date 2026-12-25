@@ -260,7 +260,14 @@ dan kalau belum ada, satu ketukan memasangnya (`pkg install git`). JRG IDE (Play
   Ambil simpanan; berkas baru yang belum dilacak bisa dihapus dari lembar bedanya (`git clean`, ketuk dua kali).
 - Di Ubuntu, `masuk` memulai tamunya dengan `env -i`; pengaturan git (`GIT_TERMINAL_PROMPT=0`, `LC_ALL=C`, editor dan
   pager mati) ditulis lewat `/usr/bin/env` di depan perintahnya (`git::depan_tamu`).
-- Sekali baca keadaan cuma satu proses git (`status`): akar repo, remote, merge/rebase, dan jumlah simpanan dibaca dari
+- Nama berkas dari halaman dibaca apa adanya, bukan pola (`--literal-pathspecs`): membuang `[id].tsx` tidak mengenai `i.tsx`.
+- Membuka folder tidak menjalankan program titipan `.git` proyek (misalnya dari zip): `status` jalan tanpa `core.fsmonitor`,
+  tanpa hook, tanpa masuk ke submodul (`--ignore-submodules=dirty`, jadi berkas yang berubah di dalam submodul tidak
+  membuatnya tampil berubah; commit barunya tetap tampil), dan tanpa mengambil objek klon sebagian (`GIT_NO_LAZY_FETCH`,
+  butuh git 2.45 atau yang ditambal). Repo yang memasang filter sendiri di config-nya (git-crypt, `git lfs install --local`)
+  ditolak dengan nama filternya; filter di `~/.gitconfig` tetap jalan. Aksi yang diminta pemakai (commit, tarik, dorong)
+  tetap memakai hook dan config proyek seperti git biasa. Diuji `ide/uji/uji_git.sh`.
+- Sekali baca keadaan cuma satu proses git (`status`; dua kalau config-nya memuat filter atau include): akar repo, remote, merge/rebase, dan jumlah simpanan dibaca dari
   berkas di folder git (`info_berkas`), karena di HP tiap proses git lewat proot.
 - Sebelum aksi git, tab yang belum tersimpan disimpan; sesudahnya tab yang tidak kotor dimuat ulang dari berkasnya.
 
@@ -415,6 +422,7 @@ sh perkakas/ide/uji_ide.sh   # dari akar repo: skenario dasar di chromium headle
 sh ide/uji/uji.sh            # penyunting, terminal, bahasa, proyek, Linux, penjaga, Native
 sh ide/uji/uji.sh peramban   # cuma bagian peramban; pelayannya terkunci seperti di IDE++
 sh ide/uji/uji_kunci.sh      # kunci pelayan dan pasangan Termux; uji_sisipan.sh: Java dan manifes (JRG_UJI_APK=<apk jrgm>)
+sh ide/uji/uji_git.sh        # panel Git lewat API: nama berkas bukan pola, titipan .git proyek tidak jalan
 sh ide/uji/uji_os.sh         # Linux banyak OS: Debian lewat unduhan halaman, sesi per OS, tanpa zombie, hapus
 ```
 
