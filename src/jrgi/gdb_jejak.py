@@ -273,7 +273,11 @@ class Sesi:
                 break
             gdb.execute("finish" if any(True for _ in bingkai_jrg()) else "continue")
         if self.jalan() and self.sebab in ("henti", "langkah") and di_kepala(gdb.newest_frame()) == 1:
+            sebab = self.sebab
             gdb.execute("next")
+            # Langkah ini milik sendiri: alasan berhentinya tetap yang semula.
+            if self.sebab == "langkah":
+                self.sebab = sebab
         if self.jalan():
             tulis("P", gdb.selected_inferior().pid)
             tulis("H", self.sebab)
