@@ -3,6 +3,7 @@
 mod elf;
 mod jalan;
 mod mati;
+mod modul;
 mod profil;
 #[cfg(unix)]
 mod sesi;
@@ -155,6 +156,8 @@ struct Laporan {
     ada_simbol: bool,
     fungsi: Vec<(String, u64, Asal)>,
     pustaka: Vec<String>,
+    /// Dari catatan `-g`; `None` = binernya tidak membawanya.
+    modul: Option<modul::Isi>,
 }
 
 impl Laporan {
@@ -199,6 +202,7 @@ fn periksa(b: &[u8]) -> Result<Laporan, String> {
         ada_simbol: e.ada_simbol,
         fungsi,
         pustaka: e.pustaka()?,
+        modul: modul::baca(&e)?,
     })
 }
 
@@ -237,6 +241,7 @@ fn sebagai_teks(nama: &str, l: &Laporan, semua: bool) -> String {
         let n = if a == Asal::TakBernama { String::new() } else { format!("  {} {}", n, pilih("fungsi", "functions")) };
         s.push_str(&format!("  {:<22}{:>10}{}\n", pilih(id, en), ukuran(b), n));
     }
+    s.push_str(&modul::sebagai_teks(l.modul.as_ref()));
     let program: Vec<_> = l.fungsi.iter().filter(|f| semua || f.2 == Asal::Program).collect();
     s.push_str(match semua { true => pilih("\nsemua fungsi\n", "\nall functions\n"), _ => pilih("\nfungsi program terbesar\n", "\nlargest program functions\n") });
     let batas = if semua { usize::MAX } else { 10 };
@@ -265,10 +270,10 @@ fn sebagai_json(nama: &str, l: &Laporan, semua: bool) -> String {
         .map(|f| format!("{{\"nama\":{},\"byte\":{},\"asal\":\"{}\"}}", json(&f.0), f.1, asal(f.2))).collect();
     let tanpa = |s: String| if l.ada_simbol { s } else { "null".into() };
     format!("{{\"berkas\":{},\"byte\":{},\"mesin\":{},\"bit\":{},\"android\":{},\"info_debug\":{},\"versi_jrgc\":{},\"pustaka\":[{}],\
-        \"isi\":{{\"kode\":{},\"data\":{},\"debug\":{},\"simbol\":{},\"lain\":{}}},\"memori_nol\":{},\"asal\":{},\"fungsi\":{}}}\n",
+        \"isi\":{{\"kode\":{},\"data\":{},\"debug\":{},\"simbol\":{},\"lain\":{}}},\"memori_nol\":{},\"asal\":{},{},\"fungsi\":{}}}\n",
         json(nama), l.besar, json(&l.mesin), l.bit, l.android, l.debug > 0, l.versi.as_deref().map_or("null".into(), json),
         l.pustaka.iter().map(|p| json(p)).collect::<Vec<_>>().join(","), l.kode, l.data, l.debug, l.simbol, l.lain, l.nol,
-        tanpa(format!("{{{}}}", per.join(","))), tanpa(format!("[{}]", fungsi.join(","))))
+        tanpa(format!("{{{}}}", per.join(","))), modul::sebagai_json(l.modul.as_ref()), tanpa(format!("[{}]", fungsi.join(","))))
 }
 
 #[cfg(test)]

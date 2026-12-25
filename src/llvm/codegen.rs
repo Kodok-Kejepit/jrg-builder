@@ -784,7 +784,7 @@ impl Codegen {
         let var = std::mem::take(&mut self.debug_kepala);
         let sp = sp.filter(|s| Some(self.unit_kini) != self.unit_lapis && s.hi.0 > s.lo.0);
         super::debug::kepala(&crate::ruang_tipe::bersih(nama),
-            sp.map(|s| (s.lo.0, self.unit_berkas.get(self.unit_kini).copied().unwrap_or(0)))) + &var
+            self.unit_berkas.get(self.unit_kini).copied().unwrap_or(0), sp.map(|s| s.lo.0)) + &var
     }
 
     /// `-g`: penanda variabel `nama` untuk ditempel di baris yang melahirkan tempatnya. Kosong tanpa `-g`, di lapis,

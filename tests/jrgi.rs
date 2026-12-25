@@ -24,8 +24,10 @@ fn isi_biner_dibaca_benar() {
     let d = bersama::dir_unik("jrg-jrgi");
     std::fs::create_dir_all(&d).unwrap();
     let sumber = d.join("p.jrg");
-    std::fs::write(&sumber, "package main\nfn faktorial(n: int) -> int {\n    if n < 2 { return 1 }\n    return n * faktorial(n - 1)\n}\n\
-        pub fn main() { wok(faktorial(5)) }\n").unwrap();
+    std::fs::write(d.join("bantu.jrg"), "package bantu\npub struct Titik { pub x: int }\nimpl Titik { pub fn dua(self) -> int { return self.x * 2 } }\n\
+        pub fn tiga(n: int) -> int { return Titik { x: n }.dua() + n }\n").unwrap();
+    std::fs::write(&sumber, "package main\nimport \"bantu\"\nfn faktorial(n: int) -> int {\n    if n < 2 { return 1 }\n    return n * faktorial(n - 1)\n}\n\
+        pub fn main() { wok(faktorial(5), bantu::tiga(4), arr::count_if([1, 2, 3], |x| x > 1)) }\n").unwrap();
     let bangun = |nama: &str, opsi: &[&str]| {
         let p = d.join(nama);
         let o = Command::new(env!("CARGO_BIN_EXE_jrgc")).arg(&sumber).args(["--emit-llvm", "--no-run", "-o"]).arg(&p).args(opsi).output().unwrap();
@@ -41,7 +43,18 @@ fn isi_biner_dibaca_benar() {
     assert_eq!(angka(&j, "byte"), besar);
     assert_eq!(["kode", "data", "debug", "simbol", "lain"].iter().map(|k| angka(&j, k)).sum::<u64>(), besar, "{}", j);
 
+    // Kode program terbagi habis ke modulnya, dan method milik modul ikut modul itu.
+    let modul = j.split("\"modul\":[").nth(1).and_then(|m| m.split(']').next()).unwrap_or_else(|| panic!("tanpa modul: {}", j));
+    let program = angka(j.split("\"asal\":{\"program\":").nth(1).unwrap(), "byte");
+    assert_eq!(modul.split('{').skip(1).map(|m| angka(m, "byte")).sum::<u64>(), program, "{}", j);
+    let bantu = modul.split('{').find(|m| m.contains("/bantu.jrg\"")).unwrap_or_else(|| panic!("{}", modul));
+    assert_eq!(angka(bantu, "fungsi"), 2, "{}", modul);
+    assert!(modul.contains("/p.jrg\"") && j.contains("\"builtin\":[\"arr::count_if\"]"), "{}", j);
+    let t = teks(&jrgi(&g, &[]));
+    assert!(t.contains("kode program per modul\n") && t.contains("  bantu.jrg  ") && t.contains("yang ikut\n  arr::count_if\n"), "{}", t);
+
     let polos = teks(&jrgi(&bangun("polos", &[]), &[]));
+    assert!(polos.contains("per modul tidak tercatat"), "{}", polos);
     assert!(polos.contains("tidak ada (bangun dengan `--emit-llvm -g`)") && polos.contains("runtime JRG"), "{}", polos);
     let strip = teks(&jrgi(&bangun("strip", &["--strip"]), &[]));
     assert!(strip.contains("tabel simbolnya sudah dibuang"), "{}", strip);

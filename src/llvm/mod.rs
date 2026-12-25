@@ -521,6 +521,9 @@ enum TargetLinkerFlavor {
     Msvc,
 }
 
+/// Benar kalau binernya ELF (Linux, Android).
+pub fn sasaran_elf(target: Option<&str>) -> bool { target_linker_flavor(target) == TargetLinkerFlavor::Elf }
+
 fn target_linker_flavor(target: Option<&str>) -> TargetLinkerFlavor {
     match target {
         Some(triple) if triple.contains("apple-darwin") => TargetLinkerFlavor::Darwin,

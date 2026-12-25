@@ -441,7 +441,7 @@ fn run_sumber(nama: &str, src: String, dir: PathBuf, cli: &Cli) -> Result<(), Ve
             Vec::new()
         })?;
         let ir = llvm::isi_situs(ir, &mut source_map);
-        let ir = if cli.debug { llvm::isi_debug(ir, &mut source_map, effective_opt_level > 0) } else { ir };
+        let ir = if cli.debug { llvm::isi_debug(ir, &mut source_map, effective_opt_level > 0, llvm::sasaran_elf(cli.target.as_deref())) } else { ir };
         let pilih = jrgc::terjemah::pilih;
         let pendek = std::path::Path::new(nama).file_name().unwrap_or_default().to_string_lossy();
         jrgc::putar::catat(pilih("sumber", "source"), format!("{}, {} token{}", pendek, n_token, pilih("", "s")));

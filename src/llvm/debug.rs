@@ -2,7 +2,7 @@
 // (`; jrg-fn` di kepala fungsi, ` ;@lo:berkas` di ujung instruksi); di sini komentar itu jadi metadata.
 // Tanpa `isi_debug` IR-nya tetap sah, dan tanpa `-g` tidak satu komentar pun ditulis.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write;
 
 use crate::diag::SourceMap;
@@ -22,10 +22,9 @@ const SLOT: &str = "%jrg.dbg.";
 /// Nomor metadata pertama: jauh di atas nomor yang dipakai codegen (`!prof`).
 const AWAL: usize = 1_000_000;
 
-/// Komentar kepala fungsi: nama yang ditulis pemakai dan tempat deklarasinya. `None` = buatan kompilator.
-pub(crate) fn kepala(nama: &str, tempat: Option<(u32, u32)>) -> String {
-    let (lo, berkas) = tempat.unwrap_or((u32::MAX, 0));
-    format!("{}{} {} {}\n", KEPALA, lo, berkas, nama.replace(['\n', '\r'], " "))
+/// Komentar kepala fungsi: nama yang ditulis pemakai, berkasnya, dan awal deklarasinya. `None` = buatan kompilator atau lapis.
+pub(crate) fn kepala(nama: &str, berkas: u32, lo: Option<u32>) -> String {
+    format!("{}{} {} {}\n", KEPALA, lo.unwrap_or(u32::MAX), berkas, nama.replace(['\n', '\r'], " "))
 }
 
 pub(crate) fn tanda(lo: u32, berkas: u32) -> String { format!("{}{}:{}", TANDA, lo, berkas) }
@@ -242,7 +241,28 @@ fn simbol(def: &str) -> &str {
     match s.strip_prefix('"') { Some(q) => q.split('"').next().unwrap_or(""), None => s.split('(').next().unwrap_or("") }
 }
 
-pub fn isi_debug(ir: String, map: &mut SourceMap, optimasi: bool) -> String {
+/// Seksi catatan di biner `-g` untuk `jrgi biner`: `m<TAB>berkas`, lalu simbol tiap fungsinya. Tidak dimuat ke memori.
+pub(crate) const SEKSI_CATATAN: &str = ".jrgi";
+
+fn catatan(modul: &BTreeMap<u32, Vec<String>>, map: &mut SourceMap) -> String {
+    let mut baris = |isi: String| {
+        let mut h = String::from(".ascii \"");
+        for b in isi.bytes() {
+            if (0x20..0x7f).contains(&b) && b != b'"' && b != b'\\' { h.push(b as char) } else { let _ = write!(h, "\\{:03o}", b); }
+        }
+        format!("module asm {}\n", kutip(&(h + "\"")))
+    };
+    let mut out = format!("module asm {}\n", kutip(&format!(".section {},\"\",@progbits", SEKSI_CATATAN)));
+    for (id, simbol) in modul {
+        map.ensure_module(*id);
+        out.push_str(&baris(format!("m\t{}\n", map.nama_berkas(*id).unwrap_or("<jrg>").replace('\n', " "))));
+        for s in simbol { out.push_str(&baris(format!("{}\n", s))); }
+    }
+    out + "module asm \".text\"\n"
+}
+
+/// `elf`: catatan `jrgi` cuma ditulis di format yang bisa dibacanya.
+pub fn isi_debug(ir: String, map: &mut SourceMap, optimasi: bool, elf: bool) -> String {
     if !ir.contains(KEPALA) { return ir; }
     let tabel = ir.lines().filter_map(|l| l.strip_prefix(KEPALA_JENIS)?.split_once('\t')).map(|(_, l)| l).collect();
     let mut blok: HashMap<u32, Vec<(u32, u32)>> = HashMap::new();
@@ -262,6 +282,7 @@ pub fn isi_debug(ir: String, map: &mut SourceMap, optimasi: bool) -> String {
     let mut kini: Option<(usize, usize, usize)> = None;
     // Variabel di register masuk, ditulis sebelum instruksi pertama fungsinya.
     let mut tunggu = String::new();
+    let mut modul: BTreeMap<u32, Vec<String>> = BTreeMap::new();
     // Slot alamat kotak heap: disisipkan di awal blok `entry` saat fungsinya habis dibaca.
     let (mut awal, mut slot, mut n_slot) = (0, String::new(), 0usize);
     while let Some(b) = baris.next() {
@@ -276,7 +297,8 @@ pub fn isi_debug(ir: String, map: &mut SourceMap, optimasi: bool) -> String {
                 let id: u32 = p.next().and_then(|x| x.parse().ok()).unwrap_or(0);
                 let nama = p.next().unwrap_or("");
                 let t = if lo == u32::MAX { None } else { i.di(lo, id) };
-                let f = i.berkas(id);
+                modul.entry(id).or_default().push(simbol(b).to_string());
+                let f = i.berkas(if t.is_some() { id } else { 0 });
                 let l = t.map_or(0, |t| t.0);
                 let sp = i.baru(&format!("distinct !DISubprogram(name: {}, linkageName: {}, scope: !{f}, file: !{f}, line: {l}, \
                     type: !{jenis}, scopeLine: {l}, {}spFlags: DISPFlagLocalToUnit | DISPFlagDefinition{}, unit: !{cu})",
@@ -330,6 +352,7 @@ pub fn isi_debug(ir: String, map: &mut SourceMap, optimasi: bool) -> String {
     let dwarf = i.baru("!{i32 7, !\"Dwarf Version\", i32 5}");
     let versi = i.baru("!{i32 2, !\"Debug Info Version\", i32 3}");
     let _ = write!(out, "\n!llvm.dbg.cu = !{{!{cu}}}\ndeclare void @llvm.dbg.declare(metadata, metadata, metadata)\n!llvm.module.flags = !{{!{dwarf}, !{versi}}}\n{}", i.simpul);
+    if elf { out.push_str(&catatan(&modul, i.map)); }
     out
 }
 
