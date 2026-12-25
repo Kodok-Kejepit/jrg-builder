@@ -1041,6 +1041,8 @@ impl Codegen {
             ForStmt::Classic { init, cond, post, body, label, .. } => {
                 self.push_scope();
                 if let Some(i) = init { self.codegen_stmt(i)?; }
+                let berlangkah = post.as_ref().and_then(|p| self.badan_berlangkah(p, body));
+                let (post, body) = match &berlangkah { Some(b) => (&None, b), None => (post, body) };
                 let gabung = cond.as_ref().and_then(|c| self.badan_bersyarat(c, body));
                 let (cond, body) = match &gabung { Some(b) => (&None, b), None => (cond, body) };
                 let cond_lbl = self.fresh_label("for.cond.");

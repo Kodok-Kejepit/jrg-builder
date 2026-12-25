@@ -33,7 +33,8 @@ struct Pindai {
     /// Closure `let f = |..| ..` yang menulis lokal pembungkusnya dan cuma pernah DIPANGGIL langsung dengan namanya (`f(..)`):
     /// ia tidak pernah jadi nilai, jadi tulisannya diperiksa di tiap loop yang memanggilnya (`panggilan_langsung_bersih`).
     langsung: Vec<(Vec<FnParam>, Expr)>,
-    /// Closure penulis yang ditulis langsung sebagai argumen method HOF (`xs.each(|x| { total = .. })`), dengan nama methodnya.
+    /// Closure penulis yang ditulis langsung sebagai argumen method HOF (`xs.each(|x| { total = .. })`) atau `tangkap(|| ..)`,
+    /// dengan nama pemanggilnya.
     hof: Vec<(String, Vec<FnParam>, Expr)>,
     /// Nama yang disebut di badan `spawn` dan `defer`: jalannya bukan di tempat ia ditulis.
     tertunda: HashSet<String>,
@@ -109,7 +110,10 @@ impl Pindai {
 
     /// Argumen closure method HOF yang menulis lokal pembungkusnya saja: selesai dipakai sebelum method-nya kembali.
     fn penulis_hof(&self, method: &str, params: &[FnParam], body: &Expr) -> bool {
-        if !super::codegen_arena::HOF_WADAH.contains(&method) { return false; }
+        super::codegen_arena::HOF_WADAH.contains(&method) && self.penulis_lokal(params, body)
+    }
+
+    fn penulis_lokal(&self, params: &[FnParam], body: &Expr) -> bool {
         let mut t = Tulisan::baru(params);
         t.expr(body);
         !t.luar && !t.nama.is_empty() && t.nama.iter().all(|x| self.lokal(x))
@@ -226,7 +230,18 @@ impl Pindai {
                 if let Some(x) = lo { self.expr(x, false); }
                 if let Some(x) = hi { self.expr(x, false); }
             }
-            Expr::Call { func, args, .. } => { self.expr(func, true); for a in args { self.expr(a, false); } }
+            Expr::Call { func, args, .. } => {
+                self.expr(func, true);
+                match (&**func, &args[..]) {
+                    // `tangkap` menunggu badannya selesai di tempat: closure-nya mati di pernyataan ini, seperti argumen HOF.
+                    (Expr::Ident(n, _), [Expr::Closure { params, body, is_move: false, .. }]) if n == "tangkap" && !self.lokal(n)
+                        && self.penulis_lokal(params, body) => {
+                        self.hof.push((n.clone(), params.clone(), (**body).clone()));
+                        self.isi_closure(params, body);
+                    }
+                    _ => for a in args { self.expr(a, false); },
+                }
+            }
             Expr::Closure { params, body, .. } => {
                 self.closure.push((params.clone(), (**body).clone()));
                 self.isi_closure(params, body);
@@ -598,6 +613,21 @@ impl Codegen {
         t.nama.iter().all(|n| self.lookup_local(n).is_none()) && self.penjaga_program()
     }
 
+    /// `tangkap` di unit ini fungsi atau `var` milik program, bukan bawaan.
+    pub(crate) fn tangkap_milik_program(&self) -> bool {
+        let k = self.k("tangkap");
+        self.tables.functions.contains_key(&k) || self.tables.vars.iter().any(|v| v.name == k) || self.tables.consts.contains_key(&k)
+    }
+
+    /// `let f = |..| ..` di badan yang diperiksa, menulis lokal di luarnya, dan cuma dipanggil `f(..)` sesudahnya di blok yang sama.
+    pub(crate) fn closure_langsung_di_badan(&self, s: &Stmt, sisa: &[Stmt], ekor: Option<&Expr>) -> bool {
+        let Some((_, params, body)) = let_closure(s) else { return false };
+        let mut t = Tulisan::baru(params);
+        t.expr(body);
+        let p = Pindai { lingkup: vec![t.nama], ..Default::default() };
+        p.closure_langsung(s, sisa, ekor)
+    }
+
     /// Argumen method HOF bawaan. Closure yang menulis lokal di luar badan ini diperiksa seperti ditulis di tempat: ia dibuat,
     /// dipanggil dan mati di pernyataan ini, jadi lokal yang ditulisnya ikut dibawa loop ini.
     pub(crate) fn arg_hof_bersih(&mut self, a: &Expr) -> bool {
@@ -666,8 +696,9 @@ impl Codegen {
                     && p.jalur.iter().all(|j| { let b = cg.nilai_jalur_aman(j); if !b { super::codegen_arena::catat_pulih(|| format!("penjaga: jalur {:?} (unit {})", j, u)); } b })
                     && p.closure.iter().all(|(ps, b)| { let k = cg.closure_aman(ps, b); if !k { super::codegen_arena::catat_pulih(|| format!("penjaga: closure (unit {})", u)); } k })
                     && p.langsung.iter().all(|(ps, b)| cg.badan_closure_bersih(ps, b))
-                    // Method program senama bisa MENYIMPAN closure-nya: di program itu ia nilai biasa.
-                    && p.hof.iter().all(|(m, ps, b)| !cg.tables.impls.values().any(|t| t.contains_key(m)) && cg.badan_closure_bersih(ps, b))
+                    // Method atau `fn tangkap` program yang senama bisa MENYIMPAN closure-nya: di program itu ia nilai biasa.
+                    && p.hof.iter().all(|(m, ps, b)| !cg.tables.impls.values().any(|t| t.contains_key(m))
+                        && !(m == "tangkap" && cg.tangkap_milik_program()) && cg.badan_closure_bersih(ps, b))
             });
             if !ok { return false; }
         }

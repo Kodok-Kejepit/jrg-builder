@@ -169,7 +169,9 @@ impl Codegen {
 
     fn stmt_mengalokasi(&self, s: &Stmt) -> bool {
         match s {
-            Stmt::Let(l) => self.expr_mengalokasi(&l.init),
+            // Nama yang tertangkap closure tinggal di kotak arena.
+            Stmt::Let(l) => self.expr_mengalokasi(&l.init)
+                || super::codegen::pattern_simple_name(&l.pattern).is_some_and(|n| self.tangkapan.contains(&n)),
             Stmt::Var(v) => v.init.as_ref().is_some_and(|e| self.expr_mengalokasi(e)),
             Stmt::ShortDecl(d) => d.values.iter().any(|e| self.expr_mengalokasi(e)),
             Stmt::Expr(e) => self.expr_mengalokasi(e),
@@ -290,7 +292,12 @@ impl Codegen {
     }
 
     pub(crate) fn blok_bersih(&mut self, b: &Block, luar_terlihat: bool) -> bool {
-        b.stmts.iter().all(|s| self.stmt_bersih(s, luar_terlihat))
+        b.stmts.iter().enumerate().all(|(i, s)| match s {
+            // Closure penulis yang lahir, dipanggil, dan mati di blok ini: seperti argumen HOF (#1596).
+            Stmt::Let(l) if luar_terlihat && self.closure_langsung_di_badan(s, &b.stmts[i + 1..], b.tail.as_deref()) =>
+                self.arg_hof_bersih(&l.init),
+            _ => self.stmt_bersih(s, luar_terlihat),
+        })
             && b.tail.as_ref().map_or(true, |e| self.expr_bersih(e))
     }
 
@@ -570,6 +577,12 @@ impl Codegen {
     }
 
     fn panggilan_bersih(&mut self, func: &Expr, args: &[Expr]) -> bool {
+        // Badan `tangkap` jalan sebagai tugas yang ditunggu di tempat (#1546), jadi closure penulisnya seperti argumen HOF.
+        if matches!(func, Expr::Ident(n, _) if n == "tangkap" && self.cari_fn_bersarang(n).is_none() && self.lookup_local(n).is_none()
+            && !self.tipe_lokal_badan.contains_key(n) && !self.tangkap_milik_program()) {
+            self.pakai_ko = true;
+            return args.iter().all(|a| self.arg_hof_bersih(a)) && self.penjaga_program();
+        }
         if !args.iter().all(|a| self.expr_bersih(a)) { return false; }
         match func {
             Expr::Ident(n, _) => {
@@ -589,8 +602,6 @@ impl Codegen {
                     return matches!(t, JrgType::Fn(..) | JrgType::Any) && self.penjaga_program();
                 }
                 if let Some(f) = self.tables.functions.get(&self.k(n)).cloned() { return self.fungsi_bersih(n, &f); }
-                // Badan `tangkap` jalan sebagai tugas yang ditunggu di tempat (#1546).
-                if n == "tangkap" { self.pakai_ko = true; return self.penjaga_program(); }
                 // Konstruktor cuma membungkus argumennya: `Some(x)`, `Ok(x)`, varian telanjang milik program.
                 if matches!(n.as_str(), "Some" | "Ok" | "Err") || self.enum_punya_varian(n, false).len() == 1 { return true; }
                 if BAWAAN_MURNI.contains(&n.as_str()) {
@@ -810,6 +821,19 @@ impl Codegen {
         let berhenti = polos(None, vec![Stmt::Break(BreakStmt { label: None, span: cond.span() })]);
         let b = polos(None, vec![Stmt::If(IfStmt { init: None, cond: Box::new(cond.clone()), then: body.clone(),
             else_ifs: Vec::new(), else_: Some(berhenti), span: body.span })]);
+        (self.badan_bisa_dipulihkan(&b) || self.pembawa_loop(&b).is_some()).then_some(b)
+    }
+
+    /// Langkah `for` yang pasti mengalokasi (`i += len(str(i))`) ditaruh di ujung badan supaya sampahnya ikut dipulihkan.
+    /// `None`: badannya memuat `continue` (akan melompatinya), mengikat nama yang dipakai langkahnya, atau tidak bisa dipulihkan.
+    pub(crate) fn badan_berlangkah(&mut self, post: &Stmt, body: &Block) -> Option<Block> {
+        let langkah = Block { stmts: vec![post.clone()], tail: None, span: body.span };
+        if !self.stmt_mengalokasi(post) || !self.pasti_mengalokasi(&langkah) { return None; }
+        let mut nama = std::collections::HashSet::new();
+        crate::interpreter::capture::kumpul_nama_blok(&langkah, &mut nama);
+        // Teks AST: yang berlebih (`ContinueStmt` di sebuah literal) cuma menolak.
+        if self.nama_badan_blok(body).keys().any(|n| nama.contains(n)) || format!("{:?}", body).contains("ContinueStmt") { return None; }
+        let b = Block { stmts: vec![Stmt::Block(body.clone()), post.clone()], tail: None, span: body.span };
         (self.badan_bisa_dipulihkan(&b) || self.pembawa_loop(&b).is_some()).then_some(b)
     }
 
