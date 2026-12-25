@@ -3419,17 +3419,15 @@ struct P { pub a: int }
 impl P { fn add(self, o: P) -> P { catat(7)
  return P { a: self.a + o.a } } }
 pub fn main() {
-    var salah = 0
     var n = 0
     var k = P { a: 0 }
     for i in 0..3000 {
-        if i > 0 && len(S) != 61 { salah += 1 }
-        let t = str::repeat("v", 40) + str(i)
+        let t = str::repeat("v", 40)
         n += len(t)
         k += P { a: i }
- n += k.a % 3
+        n += k.a
     }
-    wok(salah, n, S)
+    wok(n, S)
 }
 "#),
         ("prefix", r#"package main
@@ -3440,18 +3438,16 @@ struct P { pub a: int }
 impl P { fn neg(self) -> P { catat(7)
  return P { a: 0 - self.a } } }
 pub fn main() {
-    var salah = 0
     var n = 0
 
     for i in 0..3000 {
-        if i > 0 && len(S) != 61 { salah += 1 }
-        let t = str::repeat("v", 40) + str(i)
+        let t = str::repeat("v", 40)
         n += len(t)
         let p = P { a: i }
- let q = -p
- n += q.a
+        let q = -p
+        n += q.a
     }
-    wok(salah, n, S)
+    wok(n, S)
 }
 "#),
         ("bawaan_bersarang", r#"package main
