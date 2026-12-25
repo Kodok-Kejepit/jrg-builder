@@ -617,15 +617,15 @@ const LAJU_MIN: f64 = 4096.0;
 
 /// Batas tunggu per `read` saja dulu bisa ditahan klien yang menetes satu byte tiap 25 s (Slowloris,
 /// kelas CVE-2018-12122) — 512 koneksi seperti itu membuat server menjawab 503 ke semua orang.
-struct Tenggat { s: TcpStream, mulai: std::time::Instant, dibaca: u64, tunggu: std::time::Duration }
+struct Tenggat<'a> { s: &'a TcpStream, mulai: std::time::Instant, dibaca: u64, tunggu: std::time::Duration }
 
-impl Tenggat {
-    fn baru(s: TcpStream, tunggu: std::time::Duration) -> Self {
+impl<'a> Tenggat<'a> {
+    fn baru(s: &'a TcpStream, tunggu: std::time::Duration) -> Self {
         Tenggat { s, mulai: std::time::Instant::now(), dibaca: 0, tunggu }
     }
 }
 
-impl Read for Tenggat {
+impl Read for Tenggat<'_> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         let batas = self.mulai + self.tunggu + std::time::Duration::from_secs_f64(self.dibaca as f64 / LAJU_MIN);
         let sisa = batas.saturating_duration_since(std::time::Instant::now());
@@ -873,8 +873,12 @@ fn try_serve_static(mounts: &[(String, PathBuf)], path: &str) -> Option<Statis> 
                 if m.len() > MAKS_BADAN as u64 {
                     return Some(Statis::Jawab(413, "text/plain".to_string(), b"Payload Too Large".to_vec()));
                 }
-                if let Ok(f) = std::fs::File::open(full) {
-                    return Some(Statis::Berkas(f, guess_content_type(full).to_string(), m.len()));
+                match std::fs::File::open(full) {
+                    Ok(f) => return Some(Statis::Berkas(f, guess_content_type(full).to_string(), m.len())),
+                    // ENFILE/EMFILE: berkasnya ada, jatah fd yang habis; 404 akan berbohong.
+                    Err(e) if cfg!(unix) && matches!(e.raw_os_error(), Some(23 | 24)) =>
+                        return Some(Statis::Jawab(PENUH.0, "text/plain".to_string(), PENUH.1.as_bytes().to_vec())),
+                    Err(_) => {}
                 }
             }
         }
@@ -1010,12 +1014,11 @@ fn build_request_value(pr: &ParsedRequest, body: Vec<u8>, params: Vec<(String, S
 
 fn handle_connection(panggil: &mut PemanggilHandler, router_id: u64, mut stream: TcpStream) {
     let remote_addr = stream.peer_addr().map(|a| a.to_string()).unwrap_or_default();
-    let salinan = match stream.try_clone() { Ok(s) => s, Err(_) => return };
-    let mut reader = BufReader::new(Tenggat::baru(salinan, TUNGGU_PERMINTAAN));
-
     // Klien yang diam atau menetes tidak boleh menahan thread; batasnya dilepas sesudah permintaan terbaca.
     HEAD_KINI.with(|h| h.set(false));
-    let pr = match parse_request(&mut reader) {
+    // Soketnya dipinjam, bukan disalin: saat jatah fd habis salinannya gagal dan kliennya dulu diputus tanpa jawaban.
+    let hasil = parse_request(&mut BufReader::new(Tenggat::baru(&stream, TUNGGU_PERMINTAAN)));
+    let pr = match hasil {
         Ok(p) => p,
         Err((kode, teks)) => { write_response(&mut stream, kode, "text/plain", teks, &[]); return; }
     };
@@ -1062,8 +1065,11 @@ fn handle_connection(panggil: &mut PemanggilHandler, router_id: u64, mut stream:
                         "Origin WebSocket ditolak: host-nya harus sama dengan Host", &[]);
                     return;
                 }
-                let s2 = match stream.try_clone() { Ok(s) => s, Err(_) => return };
-                let id = match super::ws::terima(s2, &kunci) { Ok(i) => i, Err(_) => return };
+                let (Ok(baca), Ok(tulis)) = (stream.try_clone(), stream.try_clone()) else {
+                    write_response(&mut stream, PENUH.0, "text/plain", PENUH.1, &[("Retry-After".to_string(), "1".to_string())]);
+                    return;
+                };
+                let id = match super::ws::terima(baca, tulis, &kunci) { Ok(i) => i, Err(_) => return };
                 let req = pasang_params(req_val.clone(), params);
                 let conn = super::ws::nilai_handle(id);
                 // Nilai balik handler diabaikan: sesudah upgrade tidak ada
@@ -1355,7 +1361,7 @@ mod tes_permintaan {
         });
         let (s, _) = l.accept().unwrap();
         let mulai = Instant::now();
-        let hasil = parse_request(&mut BufReader::new(Tenggat::baru(s, Duration::from_millis(300))));
+        let hasil = parse_request(&mut BufReader::new(Tenggat::baru(&s, Duration::from_millis(300))));
         assert_eq!(hasil.err().map(|t| t.0), Some(408));
         assert!(mulai.elapsed() < Duration::from_secs(2), "{:?}", mulai.elapsed());
         t.join().ok();

@@ -3453,6 +3453,64 @@ pub fn main() {
         }
     }
 
+    /// Koneksi yang sudah diterima tetap dijawab walau jatah fd habis (#1598): dulu soketnya disalin dulu, salinannya gagal, dan
+    /// kliennya diputus tanpa jawaban. Yang butuh fd baru (WebSocket, berkas statis) dijawab 503, bukan 404 atau putus.
+    #[test]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    fn jatah_fd_habis_tetap_menjawab_di_dua_mesin() {
+        const PENUHI: &str = r#"package main
+pub fn main() {
+  let r = dok::router_new()
+  dok::router_get(r, "/", |req| dok::text("hidup"))
+  dok::router_ws(r, "/ws", |c, req| { dok::ws_send(c, "x") })
+  dok::router_static(r, "/s", "FOLDER")
+  spawn { dok::serve(r, PORT) }
+  time::sleep(1)
+  var isi = []
+  loop {
+    match dok::udp_bind("127.0.0.1", 0) {
+      Ok(s) => { isi = isi + [s] }
+      Err(_) => { break }
+    }
+  }
+  wok("habis")
+  time::sleep(60)
+  wok(len(isi))
+}
+"#;
+        for vm in [false, true] {
+            let (mut anak, port, dir) = ulang_port(|port| {
+                let dir = std::env::temp_dir().join(format!("jrg-serve-penuh-{}", port));
+                std::fs::create_dir_all(&dir).unwrap();
+                std::fs::write(dir.join("a.txt"), "isi").unwrap();
+                let berkas = dir.join("s.jrg");
+                std::fs::write(&berkas, PENUHI.replace("PORT", &port.to_string()).replace("FOLDER", dir.to_str().unwrap())).unwrap();
+                let mut cmd = Command::new("sh");
+                cmd.args(["-c", "ulimit -n 64; exec \"$0\" \"$@\"", jrgc()]).arg(&berkas)
+                    .env("JRG_SOPAN", "1").env("JRG_STDOUT", "baris")
+                    .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
+                if vm { cmd.arg("--vm"); }
+                (Server(cmd.spawn().unwrap()), dir)
+            });
+            let mut b = [0u8; 5];
+            anak.0.stdout.take().unwrap().read_exact(&mut b).expect("programnya berhenti sebelum jatah fd habis");
+            let status = |jalur: &str, kepala: &str| -> String {
+                let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+                s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+                write!(s, "GET {} HTTP/1.1\r\nHost: 127.0.0.1\r\n{}\r\n", jalur, kepala).unwrap();
+                let mut isi = Vec::new();
+                let _ = s.read_to_end(&mut isi);
+                let isi = String::from_utf8_lossy(&isi).to_string();
+                format!("{} {}", isi.split(' ').nth(1).unwrap_or("putus"), isi.split("\r\n\r\n").nth(1).unwrap_or(""))
+            };
+            let ws = "Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n";
+            let hasil = [status("/", ""), status("/s/a.txt", ""), status("/ws", ws), status("/", "")];
+            drop(anak);
+            let _ = std::fs::remove_dir_all(&dir);
+            assert_eq!(hasil, ["200 hidup", "503 Service Unavailable", "503 Service Unavailable", "200 hidup"], "vm={}", vm);
+        }
+    }
+
     /// Klien `http::`: badan berpotongan (chunked) diurai, `http::unduh` mengikuti pengalihan ke berkas,
     /// dan jawaban bukan 2xx tidak menulis berkas — dua mesin, dari server lokal yang ditulis di sini.
     #[test]
