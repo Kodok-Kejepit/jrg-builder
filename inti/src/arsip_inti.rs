@@ -244,7 +244,7 @@ fn urai_pax(d: &[u8]) -> Result<BTreeMap<String, String>, String> {
         let sp = d[p..].iter().position(|&b| b == b' ').ok_or("rekaman pax tanpa panjang")?;
         let pj: usize = core::str::from_utf8(&d[p..p + sp]).ok().filter(|s| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit()))
             .and_then(|s| s.parse().ok()).ok_or("panjang rekaman pax bukan angka")?;
-        if pj <= sp + 1 || p + pj > d.len() || d[p + pj - 1] != b'\n' {
+        if pj <= sp + 1 || pj > d.len() - p || d[p + pj - 1] != b'\n' {
             return Err("panjang rekaman pax tidak cocok dengan isinya".into());
         }
         let isi = core::str::from_utf8(&d[p + sp + 1..p + pj - 1]).map_err(|_| "rekaman pax bukan UTF-8")?;

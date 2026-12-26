@@ -1241,7 +1241,14 @@ pub fn serve_dgn(
 
     let hidup = std::sync::Arc::new(AtomicUsize::new(0));
     for incoming in listener.incoming() {
-        let mut stream = match incoming { Ok(s) => s, Err(_) => continue };
+        let mut stream = match incoming {
+            Ok(s) => s,
+            // Jatah fd habis: `accept` gagal seketika terus-menerus, jadi tanpa jeda loop ini memutar CPU penuh.
+            Err(e) => {
+                if e.kind() != std::io::ErrorKind::ConnectionAborted { crate::host::tidur(std::time::Duration::from_millis(20)); }
+                continue;
+            }
+        };
         if hidup.fetch_add(1, Ordering::AcqRel) >= MAKS_SAMBUNGAN {
             hidup.fetch_sub(1, Ordering::AcqRel);
             stream.set_write_timeout(Some(std::time::Duration::from_secs(1))).ok();

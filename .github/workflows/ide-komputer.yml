@@ -40,3 +40,26 @@ jobs:
           path: |
             ide/target/komputer/*.tar.gz
             ide/target/komputer/*.zip
+
+  # APK JRG IDE++ (arm64). Runner memakai kunci debug sekali pakai; tanda tangan sungguhan dibuat di luar CI,
+  # jadi lampiran ini tidak untuk dipasang langsung.
+  apk:
+    name: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal
+      - run: rustup target add aarch64-linux-android aarch64-unknown-linux-gnu
+      - uses: Swatinem/rust-cache@v2
+      - name: Bangun jrgm
+        run: cargo build --release --bins
+      - name: Bangun APK
+        run: sh ide/bangun_apk.sh terminal
+      - name: Uji sisipan APK
+        run: JRG_UJI_APK="$PWD/ide/target/varian-terminal/target/jrg-ide.apk" sh ide/uji/uji_sisipan.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jrg-ide-plus-apk
+          path: ide/target/jrg-ide-terminal.apk
+          if-no-files-found: error
