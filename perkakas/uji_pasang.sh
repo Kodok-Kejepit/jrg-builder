@@ -95,6 +95,7 @@ else
   mkdir -p "$kerja/kode"; for f in halo.jrg jrgm.toml Cargo.toml; do echo x > "$kerja/kode/$f"; done
   jenis() { gio info -a standard::content-type,standard::icon "$kerja/kode/$1" 2>/dev/null | grep "standard::$2:" | sed 's/.*: //'; }
   if [ "$(jenis halo.jrg content-type)" = text/x-jrg ] && jenis halo.jrg icon | grep -q '^text-x-jrg,' &&
+     ! jenis halo.jrg icon | grep -q x-generic &&
      [ "$(jenis jrgm.toml content-type)" = text/x-jrgm-toml ] && jenis jrgm.toml icon | grep -q '^text-x-jrgm-toml,'; then
     lapor ok ".jrg dan jrgm.toml memakai ikon JRG"; else lapor x ".jrg dan jrgm.toml memakai ikon JRG"; fi
   if ! jenis Cargo.toml icon | grep -q jrg; then lapor ok "Cargo.toml tidak ikut berubah"; else lapor x "Cargo.toml tidak ikut berubah"; fi

@@ -20,7 +20,7 @@ curl -fsSL https://raw.githubusercontent.com/Olsyren/jrg/main/rilis/pasang.sh | 
 sh pasang.sh --versi 0.6.5 --ke /usr/local/bin
 ```
 
-On Windows, use PowerShell; the installer works the same way, then adds its folder to `PATH`:
+On Windows, use PowerShell. It checks the checksum too, and adds the folder to your `PATH`:
 
 ```sh
 irm https://raw.githubusercontent.com/Olsyren/jrg/main/rilis/pasang.ps1 | iex
@@ -38,8 +38,15 @@ In releases after 0.6.5 the installer also registers icons, so the `.jrg` files 
 manager on Linux, macOS, and Windows. On Linux, `jrgm.toml` has its own icon too; `.toml` files that belong to other
 programs are left alone.
 
-To remove them, run the icon script from the release archive: `sh ikon/pasang.sh --copot`, or on Windows
-`powershell -ExecutionPolicy Bypass -File ikon\pasang.ps1 -Copot`.
+To remove them, run the icon script from inside the release archive:
+
+```sh
+# Linux, macOS
+sh ikon/pasang.sh --copot
+
+# Windows
+powershell -ExecutionPolicy Bypass -File ikon\pasang.ps1 -Copot
+```
 
 ## From source
 

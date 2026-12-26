@@ -380,13 +380,18 @@ td code { white-space: nowrap; }
 
 <span class="k-kom"># a specific version, or another folder</span>
 sh pasang.sh --versi 0.6.5 --ke /usr/local/bin</code></pre></figure>
-<p>On Windows, use PowerShell; the installer works the same way, then adds its folder to <code>PATH</code>:</p>
+<p>On Windows, use PowerShell. It checks the checksum too, and adds the folder to your <code>PATH</code>:</p>
 <figure class="kode"><figcaption><span>terminal</span></figcaption><pre><code>irm https://raw.githubusercontent.com/Olsyren/jrg/main/rilis/pasang.ps1 | iex</code></pre></figure>
 <p>On Linux and macOS, make sure <code>~/.local/bin</code> is on your <code>PATH</code>. Then check:</p>
 <figure class="kode"><figcaption><span>terminal</span></figcaption><pre><code>jrgc --version</code></pre></figure>
 <h3 id="file-icons"><a class="jangkar" href="#file-icons">File icons</a></h3>
 <p>In releases after 0.6.5 the installer also registers icons, so the <code>.jrg</code> files you create show the JRG logo in the file manager on Linux, macOS, and Windows. On Linux, <code>jrgm.toml</code> has its own icon too; <code>.toml</code> files that belong to other programs are left alone.</p>
-<p>To remove them, run the icon script from the release archive: <code>sh ikon/pasang.sh --copot</code>, or on Windows <code>powershell -ExecutionPolicy Bypass -File ikon\pasang.ps1 -Copot</code>.</p>
+<p>To remove them, run the icon script from inside the release archive:</p>
+<figure class="kode"><figcaption><span>terminal</span></figcaption><pre><code><span class="k-kom"># Linux, macOS</span>
+sh ikon/pasang.sh --copot
+
+<span class="k-kom"># Windows</span>
+powershell -ExecutionPolicy Bypass -File ikon\pasang.ps1 -Copot</code></pre></figure>
 <h2 id="from-source"><a class="jangkar" href="#from-source">From source</a></h2>
 <p>All you need is stable <a href="https://rustup.rs">Rust</a>.</p>
 <figure class="kode"><figcaption><span>terminal</span></figcaption><pre><code>git clone https://github.com/Olsyren/jrg
@@ -422,7 +427,7 @@ jrgc hello.jrg</code></pre></figure>
   <input type="search" placeholder="Search the docs and the course…" aria-label="Search term">
   <ol class="hasil-cari"></ol>
 </div></div>
-<script defer src="../aset/cari.js?v=515cbefece"></script>
+<script defer src="../aset/cari.js?v=073f64de62"></script>
 <script defer src="../aset/situs.js?v=f71f1341e6"></script>
 </body>
 </html>

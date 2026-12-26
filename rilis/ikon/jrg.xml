@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!-- generic-icon sengaja sama dengan icon: tanpa itu GNOME memakai text-x-generic milik temanya. -->
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
   <mime-type type="text/x-jrg">
     <comment>JRG source code</comment>
     <comment xml:lang="id">Kode sumber JRG</comment>
     <sub-class-of type="text/plain"/>
     <icon name="text-x-jrg"/>
+    <generic-icon name="text-x-jrg"/>
     <glob pattern="*.jrg"/>
   </mime-type>
   <mime-type type="text/x-jrgm-toml">
@@ -13,6 +15,7 @@
     <sub-class-of type="text/plain"/>
     <sub-class-of type="application/toml"/>
     <icon name="text-x-jrgm-toml"/>
+    <generic-icon name="text-x-jrgm-toml"/>
     <glob pattern="jrgm.toml" weight="80"/>
   </mime-type>
 </mime-info>

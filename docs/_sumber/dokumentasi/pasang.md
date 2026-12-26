@@ -20,7 +20,7 @@ curl -fsSL https://raw.githubusercontent.com/Olsyren/jrg/main/rilis/pasang.sh | 
 sh pasang.sh --versi 0.6.5 --ke /usr/local/bin
 ```
 
-Di Windows, lewat PowerShell; pemasangnya bekerja sama, lalu menambahkan foldernya ke `PATH`:
+Di Windows, lewat PowerShell. Checksum-nya juga diperiksa, dan foldernya langsung ditambahkan ke `PATH`:
 
 ```sh
 irm https://raw.githubusercontent.com/Olsyren/jrg/main/rilis/pasang.ps1 | iex
@@ -38,8 +38,15 @@ Di rilis sesudah 0.6.5, pemasangnya ikut mendaftarkan ikon, jadi berkas `.jrg` y
 pengelola berkas Linux, macOS, dan Windows. Di Linux, `jrgm.toml` juga punya ikonnya sendiri; berkas `.toml` milik
 program lain tidak ikut berubah.
 
-Untuk mencabutnya, jalankan skrip ikon dari arsip rilis: `sh ikon/pasang.sh --copot`, atau di Windows
-`powershell -ExecutionPolicy Bypass -File ikon\pasang.ps1 -Copot`.
+Untuk mencabutnya, jalankan skrip ikon dari dalam arsip rilis:
+
+```sh
+# Linux, macOS
+sh ikon/pasang.sh --copot
+
+# Windows
+powershell -ExecutionPolicy Bypass -File ikon\pasang.ps1 -Copot
+```
 
 ## Dari sumber
 
