@@ -70,6 +70,12 @@ else
   printf 'package main\npub fn main() { wok("native", 6 * 7) }\n' > "$kerja/n.jrg"
   hasil=$(cd "$kerja" && JRGC_RUNTIME_DIR=/tidak/ada JRGC_JEMBATAN_DIR=/tidak/ada "$jrgc" n.jrg --emit-llvm -o n.out 2>&1 | tr -d '\r')
   case "$hasil" in *"native 42"*) echo "  ok: --emit-llvm" ;; *) echo "  GAGAL: --emit-llvm: $hasil" >&2; gagal=$((gagal + 1)) ;; esac
+  for f in "$akar"/tests/conformance/*.jrg; do
+    a=$("$jrgc" "$f" 2>&1 || true)
+    b=$(JRGC_RUNTIME_DIR=/tidak/ada JRGC_JEMBATAN_DIR=/tidak/ada "$jrgc" "$f" --emit-llvm -o "$kerja/k.out" 2>&1 || true)
+    if [ "$a" = "$b" ]; then echo "  ok: --emit-llvm $(basename "$f")"
+    else echo "  GAGAL: --emit-llvm $(basename "$f") beda dengan interpreter: $(echo "$b" | head -12)" >&2; gagal=$((gagal + 1)); fi
+  done
   rm -rf "$kerja"
 fi
 

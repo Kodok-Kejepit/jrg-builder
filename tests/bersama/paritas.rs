@@ -3437,6 +3437,46 @@ pub fn main() {
 "#),
     // #1585: indeks sasaran dihitung sebelum wadahnya dipinjam — `--vm` dulu menulis ke wadah LAMA kalau indeksnya menggantinya.
     ("sasaran: indeks yang mengganti wadahnya", "package main\nvar A = [1, 2, 3]\nvar D = {\"a\": {\"x\": 1}}\nfn f() -> int { A = [7, 8, 9]\n return 0 }\nfn k() -> string { D[\"a\"] = {\"x\": 5}\n return \"x\" }\npub fn main() { A[f()] = 42\n wok(A)\n A = [1, 2, 3]\n A[f()] += 10\n wok(A)\n D[\"a\"][k()] += 1\n wok(D)\n var xs = [[1], [2]]\n let ganti = || { xs = [[5], [6]]\n  0 }\n xs[ganti()][0] = 9\n wok(xs)\n xs = [[1], [2]]\n xs[0][ganti()] += 100\n wok(xs) }"),
+    ("sasaran: indeks bertingkat yang mengganti wadahnya", r#"package main
+struct P { pub isi: []int, pub d: dict }
+var A = [[1], [2]]
+var D = {"a": {"x": 1}}
+var Q = P { isi: [1, 2], d: {"x": 1} }
+fn f() -> int { A = [[5], [6]]
+ return 0 }
+fn k() -> string { D["a"] = {"x": 5}
+ return "x" }
+fn g() -> int { Q = P { isi: [7, 8], d: {"x": 5} }
+ return 0 }
+fn h() -> string { Q = P { isi: [7, 8], d: {"x": 5} }
+ return "x" }
+pub fn main() {
+ A[0][f()] = 9
+ wok("1", A)
+ A = [[1], [2]]
+ A[0][f()] += 100
+ wok("2", A)
+ A = [[1], [2]]
+ A[f()][0] += 100
+ wok("3", A)
+ D["a"][k()] = 9
+ wok("4", D)
+ D["a"] = {"x": 1}
+ D["a"][k()] += 1
+ wok("5", D)
+ Q.isi[g()] = 9
+ wok("6", Q)
+ Q = P { isi: [1, 2], d: {"x": 1} }
+ Q.isi[g()] += 9
+ wok("7", Q)
+ Q = P { isi: [1, 2], d: {"x": 1} }
+ Q.d[h()] += 9
+ wok("8", Q)
+ var z = 0
+ A = [[1], [2]]
+ A[0][f()], z = 3, 4
+ wok("9", A, z)
+}"#),
     ("sasaran: indeks berefek dihitung sekali, kiri ke kanan", "package main\nvar URUT = \"\"\nfn i(n: int) -> int { URUT = URUT + str(n)\n return n }\npub fn main() { var m = [[1, 2], [3, 4]]\n m[i(1)][i(0)] = i(9)\n m[i(0)][i(1)] += i(5)\n wok(m, URUT) }"),
     // #1586: nama di nilai bawaan field milik berkas struct-nya, bukan lokal di tempat literalnya ditulis.
     ("bawaan field: lokal pemanggil tidak terlihat", "package main\nconst N = 1\nfn dasar() -> int { return N + 10 }\nstruct K { pub a: int = N, pub b: int = dasar(), pub c: [2]int = [N, dasar()] }\nstruct L : K { pub d: int = N * 3 }\nfn buat(N: int) -> K { return K { b: N } }\npub fn main() { let N = 5\n let k = K { }\n wok(k.a, k.b, k.c)\n wok(buat(7).a, buat(7).b)\n let l = L { a: N }\n wok(l.a, l.d)\n let f = || K { a: 2, ...k }\n wok(f().a, f().b, N) }"),

@@ -211,11 +211,13 @@ impl Codegen {
     fn angkat_murni(&mut self, i: &Expr) -> Result<Expr, String> {
         if !crate::interpreter::capture::ada_panggilan(i) { return Ok(i.clone()); }
         let v = self.codegen_expr(i, None)?;
+        // `panik(..)` tidak punya nilai untuk disimpan; sesudahnya kode mati.
+        if v.ty == JrgType::Never { return Ok(i.clone()); }
         let (ty, ptr) = (v.ty.clone(), self.spill_to_place(&v));
         Ok(self.lokal_sementara(ptr, ty, i.span()))
     }
 
-    fn angkat_indeks(&mut self, e: &Expr) -> Result<Expr, String> {
+    pub(crate) fn angkat_indeks(&mut self, e: &Expr) -> Result<Expr, String> {
         Ok(match e {
             Expr::Index { obj, idx, span } => {
                 let obj = Box::new(self.angkat_indeks(obj)?);

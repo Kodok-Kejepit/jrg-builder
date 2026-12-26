@@ -37,7 +37,7 @@ irm https://raw.githubusercontent.com/Olsyren/jrg/main/rilis/pasang.ps1 | iex   
   dan `dok::serve`. Beberapa pemakaian memori yang sudah dilepas ikut ditutup.
 - **Jawaban salah tanpa pesan di `--emit-llvm`**: membaca kunci dict yang tidak ada tidak lagi menyisipkannya, `d["z"] += 2` atas
   kunci yang belum ada ditolak, dan argumen dihitung tepat sekali.
-- **Tulisan lewat indeks hilang di `--vm` dan `--jit`** kalau indeksnya sendiri mengganti wadahnya (`a[f()] = 42` dengan `f`
+- **Tulisan lewat indeks hilang di `--vm`, `--jit`, dan `--emit-llvm`** kalau indeksnya sendiri mengganti wadahnya (`a[f()] = 42` dengan `f`
   mengisi ulang `a`).
 - **Nilai bawaan field dihitung di berkas struct-nya.** Dulu `struct K { a: int = N }` membaca `N` milik tempat `K {}` ditulis,
   dan modul yang nilai bawaannya memakai nama privat tidak bisa dipakai dari luar.

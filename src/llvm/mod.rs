@@ -482,7 +482,7 @@ fn find_llvm_opt(clang: &Path) -> Result<PathBuf, String> {
     Err("tidak menemukan LLVM `opt`; set JRGC_LLVM_OPT atau install paket tools LLVM yang versinya cocok dengan clang".to_string())
 }
 
-fn find_lld(clang: &Path) -> Option<PathBuf> {
+fn find_lld(clang: &Path, sasaran: TargetLinkerFlavor) -> Option<PathBuf> {
     if let Ok(p) = std::env::var("JRGC_LLD") {
         if !p.is_empty() {
             let path = PathBuf::from(p);
@@ -491,6 +491,8 @@ fn find_lld(clang: &Path) -> Option<PathBuf> {
             }
         }
     }
+    // `ld.lld` cuma menaut ELF: di macOS dan Windows penaut bawaan clang yang dipakai (#1610).
+    if sasaran != TargetLinkerFlavor::Elf { return None; }
     if let Some(parent) = clang.parent() {
         let sibling = parent.join("ld.lld");
         if sibling.is_file() {
@@ -792,8 +794,8 @@ pub fn compile_ir_to_native(
     let linker_flavor = target_linker_flavor(options.target.as_deref());
     let lld = match options.linker {
         LinkerMode::System => None,
-        LinkerMode::AutoLld => find_lld(&clang),
-        LinkerMode::RequireLld => Some(find_lld(&clang).ok_or_else(|| {
+        LinkerMode::AutoLld => find_lld(&clang, linker_flavor),
+        LinkerMode::RequireLld => Some(find_lld(&clang, linker_flavor).ok_or_else(|| {
             "linker lld diminta tetapi tidak ditemukan; install lld atau set JRGC_LLD ke path `ld.lld`".to_string()
         })?),
     };
@@ -1367,6 +1369,19 @@ mod tests {
         let ir = generate_ir(&file).unwrap();
         assert!(ir.contains("@jrg_panic_slice_oob(i64"), "IR aktual:\n{}", ir);
         assert!(ir.contains("icmp sgt i64"), "IR aktual:\n{}", ir);
+    }
+
+    /// #1610: di macOS `rust-lld` dari toolchain Rust pernah terpilih sendiri, dan semua `--emit-llvm` gagal ditaut.
+    #[test]
+    fn lld_dipilih_sendiri_cuma_untuk_elf() {
+        if std::env::var_os("JRGC_LLD").is_some() { return; }
+        let dir = std::env::temp_dir().join(format!("jrg_lld_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("ld.lld"), "").unwrap();
+        let cari = |s| find_lld(&dir.join("clang"), s);
+        let hasil = (cari(TargetLinkerFlavor::Elf), cari(TargetLinkerFlavor::Darwin), cari(TargetLinkerFlavor::Msvc));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(hasil, (Some(dir.join("ld.lld")), None, None));
     }
 
     #[test]

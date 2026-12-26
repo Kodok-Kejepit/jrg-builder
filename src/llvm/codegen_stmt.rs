@@ -633,7 +633,7 @@ impl Codegen {
             ([Expr::Field { obj, .. } | Expr::Index { obj, .. }], 1)
                 if self.tipe_jalur_isi(obj).is_some_and(|t| self.asal_lebih(&t).is_some()))
             || matches!((a.targets.as_slice(), a.values.len()),
-                ([Expr::Index { idx, .. }], 1) if crate::interpreter::capture::ada_panggilan(idx));
+                ([t], 1) if Self::indeks_jalur(t).iter().any(|i| crate::interpreter::capture::ada_panggilan(i)));
         if !tunda_ya && std::env::var_os("JRGC_LOG_TEMPAT").is_some() {
             if let [t @ (Expr::Index { .. } | Expr::Field { .. })] = a.targets.as_slice() {
                 eprintln!("[tempat] dicari sebelum sisi kanan: {:?}", t.span());

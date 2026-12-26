@@ -722,9 +722,22 @@ impl Codegen {
         }
     }
 
+    /// Tiap indeks di jalur `x[i].f[j]`, dari ujung ke akar.
+    pub(crate) fn indeks_jalur(t: &Expr) -> Vec<&Expr> {
+        let (mut kini, mut hasil) = (t, Vec::new());
+        while let Expr::Index { obj, .. } | Expr::Field { obj, .. } = kini {
+            if let Expr::Index { idx, .. } = kini { hasil.push(&**idx); }
+            kini = obj;
+        }
+        hasil
+    }
+
     /// Alamat sasaran penugasan: menulis ke field sebuah handle pustaka ditolak saat jalan.
     /// `tempat_tulis` untuk penugasan ber-operator `op`: `d[k] += v` MEMBACA `d[k]`, jadi kuncinya harus ada (#1580).
     pub(crate) fn tempat_tugas(&mut self, t: &Expr, op: &AssignOp) -> Result<(String, JrgType), String> {
+        // Indeks yang memanggil fungsi bisa mengganti wadahnya: semua dihitung dulu, baru tempatnya dicari (#1585).
+        let berefek = Self::indeks_jalur(t).iter().any(|i| crate::interpreter::capture::ada_panggilan(i));
+        let t = &if berefek { self.angkat_indeks(t)? } else { t.clone() };
         self.tulis_gabungan = !matches!(op, AssignOp::Eq);
         let r = self.tempat_tulis(t);
         self.tulis_gabungan = false;
