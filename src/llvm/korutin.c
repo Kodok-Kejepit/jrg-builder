@@ -1026,6 +1026,16 @@ void jrg_evak_selesai(const void *titik, int64_t *ambang);
 void jrg_arena_titik(void *titik);
 void jrg_arena_lantai_ke(const void *titik);
 __attribute__((weak)) void jrg_modul_boyong(int32_t masuk);
+struct JrgSel;
+extern struct JrgSel *jrg_sel;
+void jrg_sel_jelajah(int32_t masuk);
+void jrg_evak_kuras(void);
+// Yang masih dipakai sesudah pelayanan: `var` modul dan isi kotak tangkapan yang ditulis handler (#1607).
+static void jrg_layan_boyong(int32_t masuk) {
+    if (jrg_modul_boyong != 0) jrg_modul_boyong(masuk);
+    jrg_sel_jelajah(masuk);
+    jrg_evak_kuras();
+}
 static uintptr_t jrg_layan_titik[2];
 static int64_t jrg_layan_ambang = 1 << 20, jrg_layan_jalan;
 static int jrg_layan_ada;                        // `dok::serve` sudah mulai melayani
@@ -1058,14 +1068,14 @@ static void jrg_layan_titik_baru(void) {
 }
 // Sampah sejak titik pelayanan dibuang; `var` modul yang lahir sesudahnya diboyong. Cuma tanpa handler yang jalan.
 static void jrg_layan_bereskan(void) {
-    if (jrg_layan_kotor || jrg_layan_giat > 0 || jrg_modul_boyong == 0) return;
+    if (jrg_layan_kotor || jrg_layan_giat > 0 || (jrg_modul_boyong == 0 && jrg_sel == 0)) return;
     // Ada goroutine lain (selain yang ini): titiknya bisa gugur begitu ia jalan, jadi sampahnya dibereskan sebelum itu.
     int64_t ambang = jrg_ko_hidup > 1 ? jrg_evak_ambang_ramai(jrg_layan_ambang) : jrg_layan_ambang;
     if (!jrg_evak_perlu(jrg_layan_titik, &ambang)) return;
     jrg_arena_lantai_ke(jrg_layan_titik);
     jrg_evak_mulai(jrg_layan_titik);
-    jrg_modul_boyong(0);
-    if (jrg_evak_tengah()) { jrg_layan_bersih++; jrg_modul_boyong(1); }
+    jrg_layan_boyong(0);
+    if (jrg_evak_tengah()) { jrg_layan_bersih++; jrg_layan_boyong(1); }
     jrg_evak_selesai(jrg_layan_titik, &jrg_layan_ambang);
 }
 

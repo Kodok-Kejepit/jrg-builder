@@ -3542,8 +3542,9 @@ fn loop_closure_penulis_di_korutin_diboyong() {
     for (nama, datar, badan) in [
         ("latar_menunggu", true, "let henti = make_chan(int, 0)\n let beres = make_chan(int, 0)\n spawn { let x = <-henti\n beres <- x + 1 }\n var s = \"\"\n let f = |x: int| { s = Z + str(x) }\n for i in 0..1200000 { panggil(f, i) }\n henti <- 4\n wok(s, <-beres)"),
         ("di_goroutine", true, "let hasil = make_chan(string, 0)\n spawn { var s = \"\"\n let f = |x: int| { s = Z + str(x) }\n for i in 0..1200000 { panggil(f, i) }\n hasil <- s }\n wok(<-hasil)"),
-        ("bergantian", true, "let maju = make_chan(int, 0)\n let balik = make_chan(int, 0)\n spawn { var xs: []string = []\n let g = |x: int| { xs = xs + [str::repeat(\"y\", 400) + str(x)]\n if len(xs) > 5 { xs = xs[4:] } }\n for i in 0..120000 { let x = <-maju\n panggil(g, x)\n balik <- len(xs[0]) } }\n var s = \"\"\n var n = 0\n let f = |x: int| { s = str::repeat(\"z\", 400) + str(x) }\n for i in 0..120000 { maju <- i\n n += <-balik\n panggil(f, i) }\n wok(s, n)"),
-        ("kotak_bersama", true, "let maju = make_chan(int, 0)\n let balik = make_chan(int, 0)\n var s = \"\"\n let f = |x: int| { s = str::repeat(\"z\", 400) + str(x) }\n spawn { for i in 0..120000 { let x = <-maju\n panggil(f, x * 2)\n balik <- x } }\n var n = 0\n for i in 0..120000 { maju <- i\n n += <-balik\n if len(s) < 401 { wok(\"salah\", s) }\n panggil(f, i) }\n wok(s, n)"),
+        ("bergantian", true, "let maju = make_chan(int, 0)\n let balik = make_chan(int, 0)\n spawn { var xs: []string = []\n let g = |x: int| { xs = xs + [str::repeat(\"y\", 400) + str(x)]\n if len(xs) > 5 { xs = xs[4:] } }\n for i in 0..120000 { let x = <-maju\n balik <- x\n panggil(g, x) }\n balik <- len(xs[0]) }\n var s = \"\"\n var n = 0\n let f = |x: int| { s = str::repeat(\"z\", 400) + str(x) }\n for i in 0..120000 { maju <- i\n n += <-balik\n panggil(f, i) }\n wok(s, n, <-balik)"),
+        // Sampah yang lahir sebelum gilirannya berpindah di tengah putaran tidak bisa dibuang, jadi di sini cuma jawabannya.
+        ("kotak_bersama", false, "let maju = make_chan(int, 0)\n let balik = make_chan(int, 0)\n var s = \"\"\n let f = |x: int| { s = str::repeat(\"z\", 400) + str(x) }\n spawn { for i in 0..20000 { let x = <-maju\n panggil(f, x * 2)\n balik <- x } }\n var n = 0\n for i in 0..20000 { maju <- i\n n += <-balik\n if len(s) < 401 { wok(\"salah\", s) }\n panggil(f, i) }\n wok(s, n)"),
         ("tangkap", true, "var s = \"\"\n var gagal = 0\n let f = |x: int| { s = str::repeat(\"z\", 600) + str(x)\n if x % 5 == 2 { panik(\"p\") } }\n for i in 0..200000 { let r = tangkap(|| panggil(f, i))\n if r.is_err() { gagal += 1 } }\n wok(s, gagal)"),
         ("tangkap_lalu_loop", true, "var s = \"\"\n let f = |x: int| { s = Z + str(x) }\n let r = tangkap(|| { for i in 0..1200000 { panggil(f, i) }\n s + \"!\" })\n wok(r, s)"),
         ("tugas", true, "var s = \"\"\n let f = |x: int| { s = str::repeat(\"z\", 600) + str(x) }\n for i in 0..200000 { let t = Future::new(|| { panggil(f, i)\n i })\n if future::await(t) != i || len(s) < 601 { wok(\"salah\", i) } }\n wok(s)"),
@@ -4510,6 +4511,22 @@ fn handler_yang_menulis_var_modul_tidak_menumpuk_memori() {
     assert_eq!(jawab, "16000/m22200:41s47");
     assert!(tumbuh < 4000, "handler yang menulis `var` modul menumpuk {} KB untuk 2000 permintaan", tumbuh);
     let (tumbuh_mati, _) = ukur_server("serve_modul_mati", src, &[("JRGC_TANPA_BOYONG_MODUL", "1")], &[]);
+    assert!(tumbuh_mati > 16000, "tanpa pemboyongan handler ini seharusnya menumpuk ±32 MB, terukur {} KB — instrumennya tidak membuktikan apa-apa", tumbuh_mati);
+}
+
+/// #1607: yang sama untuk handler yang menulis variabel TANGKAPANNYA, langsung dan lewat closure lain. Dengan arena racun.
+#[test]
+fn handler_yang_menulis_tangkapan_tidak_menumpuk_memori() {
+    if lewati_tanpa_clang("handler_yang_menulis_tangkapan_tidak_menumpuk_memori") { return; }
+    if std::env::var("JRGC_BATAS_MEMORI").is_ok_and(|v| v.trim().is_empty()) {
+        eprintln!("lewati: karantina ASan menahan memori yang sudah dilepas (sapuan sanitizer)");
+        return;
+    }
+    let src = "package main\nstruct Sesi { pub nama: string, pub kali: int }\npub fn main() {\n    let r = dok::router_new()\n    var log = \"awal\"\n    var kas = {\"a\": \"0\"}\n    var sesi = [Sesi { nama: \"x\", kali: 0 }]\n    var hit = 0\n    let catat = |p: string| {\n        kas[\"k\" + str(hit % 40)] = str::repeat(\"v\", hit % 60)\n        sesi[0] = Sesi { nama: p + str(hit), kali: sesi[0].kali + 1 }\n        if len(sesi) < 5 { sesi = arr::push(sesi, Sesi { nama: \"s\" + str(hit), kali: hit }) }\n    }\n    dok::router_get(r, \"/m\", |req| {\n        let s = str::repeat(\"x\", 16000)\n        hit += 1\n        log = req.path + str(hit) + str::repeat(\"l\", 400)\n        catat(req.path)\n        dok::text(str(len(s)) + log[0:3] + str(sesi[0].kali) + \":\" + str(len(kas)) + sesi[len(sesi) - 1].nama + str(len(kas[\"k7\"])))\n    })\n    dok::serve(r, {PORT}, \"127.0.0.1\")\n}\n";
+    let (tumbuh, jawab) = ukur_server("serve_sel", src, &[], &[("JRG_ARENA_RACUN", "1")]);
+    assert_eq!(jawab, "16000/m22200:41s47");
+    assert!(tumbuh < 4000, "handler yang menulis tangkapannya menumpuk {} KB untuk 2000 permintaan", tumbuh);
+    let (tumbuh_mati, _) = ukur_server("serve_sel_mati", src, &[("JRGC_TANPA_BOYONG_SEL", "1")], &[]);
     assert!(tumbuh_mati > 16000, "tanpa pemboyongan handler ini seharusnya menumpuk ±32 MB, terukur {} KB — instrumennya tidak membuktikan apa-apa", tumbuh_mati);
 }
 

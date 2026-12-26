@@ -202,13 +202,13 @@ impl Codegen {
     /// skalar), 2 menulis `var` modul — jalan di arena bersama, dibereskan pelayanan `dok::serve` (`jrg_layan_akhir`).
     pub(crate) fn fungsi_jembatan_bersih(&mut self, e: &Expr) -> i64 {
         if self.options.ptr32 || self.types.lebar_ptr != 8 || std::env::var_os("JRGC_TANPA_PULIH_ARENA").is_some() { return 0; }
-        // Kotak tangkapan yang ditulis dari wilayah pribadi callback tidak diboyong.
-        super::codegen_arena_penjaga::tandai_tak_sel();
+        super::codegen_arena_penjaga::minta_sel_ko();
         if log_pulih() { LOG_PULIH.with(|l| l.borrow_mut().0.clear()); }
         let pembawa = self.kumpul_pembawa.take();
         let tipe = std::mem::take(&mut self.tipe_lokal_badan);
         let modul = std::mem::take(&mut self.tulis_modul);
         let ko = std::mem::take(&mut self.pakai_ko);
+        let kotak = std::mem::replace(&mut self.tulis_kotak, true);
         let ok = match e {
             Expr::Closure { params, body, .. } => {
                 self.tipe_lokal_badan = self.nama_badan_closure(params, body, false);
@@ -221,6 +221,7 @@ impl Codegen {
             },
             _ => false,
         };
+        self.tulis_kotak = kotak;
         // Goroutine buatannya hidup melewati panggilan ini.
         let ok = !std::mem::replace(&mut self.pakai_ko, ko) && ok;
         let ragam = match (ok, std::mem::replace(&mut self.tulis_modul, modul)) { (false, _) => 0, (_, false) => 1, _ => 2 };
@@ -393,6 +394,10 @@ impl Codegen {
                     return true;
                 }
             }
+        }
+        if let Some((p, ty)) = self.lookup_local(&n).filter(|(_, ty)| luar && self.tulis_kotak && !Self::skalar(ty)) {
+            return super::codegen_arena_penjaga::kotak_tercatat(&p) && self.evakuabel(&ty) && self.jalur_bersih(t)
+                && super::codegen_arena_penjaga::boyong_kotak() && { self.tulis_modul = true; true };
         }
         if let Some(ty) = tipe.as_ref().filter(|_| !luar || self.lookup_local(&n).is_none()) {
             if !Self::skalar(ty) { return self.sasaran_modul_bersih(t, &n, ty); }

@@ -17,10 +17,12 @@ type Letak = (usize, u32, u32);
 
 thread_local! {
     static RAGAM: std::cell::Cell<Ragam> = const { std::cell::Cell::new(Ragam::Duga) };
-    /// Ragam `Sel` tidak bisa dipakai: ada fungsi jembatan, atau tangkapan yang tidak bisa diboyong.
+    /// Ragam `Sel` tidak bisa dipakai: ada tangkapan yang tidak bisa diboyong.
     static TAK_SEL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Program memakai korutin (goroutine, `tangkap`, `--uji`): rantai kotaknya dipangkas runtime, bukan IR (#1606).
     static SEL_KO: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Ada fungsi untuk builtin jembatan (jalan sebagai korutin); baru ketahuan saat diturunkan, jadi dibawa ke putaran berikutnya.
+    static JEMBATAN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Closure penulis bukan skalar dari putaran dugaan: tulisannya diboyong seperti `var` modul.
     static SEL: std::cell::RefCell<HashSet<Letak>> = std::cell::RefCell::new(Default::default());
     /// Penjaga menganggap tulisan sebuah closure skalar tanpa mengetahui tipenya.
@@ -37,6 +39,7 @@ pub(crate) enum Ragam { Duga, Sel, Ketat }
 pub(crate) fn mulai_penjaga(ragam: Ragam) {
     RAGAM.with(|k| k.set(ragam));
     TAK_SEL.with(|k| k.set(false));
+    if ragam == Ragam::Duga { JEMBATAN.with(|k| k.set(false)); }
     let tulis = TULIS.with(|t| std::mem::take(&mut t.borrow_mut().0));
     SEL.with(|s| *s.borrow_mut() = if ragam == Ragam::Sel { tulis } else { Default::default() });
     DUGA.with(|d| d.set(false));
@@ -57,7 +60,18 @@ pub(crate) fn sel_bisa() -> bool { !TAK_SEL.with(|t| t.get()) && std::env::var_o
 
 pub(crate) fn sel_ko() -> bool { SEL_KO.with(|t| t.get()) }
 
-pub(crate) fn pasang_sel_ko(ya: bool) { SEL_KO.with(|t| t.set(ya)) }
+pub(crate) fn pasang_sel_ko(ya: bool) { SEL_KO.with(|t| t.set(ya || JEMBATAN.with(|j| j.get()))) }
+
+pub(crate) fn minta_sel_ko() { JEMBATAN.with(|t| t.set(true)) }
+
+/// Cuma kotak di arena yang tercatat di `jrg_sel`; `%cbox.` tangkapan yang diwarisi, tercatat di fungsi asalnya.
+pub(crate) fn kotak_tercatat(slot: &str) -> bool { ["%kotak.", "%cbox."].iter().any(|a| slot.starts_with(a)) }
+
+/// Tulisan ke kotak tangkapan diboyong di putaran ini? Di putaran dugaan: belum, minta ragam `Sel`.
+pub(crate) fn boyong_kotak() -> bool {
+    if !sel_aktif() && sel_bisa() { DUGA.with(|d| d.set(true)); }
+    sel_aktif()
+}
 
 pub(crate) fn tandai_tak_sel() { TAK_SEL.with(|t| t.set(true)) }
 
@@ -830,9 +844,7 @@ impl Codegen {
         t.expr(body);
         let berat: Vec<(String, JrgType)> = t.nama.iter().filter_map(|n| self.lookup_local(n)).filter(|(_, ty)| !Self::skalar(ty)).collect();
         if berat.is_empty() { return; }
-        // Cuma kotak di arena yang tercatat di `jrg_sel`; `%cbox.` tangkapan yang diwarisi, tercatat di fungsi asalnya.
-        let kotak = |p: &str| ["%kotak.", "%cbox."].iter().any(|a| p.starts_with(a));
-        if !berat.iter().all(|(p, ty)| kotak(p) && self.evakuabel(ty)) { tandai_tak_sel(); }
+        if !berat.iter().all(|(p, ty)| kotak_tercatat(p) && self.evakuabel(ty)) { tandai_tak_sel(); }
         let l = self.letak(body);
         TULIS.with(|t| t.borrow_mut().0.insert(l));
     }

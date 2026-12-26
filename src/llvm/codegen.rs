@@ -186,6 +186,8 @@ pub struct Codegen {
     pub(crate) kumpul_pembawa: Option<Vec<String>>,
     /// Penjaga pemulihan: badan yang sedang diperiksa menulis `var` modul berpenyangga, langsung atau lewat fungsi.
     pub(crate) tulis_modul: bool,
+    /// Badan fungsi jembatan sedang diperiksa: tulisan ke kotak tangkapan bukan skalar diboyong seperti `var` modul (#1607).
+    pub(crate) tulis_kotak: bool,
     pub(crate) fungsi_tulis_modul: std::collections::HashSet<String>,
     /// Penjaga pemulihan: badannya membuat goroutine atau channel — cuma dipulihkan di putaran yang ujungnya sepi.
     pub(crate) pakai_ko: bool,
@@ -522,6 +524,7 @@ impl Codegen {
             wilayah_aktif: HashMap::new(),
             kumpul_pembawa: None,
             tulis_modul: false,
+            tulis_kotak: false,
             fungsi_tulis_modul: std::collections::HashSet::new(),
             pakai_ko: false,
             fungsi_pakai_ko: std::collections::HashSet::new(),
