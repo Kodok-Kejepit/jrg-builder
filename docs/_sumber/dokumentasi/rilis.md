@@ -4,7 +4,7 @@ menu: Catatan rilis
 ringkas: Rilis kedua JawaRustGo++.
 ---
 0.2.0 adalah rilis kedua JRG. Rincian tiap perubahan sejak 0.1.0 ada di
-[CHANGELOG.md](https://github.com/Kodok-Kejepit/jrg/blob/main/CHANGELOG.md); ringkasannya di bawah.
+[CHANGELOG.md](https://github.com/Olsyren/jrg/blob/main/CHANGELOG.md); ringkasannya di bawah.
 
 ## Yang ada di rilis ini
 

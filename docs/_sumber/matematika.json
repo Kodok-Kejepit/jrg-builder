@@ -6806,7 +6806,7 @@
      "type": "keypoint",
      "subtype": "real",
      "title": "Dokumentasi lengkap JRG",
-     "html": "Halaman ini mengajarkan dasarnya. Untuk keterangan lengkap seluruh bahasa — pustaka standar, FFI, ketiga mesin penjalannya, dan cara memasang — buka situs dokumentasi resminya di <a href=\"https://jrg-lang.org\" target=\"_blank\" rel=\"noopener\">jrg-lang.org</a>, dan kode sumbernya di <a href=\"https://github.com/Kodok-Kejepit/jrg\" target=\"_blank\" rel=\"noopener\">github.com/Kodok-Kejepit/jrg</a>."
+     "html": "Halaman ini mengajarkan dasarnya. Untuk keterangan lengkap seluruh bahasa — pustaka standar, FFI, ketiga mesin penjalannya, dan cara memasang — buka situs dokumentasi resminya di <a href=\"https://jrg-lang.org\" target=\"_blank\" rel=\"noopener\">jrg-lang.org</a>, dan kode sumbernya di <a href=\"https://github.com/Olsyren/jrg\" target=\"_blank\" rel=\"noopener\">github.com/Olsyren/jrg</a>."
     },
     {
      "type": "reftitle",

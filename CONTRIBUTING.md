@@ -4,7 +4,7 @@ Terima kasih sudah mau ikut membantu. Laporan bug, perbaikan dokumentasi, dan ko
 
 ## Melaporkan bug
 
-Buka [Issue](https://github.com/Kodok-Kejepit/jrg/issues) dan sertakan:
+Buka [Issue](https://github.com/Olsyren/jrg/issues) dan sertakan:
 
 - program `.jrg` sekecil mungkin yang memperlihatkan masalahnya;
 - keluaran yang kamu dapat dan yang kamu harapkan;
@@ -16,7 +16,7 @@ yang sama.
 ## Menyiapkan
 
 ```sh
-git clone https://github.com/Kodok-Kejepit/jrg
+git clone https://github.com/Olsyren/jrg
 cd jrg
 cargo build --release
 ```

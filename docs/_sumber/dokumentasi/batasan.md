@@ -42,4 +42,4 @@ Program kanvas yang dibungkus jadi APK memakai backend ini, jadi batasan yang sa
   `dok::`, `crypto::`, `re::`, dan `ptr::` di mesin itu.
 
 Kalau kamu menemukan perilaku yang salah tanpa pesan galat, itu dianggap bug serius. Laporkan di
-[GitHub](https://github.com/Kodok-Kejepit/jrg/issues) beserta programnya.
+[GitHub](https://github.com/Olsyren/jrg/issues) beserta programnya.

@@ -2,7 +2,7 @@
 # Pemasang JRG.
 set -eu
 
-REPO="${JRG_REPO:-Kodok-Kejepit/jrg}"
+REPO="${JRG_REPO:-Olsyren/jrg}"
 VERSI="terbaru"
 KE="${JRG_KE:-$HOME/.local/bin}"
 KE_DIPILIH="${JRG_KE:-}"

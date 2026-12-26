@@ -10,11 +10,11 @@ Sesudah terpasang kamu punya dua perintah:
 ## Biner siap pakai
 
 Rilis untuk Linux (x86_64, aarch64), macOS (Intel, Apple Silicon), Windows, dan Termux ada di halaman
-[Releases](https://github.com/Kodok-Kejepit/jrg/releases). Di Linux, macOS, dan Termux, pemasangnya mengunduh berkas
+[Releases](https://github.com/Olsyren/jrg/releases). Di Linux, macOS, dan Termux, pemasangnya mengunduh berkas
 yang cocok, memeriksa checksum-nya, lalu menaruh `jrgc` dan `jrgm` di `~/.local/bin` (di Termux: `$PREFIX/bin`):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Kodok-Kejepit/jrg/main/rilis/pasang.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Olsyren/jrg/main/rilis/pasang.sh | sh
 
 # versi tertentu, atau folder lain
 sh pasang.sh --versi 0.2.0 --ke /usr/local/bin
@@ -31,7 +31,7 @@ jrgc --version
 Yang dibutuhkan cuma [Rust](https://rustup.rs) versi stabil.
 
 ```sh
-git clone https://github.com/Kodok-Kejepit/jrg
+git clone https://github.com/Olsyren/jrg
 cd jrg
 cargo build --release
 ./target/release/jrgc --version
@@ -52,7 +52,7 @@ Kalau mau membangun sendiri:
 
 ```sh
 pkg install rust git
-git clone https://github.com/Kodok-Kejepit/jrg
+git clone https://github.com/Olsyren/jrg
 cd jrg
 cargo build --release -j 1
 ```
