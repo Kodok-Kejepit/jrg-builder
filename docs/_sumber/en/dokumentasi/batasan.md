@@ -54,4 +54,4 @@ Canvas programs packaged as APKs use this backend, so the same limits apply ther
   [Benchmark](benchmark.html).
 
 If you find a wrong result with no error message, that counts as a serious bug. Report it on
-[GitHub](https://github.com/Kodok-Kejepit/jrg/issues) with the program.
+[GitHub](https://github.com/Olsyren/jrg/issues) with the program.

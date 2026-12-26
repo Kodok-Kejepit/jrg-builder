@@ -15,4 +15,4 @@ persis byte demi byte dengan 0.6.4. Yang berubah adalah arah pengembangan dan fo
   karena pesan bawaan berbahasa Inggris.
 
 Isi 0.6.4 (`--bebas`, `--emit-llvm` yang lebih dekat ke dua mesin lain, `--jit` lebih cepat, perbaikan keamanan) ada di
-[catatan rilis 0.6.4](https://github.com/Kodok-Kejepit/jrg/releases/tag/v0.6.4) dan `CHANGELOG.md`.
+[catatan rilis 0.6.4](https://github.com/Olsyren/jrg/releases/tag/v0.6.4) dan `CHANGELOG.md`.

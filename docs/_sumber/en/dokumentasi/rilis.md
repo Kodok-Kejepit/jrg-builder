@@ -76,7 +76,7 @@ About a hundred audit findings closed since 0.6.1, among them:
 - Private fields can no longer be copied by spreading into another struct or variant.
 - `let`/`const` can no longer be reassigned inside `select ... default`, a `make_chan` capacity or a field default.
 
-Full details in [CHANGELOG.md](https://github.com/Kodok-Kejepit/jrg/blob/main/CHANGELOG.md).
+Full details in [CHANGELOG.md](https://github.com/Olsyren/jrg/blob/main/CHANGELOG.md).
 
 ## Installing
 

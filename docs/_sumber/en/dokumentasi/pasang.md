@@ -10,11 +10,11 @@ Once installed you have two commands:
 ## Ready-made binaries
 
 Releases for Linux (x86_64, aarch64), macOS (Intel, Apple Silicon), Windows, and Termux are on the
-[Releases](https://github.com/Kodok-Kejepit/jrg/releases) page. On Linux, macOS, and Termux, the installer downloads
+[Releases](https://github.com/Olsyren/jrg/releases) page. On Linux, macOS, and Termux, the installer downloads
 the matching file, checks its checksum, and puts `jrgc` and `jrgm` in `~/.local/bin` (on Termux: `$PREFIX/bin`):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Kodok-Kejepit/jrg/main/rilis/pasang.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Olsyren/jrg/main/rilis/pasang.sh | sh
 
 # a specific version, or another folder
 sh pasang.sh --versi 0.6.5 --ke /usr/local/bin
@@ -31,7 +31,7 @@ jrgc --version
 All you need is stable [Rust](https://rustup.rs).
 
 ```sh
-git clone https://github.com/Kodok-Kejepit/jrg
+git clone https://github.com/Olsyren/jrg
 cd jrg
 cargo build --release
 ./target/release/jrgc --version
@@ -52,7 +52,7 @@ To build it yourself:
 
 ```sh
 pkg install rust git
-git clone https://github.com/Kodok-Kejepit/jrg
+git clone https://github.com/Olsyren/jrg
 cd jrg
 cargo build --release -j 1
 ```

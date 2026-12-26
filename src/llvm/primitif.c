@@ -1524,6 +1524,11 @@ static int32_t jembatan_pustaka(const char *nama, int64_t nl, const JrgAny *args
 #if defined(__APPLE__) || defined(__ANDROID__)
 #include <sys/random.h>
 #endif
+#if defined(__ANDROID__) && __ANDROID_API__ < 28
+// bionic baru punya `getentropy` sejak API 28; Termux menyasar 24 dan APK 26. Runtime Rust memakai yang ini juga.
+// Harus `hidden`: `arc4random_buf` milik bionic memanggil `getentropy`, jadi kalau diekspor keduanya berputar selamanya.
+__attribute__((visibility("hidden"))) int getentropy(void *b, size_t n) { arc4random_buf(b, n); return 0; }
+#endif
 
 int64_t jrg_lebar_kode(uint32_t cp);   // `lebar.c`
 

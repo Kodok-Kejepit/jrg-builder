@@ -3551,7 +3551,8 @@ fn loop_closure_penulis_di_korutin_diboyong() {
         ("tugas", true, "var s = \"\"\n let f = |x: int| { s = str::repeat(\"z\", 600) + str(x) }\n for i in 0..200000 { let t = Future::new(|| { panggil(f, i)\n i })\n if future::await(t) != i || len(s) < 601 { wok(\"salah\", i) } }\n wok(s)"),
         // Kotak lahir di wilayah pribadi: yang dikembalikan dari tengah putaran harus tetap terboyong sesudahnya.
         ("lolos_dari_wilayah", false, "let hasil = make_chan(string, 0)\n spawn { let g = cari(9)\n var s = \"\"\n let f = |x: int| { s = g(x) + str(x) }\n for i in 0..60000 { panggil(f, i)\n let t = kotak_sendiri(i % 10)\n if len(t) != 61 || len(g(i)) > 9 { wok(\"salah\", i) } }\n hasil <- s + g(3) }\n wok(<-hasil)"),
-        ("banyak_goroutine", false, "let hasil = make_chan(string, 0)\n for k in 0..20 { spawn { var s = \"k\"\n let f = |x: int| { s = s + str(x)\n if len(s) > 90 { s = s[60:] } }\n for i in 0..3000 { panggil(f, i)\n let t = kotak_sendiri(i % 10)\n if len(t) != 61 { wok(\"salah\", t) }\n if i % 100 == k { time::sleep_ms(0) } }\n hasil <- s } }\n var n = 0\n for k in 0..20 { let r = <-hasil\n n += len(r) }\n wok(n)"),
+        // Enam saja: `--vm` memakai satu thread OS per goroutine, dan 20 sekaligus ditolak sistem saat suite ramai.
+        ("banyak_goroutine", false, "let hasil = make_chan(string, 0)\n for k in 0..6 { spawn { var s = \"k\"\n let f = |x: int| { s = s + str(x)\n if len(s) > 90 { s = s[60:] } }\n for i in 0..3000 { panggil(f, i)\n let t = kotak_sendiri(i % 10)\n if len(t) != 61 { wok(\"salah\", t) }\n if i % 100 == k { time::sleep_ms(0) } }\n hasil <- s } }\n var n = 0\n for k in 0..6 { let r = <-hasil\n n += len(r) }\n wok(n)"),
     ] {
         let file = dir.join(format!("{}.jrg", nama));
         std::fs::write(&file, format!("package main\nfn panggil(f: fn(int), x: int) {{ f(x) }}\n\

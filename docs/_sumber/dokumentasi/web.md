@@ -176,7 +176,7 @@ dari situs lain tidak bisa membuka WebSocket atas nama pengunjung.
 ## Klien HTTP
 
 ```jrg-cuplikan
-match http::get("https://api.github.com/repos/Kodok-Kejepit/jrg") {
+match http::get("https://api.github.com/repos/Olsyren/jrg") {
     Ok(r) => wok(r.status, json::parse(r.body)["stargazers_count"]),
     Err(e) => wok("gagal:", e),
 }

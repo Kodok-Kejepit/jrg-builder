@@ -74,7 +74,7 @@ Sekitar seratus temuan audit ditutup sejak 0.6.1, di antaranya:
 - `let`/`const` tidak bisa lagi ditulis ulang di dalam `select ... default`, kapasitas `make_chan` atau nilai bawaan
   field.
 
-Rincian lengkapnya di [CHANGELOG.md](https://github.com/Kodok-Kejepit/jrg/blob/main/CHANGELOG.md).
+Rincian lengkapnya di [CHANGELOG.md](https://github.com/Olsyren/jrg/blob/main/CHANGELOG.md).
 
 ## Memasang
 

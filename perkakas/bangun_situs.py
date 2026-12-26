@@ -28,7 +28,7 @@ SUMBER = AKAR / "docs" / "_sumber"
 DOCS = AKAR / "docs"
 
 VERSI = "0.6.5"
-REPO = "https://github.com/Kodok-Kejepit/jrg"
+REPO = "https://github.com/Olsyren/jrg"
 SITUS = "https://jrg-lang.org"
 SALURAN_WA = "https://whatsapp.com/channel/0029Vb8hf0IJP218v3nO263U"
 
@@ -722,7 +722,7 @@ def data_terstruktur() -> str:
         {"@context": "https://schema.org", "@type": "ComputerLanguage", "name": "JawaRustGo++",
          "alternateName": "JRG", "url": f"{SITUS}/", "sameAs": [REPO, SALURAN_WA],
          "creator": {"@type": "Person", "name": "Muhamad Surya Widianto", "url": f"{SITUS}/profil.html",
-                     "sameAs": ["https://github.com/Kodok-Kejepit", "https://freease.cloud",
+                     "sameAs": ["https://github.com/Olsyren", "https://freease.cloud",
                                 "https://www.linkedin.com/in/muhamad-surya-widianto-3567ab40a"]}},
     ]
     return "".join(f'\n<script type="application/ld+json">{json.dumps(d, ensure_ascii=False)}</script>'

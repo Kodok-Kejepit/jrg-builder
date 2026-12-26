@@ -6810,7 +6810,7 @@
      "type": "keypoint",
      "subtype": "real",
      "title": "The full JRG documentation",
-     "html": "This page teaches the basics. For the full story of the whole language — the standard library, FFI, its four engines, and how to install it — open the official documentation at <a href=\"https://jrg-lang.org\" target=\"_blank\" rel=\"noopener\">jrg-lang.org</a>, and the source code at <a href=\"https://github.com/Kodok-Kejepit/jrg\" target=\"_blank\" rel=\"noopener\">github.com/Kodok-Kejepit/jrg</a>."
+     "html": "This page teaches the basics. For the full story of the whole language — the standard library, FFI, its four engines, and how to install it — open the official documentation at <a href=\"https://jrg-lang.org\" target=\"_blank\" rel=\"noopener\">jrg-lang.org</a>, and the source code at <a href=\"https://github.com/Olsyren/jrg\" target=\"_blank\" rel=\"noopener\">github.com/Olsyren/jrg</a>."
     },
     {
      "type": "reftitle",
