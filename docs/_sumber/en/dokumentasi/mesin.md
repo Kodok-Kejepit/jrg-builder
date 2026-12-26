@@ -1,6 +1,6 @@
 ---
 judul: Six engines
-ringkas: The interpreter, the bytecode VM, the JIT, native LLVM, WebAssembly, and a kernel with no operating system, and how they are all kept in agreement.
+ringkas: The interpreter, the bytecode VM, the JIT, native LLVM, WebAssembly, and bare metal, and how they are all kept in agreement.
 ---
 All six engines share the same front end (lexer and parser), so their syntax and syntax-error messages are identical.
 They differ in how a program is run.
@@ -12,7 +12,7 @@ They differ in how a program is run.
 | `jrgc f.jrg --jit` | **JIT**: a VM that compiles the hot parts to machine code while running. For heavy loops. |
 | `jrgc f.jrg --emit-llvm` | **LLVM native**: translates to LLVM IR, which `clang` compiles to machine code. For finished programs, standalone binaries, and canvas APKs. |
 | `jrgc f.jrg --emit-wasm` | **WebAssembly**: the same LLVM IR, compiled to a WASI module that Node runs. |
-| `jrgc f.jrg --bebas` | **No OS**: the same LLVM IR, built into an x86_64 kernel that boots by itself. |
+| `jrgc f.jrg --bebas` | **Bare metal**: the same LLVM IR, built into an x86_64 kernel that boots by itself, with no operating system. |
 
 The interpreter, the VM, and the JIT run the whole language, and their goroutines are OS threads. The three engines
 that go through LLVM share one code generator; they do not accept the whole library yet, and their goroutines are
@@ -33,8 +33,8 @@ This is guarded by tables of programs that are run on several engines at once, w
 | interpreter = LLVM | programs whose output must be identical | 719 |
 | same failure | programs that must fail at run time with the same message on LLVM | 322 |
 | not yet on LLVM | programs LLVM refuses with a clear reason | 36 |
-| interpreter = no OS | programs booted in QEMU that must answer the same | 21 |
-| conformance | complete semantic test files, on every engine except no OS | 11 of 11 |
+| interpreter = bare metal | programs booted in QEMU that must answer the same | 21 |
+| conformance | complete semantic test files, on every engine except bare metal | 11 of 11 |
 
 These figures are from 26 December 2026; the whole test suite holds 1083 tests. One difference in answers is
 known: `arr::sum` over an empty `[]float` gives `0` in the interpreter and `0.0` on LLVM.
@@ -83,7 +83,7 @@ needs `node`, `clang`, and wasi-sdk, and `jrgc` names whatever is missing. Figur
 This is different from the [Practice](../index.html) engine on this site, which runs the JRG bytecode VM compiled to
 WebAssembly, and from `wasm::`, which runs *other people's* `.wasm` modules from JRG.
 
-## A kernel with no operating system (`--bebas`)
+## Bare metal (`--bebas`)
 
 `jrgc f.jrg --bebas` builds a JRG program into an x86_64 kernel that boots with no operating system, using the same
 codegen as `--emit-llvm` on top of JRG's own small C library. Run it in QEMU, or write a UEFI image to a USB stick with

@@ -1,6 +1,6 @@
 ---
 judul: Enam mesin
-ringkas: Interpreter, VM bytecode, JIT, LLVM native, WebAssembly, dan kernel tanpa sistem operasi, dan cara semuanya dijaga tetap sama.
+ringkas: Interpreter, VM bytecode, JIT, LLVM native, WebAssembly, dan bare metal, dan cara semuanya dijaga tetap sama.
 ---
 Keenam mesin memakai bagian depan yang sama (pemindai dan pengurai), jadi sintaks dan pesan galat sintaksnya
 identik. Bedanya ada di cara program dijalankan.
@@ -12,7 +12,7 @@ identik. Bedanya ada di cara program dijalankan.
 | `jrgc f.jrg --jit` | **JIT**: VM yang mengompilasi bagian panas jadi kode mesin saat jalan. Untuk perulangan berat. |
 | `jrgc f.jrg --emit-llvm` | **LLVM native**: menerjemahkan ke LLVM IR, dikompilasi `clang` jadi kode mesin. Untuk program jadi, biner mandiri, dan APK kanvas. |
 | `jrgc f.jrg --emit-wasm` | **WebAssembly**: LLVM IR yang sama, dikompilasi jadi modul WASI yang dijalankan Node. |
-| `jrgc f.jrg --bebas` | **Tanpa OS**: LLVM IR yang sama, disusun jadi kernel x86_64 yang boot sendiri. |
+| `jrgc f.jrg --bebas` | **Bare metal**: LLVM IR yang sama, disusun jadi kernel x86_64 yang boot sendiri, tanpa sistem operasi. |
 
 Interpreter, VM, dan JIT menjalankan seluruh bahasa, dan goroutine-nya thread sistem. Tiga mesin yang lewat LLVM
 memakai penerjemah yang sama; mereka belum menerima seluruh pustaka, dan goroutine-nya korutin di satu thread.
@@ -32,8 +32,8 @@ Ini dijaga dengan tabel program yang dijalankan di beberapa mesin sekaligus lalu
 | interpreter = LLVM | program yang keluarannya harus identik | 719 |
 | gagal yang sama | program yang harus gagal saat jalan dengan pesan yang sama di LLVM | 322 |
 | belum di LLVM | program yang ditolak LLVM dengan alasan yang jelas | 36 |
-| interpreter = tanpa OS | program yang di-boot di QEMU dan harus menjawab sama | 21 |
-| konformans | berkas uji semantik lengkap, di semua mesin selain tanpa OS | 11 dari 11 |
+| interpreter = bare metal | program yang di-boot di QEMU dan harus menjawab sama | 21 |
+| konformans | berkas uji semantik lengkap, di semua mesin selain bare metal | 11 dari 11 |
 
 Angka ini dari 26 Desember 2026; seluruh rangkaian ujinya berisi 1083 tes. Beda jawaban yang diketahui tinggal
 satu: `arr::sum` atas `[]float` yang kosong menjawab `0` di interpreter dan `0.0` di LLVM.
@@ -83,7 +83,7 @@ LLVM IR yang sama dengan backend native, jadi arti dan optimisasinya ikut. Mesin
 Ini berbeda dengan mesin [Praktik](../index.html) di situs ini, yang menjalankan VM bytecode JRG yang dikompilasi ke
 WebAssembly, dan dengan `wasm::`, yang menjalankan modul `.wasm` *buatan orang lain* dari JRG.
 
-## Kernel tanpa sistem operasi (`--bebas`)
+## Bare metal (`--bebas`)
 
 `jrgc f.jrg --bebas` menyusun program JRG jadi kernel x86_64 yang boot tanpa sistem operasi, memakai codegen yang sama
 dengan `--emit-llvm` di atas pustaka C kecil milik JRG. Jalankan di QEMU, atau tulis image UEFI ke flashdisk dengan

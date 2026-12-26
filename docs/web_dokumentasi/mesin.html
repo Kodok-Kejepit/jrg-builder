@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Six engines — JRG docs</title>
-<meta name="description" content="The interpreter, the bytecode VM, the JIT, native LLVM, WebAssembly, and a kernel with no operating system, and how they are all kept in agreement.">
+<meta name="description" content="The interpreter, the bytecode VM, the JIT, native LLVM, WebAssembly, and bare metal, and how they are all kept in agreement.">
 <link rel="canonical" href="https://jrg-lang.org/web_dokumentasi/mesin.html">
 <link rel="alternate" hreflang="en" href="https://jrg-lang.org/web_dokumentasi/mesin.html">
 <link rel="alternate" hreflang="id" href="https://jrg-lang.org/id/web_dokumentasi/mesin.html">
@@ -13,7 +13,7 @@
 <meta property="og:site_name" content="JawaRustGo++ (JRG)">
 <meta property="og:locale" content="en_US">
 <meta property="og:title" content="Six engines — JRG docs">
-<meta property="og:description" content="The interpreter, the bytecode VM, the JIT, native LLVM, WebAssembly, and a kernel with no operating system, and how they are all kept in agreement.">
+<meta property="og:description" content="The interpreter, the bytecode VM, the JIT, native LLVM, WebAssembly, and bare metal, and how they are all kept in agreement.">
 <meta property="og:url" content="https://jrg-lang.org/web_dokumentasi/mesin.html">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/svg+xml" href="../aset/favicon.svg?v=71c6821a99">
@@ -22,7 +22,7 @@
 <link rel="preload" href="../aset/huruf/hanken-grotesk.woff2?v=e9201eddf1" as="font" type="font/woff2" crossorigin>
 <meta property="og:image" content="https://jrg-lang.org/aset/banner.jpg">
 <script>try{var t=localStorage.getItem('jrg-tema')}catch(e){}document.documentElement.dataset.tema=t||(matchMedia('(prefers-color-scheme: dark)').matches?'gelap':'terang')</script>
-<style>/* Tema bersama situs JawaRustGo++: kepala, kaki, dokumentasi, kelas, dan profil. Beranda menambah beranda.css. */
+<style>/* Tema bersama situs JawaRustGo++: kepala, kaki, dokumentasi, dan kelas. Beranda dan profil menambah gayanya sendiri. */
 @font-face { font-family: Hanken; src: url("../aset/huruf/hanken-grotesk.woff2?v=e9201eddf1") format("woff2"); font-weight: 100 900; font-display: swap; }
 @font-face { font-family: JBM; src: url("../aset/huruf/jetbrains-mono.woff2?v=18be452724") format("woff2"); font-weight: 100 800; font-display: swap; }
 :root {
@@ -119,7 +119,7 @@ body[data-situs="mtk"] .tata { grid-template-columns: 232px minmax(0, 1fr); gap:
 
 /* ── tipografi artikel ── */
 .rel { margin: 0 0 10px; font-size: 15px; color: var(--tinta-3); }
-.artikel h1, .profil h1 { margin: 0; font-weight: 600; font-size: clamp(34px, 4.3vw, 54px); line-height: 1.06; letter-spacing: -.035em; text-wrap: balance; }
+.artikel h1 { margin: 0; font-weight: 600; font-size: clamp(34px, 4.3vw, 54px); line-height: 1.06; letter-spacing: -.035em; text-wrap: balance; }
 .ringkas { margin: 18px 0 40px; font-size: 19.5px; line-height: 1.5; color: var(--tinta-2); text-wrap: pretty; }
 .artikel h2 { margin: 64px 0 14px; font-weight: 600; font-size: clamp(25px, 2.5vw, 31px); line-height: 1.18; letter-spacing: -.026em; text-wrap: balance; }
 .artikel h3 { margin: 36px 0 8px; font-weight: 600; font-size: 19.5px; line-height: 1.35; letter-spacing: -.012em; }
@@ -130,7 +130,7 @@ body[data-situs="mtk"] .tata { grid-template-columns: 232px minmax(0, 1fr); gap:
 .artikel li { margin: 6px 0; }
 .artikel li::marker { color: var(--tinta-3); }
 .artikel a:hover { text-decoration-color: var(--tanda); }
-.artikel :not(pre) > code, .profil code { font-size: .87em; padding: .12em .34em; border-radius: 3px; background: var(--panel); overflow-wrap: anywhere; }
+.artikel :not(pre) > code { font-size: .87em; padding: .12em .34em; border-radius: 3px; background: var(--panel); overflow-wrap: anywhere; }
 .artikel strong { font-weight: 600; }
 .artikel hr { margin: 40px 0; border: 0; border-top: 1px solid var(--garis); }
 .artikel kbd { padding: 1px 6px; border: 1px solid var(--garis); border-radius: 4px; font-size: .82em; white-space: nowrap; }
@@ -259,36 +259,6 @@ td code { white-space: nowrap; }
 .badge { display: inline-block; padding: 0 7px; border-radius: 3px; background: var(--panel); font-size: 14.5px; }
 .badge.bgg { color: var(--hijau); } .badge.bgr { color: var(--merah); } .badge.bgo { color: var(--tanda-teks); }
 
-/* ── halaman profil ── */
-.profil { max-width: 1168px; margin: 0 auto; padding: 88px 24px 32px; }
-/* Satu garis tegak untuk seluruh halaman: 2/5 di kiri, 3/5 di kanan. */
-.profil-kepala, .profil-bagian, .profil-proyek article { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 0 48px; }
-.profil h1 { grid-column: 1 / -1; font-size: clamp(42px, 7.3vw, 92px); line-height: .98; letter-spacing: -.045em; }
-.profil-peran { margin: 57px 0 0; }
-.profil-tentang { max-width: 660px; margin-top: 56px; }
-.profil-tentang > p { margin: 0 0 18px; font-size: clamp(18.5px, 1.6vw, 21px); line-height: 1.52; text-wrap: pretty; }
-.profil-tentang .baris-tombol { margin-top: 32px; }
-.profil-proyek { margin: 112px 0 104px; }
-.profil-proyek article { position: relative; align-items: center; padding: 30px 0 32px; border-top: 1px solid var(--garis); }
-.profil-proyek article:last-child { border-bottom: 1px solid var(--garis); }
-.profil-proyek h2 { margin: 0; font-weight: 600; font-size: clamp(30px, 3.7vw, 50px); line-height: 1.04; letter-spacing: -.038em; text-wrap: balance; }
-.profil-proyek h2 a { text-decoration: none; }
-.profil-proyek h2 a::after { content: ""; position: absolute; inset: 0; }
-.profil-proyek p { margin: 0; padding-right: 74px; font-size: 16.5px; line-height: 1.55; color: var(--tinta-2); text-wrap: pretty; }
-.profil-proyek p a { position: relative; white-space: nowrap; }
-.profil-proyek .tambah { position: absolute; right: 0; top: calc(50% - 13px); width: 26px; height: 26px; background: var(--tanda); clip-path: var(--tambah); transition: transform .6s cubic-bezier(.65, 0, .15, 1); }
-.profil-proyek article:is(:hover, :focus-within) .tambah { transform: rotate(90deg) scale(1.2); }
-.profil-bagian { padding: 0 0 76px; }
-.profil-peran, .profil-bagian > h2 { font-weight: 400; font-size: 18px; line-height: 1.55; color: var(--tinta-2); }
-.profil-bagian > h2 { margin: 0; }
-.profil h3 { margin: 0; font-weight: 600; font-size: 21px; line-height: 1.35; letter-spacing: -.016em; }
-.profil-bagian p { max-width: 60ch; margin: 4px 0 0; color: var(--tinta-2); text-wrap: pretty; }
-.profil-bagian p + h3 { margin-top: 28px; }
-.profil-bagian .profil-minat { margin: 0; font-size: 21px; line-height: 1.45; letter-spacing: -.01em; color: var(--tinta); }
-.profil-sertifikat { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 20px 36px; align-items: end; }
-.utuh { white-space: nowrap; }
-.profil-sertifikat img { display: block; width: 100%; height: auto; }
-
 /* ── layar sempit ── */
 @media (max-width: 1180px) {
   .tata { grid-template-columns: 216px minmax(0, 1fr); }
@@ -308,15 +278,6 @@ td code { white-space: nowrap; }
   .sisi-buka::after { content: ""; position: fixed; inset: 0; z-index: 80; background: rgba(14, 16, 19, .45); }
   .sisi-situs { display: block; margin-bottom: 26px; padding-bottom: 18px; border-bottom: 1px solid var(--garis); }
   .isi { padding: 32px 0 24px; }
-  .profil { padding: 48px 20px 24px; }
-  .profil-kepala, .profil-bagian, .profil-proyek article { grid-template-columns: minmax(0, 1fr); }
-  .profil-peran { margin-top: 18px; }
-  .profil-tentang { margin-top: 26px; }
-  .profil-proyek { margin: 72px 0; }
-  .profil-proyek article { gap: 8px; padding: 24px 0 26px; }
-  .profil-proyek p { padding: 0; }
-  .profil-proyek .tambah { top: 30px; width: 22px; height: 22px; }
-  .profil-bagian { gap: 14px; padding-bottom: 56px; }
 }
 @media (max-width: 560px) {
   table { font-size: 15px; }
@@ -337,7 +298,6 @@ td code { white-space: nowrap; }
   .ke-kanan { grid-column: 1; text-align: left; }
   .langkah span:empty { display: none; }
   .angka-kelas { grid-template-columns: 1fr 1fr; }
-  .profil-sertifikat { grid-template-columns: minmax(0, 1fr); }
   .baris-tombol { gap: 8px 24px; }
   .baris-tombol .tombol:not(.biasa) { flex: 1 0 100%; padding: 13px 18px; text-align: center; }
   .baris-tombol .biasa { padding: 8px 0; }
@@ -371,14 +331,14 @@ td code { white-space: nowrap; }
 <article class="artikel">
 <p class="rel">Under the hood</p>
 <h1>Six engines</h1>
-<p class="ringkas">The interpreter, the bytecode VM, the JIT, native LLVM, WebAssembly, and a kernel with no operating system, and how they are all kept in agreement.</p>
+<p class="ringkas">The interpreter, the bytecode VM, the JIT, native LLVM, WebAssembly, and bare metal, and how they are all kept in agreement.</p>
 <p>All six engines share the same front end (lexer and parser), so their syntax and syntax-error messages are identical. They differ in how a program is run.</p>
-<div class="tabel"><table><thead><tr><th>Command</th><th>Engine</th></tr></thead><tbody><tr><td><code>jrgc f.jrg</code></td><td><strong>Interpreter</strong>: walks the syntax tree directly. For trying things and scripts.</td></tr><tr><td><code>jrgc f.jrg --vm</code></td><td><strong>VM</strong>: translates to bytecode, then runs it. For programs that need more speed.</td></tr><tr><td><code>jrgc f.jrg --jit</code></td><td><strong>JIT</strong>: a VM that compiles the hot parts to machine code while running. For heavy loops.</td></tr><tr><td><code>jrgc f.jrg --emit-llvm</code></td><td><strong>LLVM native</strong>: translates to LLVM IR, which <code>clang</code> compiles to machine code. For finished programs, standalone binaries, and canvas APKs.</td></tr><tr><td><code>jrgc f.jrg --emit-wasm</code></td><td><strong>WebAssembly</strong>: the same LLVM IR, compiled to a WASI module that Node runs.</td></tr><tr><td><code>jrgc f.jrg --bebas</code></td><td><strong>No OS</strong>: the same LLVM IR, built into an x86_64 kernel that boots by itself.</td></tr></tbody></table></div>
+<div class="tabel"><table><thead><tr><th>Command</th><th>Engine</th></tr></thead><tbody><tr><td><code>jrgc f.jrg</code></td><td><strong>Interpreter</strong>: walks the syntax tree directly. For trying things and scripts.</td></tr><tr><td><code>jrgc f.jrg --vm</code></td><td><strong>VM</strong>: translates to bytecode, then runs it. For programs that need more speed.</td></tr><tr><td><code>jrgc f.jrg --jit</code></td><td><strong>JIT</strong>: a VM that compiles the hot parts to machine code while running. For heavy loops.</td></tr><tr><td><code>jrgc f.jrg --emit-llvm</code></td><td><strong>LLVM native</strong>: translates to LLVM IR, which <code>clang</code> compiles to machine code. For finished programs, standalone binaries, and canvas APKs.</td></tr><tr><td><code>jrgc f.jrg --emit-wasm</code></td><td><strong>WebAssembly</strong>: the same LLVM IR, compiled to a WASI module that Node runs.</td></tr><tr><td><code>jrgc f.jrg --bebas</code></td><td><strong>Bare metal</strong>: the same LLVM IR, built into an x86_64 kernel that boots by itself, with no operating system.</td></tr></tbody></table></div>
 <p>The interpreter, the VM, and the JIT run the whole language, and their goroutines are OS threads. The three engines that go through LLVM share one code generator; they do not accept the whole library yet, and their goroutines are coroutines on one thread.</p>
 <h2 id="one-program-one-meaning"><a class="jangkar" href="#one-program-one-meaning">One program, one meaning</a></h2>
 <p>A program that runs on two engines must print exactly the same output, including its error messages, their column, and the moment the error happens. When two engines answer differently, one of them is broken and gets fixed; it is never left as "an implementation difference".</p>
 <p>This is guarded by tables of programs that are run on several engines at once, with their output compared:</p>
-<div class="tabel"><table><thead><tr><th>Table</th><th>Contents</th><th>Count</th></tr></thead><tbody><tr><td>interpreter = VM</td><td>programs whose output must be identical</td><td>705</td></tr><tr><td>rejected by both</td><td>programs both engines must reject with the right message</td><td>469</td></tr><tr><td>interpreter = LLVM</td><td>programs whose output must be identical</td><td>719</td></tr><tr><td>same failure</td><td>programs that must fail at run time with the same message on LLVM</td><td>322</td></tr><tr><td>not yet on LLVM</td><td>programs LLVM refuses with a clear reason</td><td>36</td></tr><tr><td>interpreter = no OS</td><td>programs booted in QEMU that must answer the same</td><td>21</td></tr><tr><td>conformance</td><td>complete semantic test files, on every engine except no OS</td><td>11 of 11</td></tr></tbody></table></div>
+<div class="tabel"><table><thead><tr><th>Table</th><th>Contents</th><th>Count</th></tr></thead><tbody><tr><td>interpreter = VM</td><td>programs whose output must be identical</td><td>705</td></tr><tr><td>rejected by both</td><td>programs both engines must reject with the right message</td><td>469</td></tr><tr><td>interpreter = LLVM</td><td>programs whose output must be identical</td><td>719</td></tr><tr><td>same failure</td><td>programs that must fail at run time with the same message on LLVM</td><td>322</td></tr><tr><td>not yet on LLVM</td><td>programs LLVM refuses with a clear reason</td><td>36</td></tr><tr><td>interpreter = bare metal</td><td>programs booted in QEMU that must answer the same</td><td>21</td></tr><tr><td>conformance</td><td>complete semantic test files, on every engine except bare metal</td><td>11 of 11</td></tr></tbody></table></div>
 <p>These figures are from 26 December 2026; the whole test suite holds 1083 tests. One difference in answers is known: <code>arr::sum</code> over an empty <code>[]float</code> gives <code>0</code> in the interpreter and <code>0.0</code> on LLVM.</p>
 <h2 id="interpreter"><a class="jangkar" href="#interpreter">Interpreter</a></h2>
 <p>The default engine. It starts fastest, and its error messages carry a call trace. Goroutines here are real operating-system threads.</p>
@@ -394,19 +354,19 @@ td code { white-space: nowrap; }
 <h2 id="webassembly"><a class="jangkar" href="#webassembly">WebAssembly</a></h2>
 <p><code>--emit-wasm</code> compiles a JRG program into a WebAssembly (WASI) module and runs it with Node. It goes through the same LLVM IR as the native backend, so it inherits that backend's meaning and optimisations. This engine is still young: it needs <code>node</code>, <code>clang</code>, and wasi-sdk, and <code>jrgc</code> names whatever is missing. Figures are in <a href="benchmark.html">Benchmark</a>.</p>
 <p>This is different from the <a href="../index.html">Practice</a> engine on this site, which runs the JRG bytecode VM compiled to WebAssembly, and from <code>wasm::</code>, which runs <em>other people's</em> <code>.wasm</code> modules from JRG.</p>
-<h2 id="a-kernel-with-no-operating-system-bebas"><a class="jangkar" href="#a-kernel-with-no-operating-system-bebas">A kernel with no operating system (<code>--bebas</code>)</a></h2>
+<h2 id="bare-metal-bebas"><a class="jangkar" href="#bare-metal-bebas">Bare metal (<code>--bebas</code>)</a></h2>
 <p><code>jrgc f.jrg --bebas</code> builds a JRG program into an x86_64 kernel that boots with no operating system, using the same codegen as <code>--emit-llvm</code> on top of JRG's own small C library. Run it in QEMU, or write a UEFI image to a USB stick with <code>--img jrg.img</code>. <code>--layar</code> opens a screen console, <code>--berkas DIR</code> embeds that folder as a RAM file system read and written by <code>fs::</code>, and <code>tok()</code> reads a PS/2 or USB keyboard. <code>asli::</code> reaches ports, memory, MSRs, interrupts, page tables and the screen; on other engines <code>asli::</code> is refused with one sentence.</p>
 </article>
 <nav class="langkah" aria-label="Page sequence"><a class="ke-kiri" href="android.html"><small>Previous</small><strong>Android apps</strong></a><a class="ke-kanan" href="memori.html"><small>Next</small><strong>Memory model</strong></a></nav>
 <footer class="kaki"><span class="kaki-merek"><svg class="logo-jrg" viewBox="12 6 406 116" width="98" height="28" role="img" aria-label="JRG++"><g fill="currentColor"><path d="M46 6H114V36H28Z M80 47H114V72A50 50 0 0 1 64 122H12L30 90H62A18 18 0 0 0 80 72Z"/><path d="M144 6H190A36 36 0 0 1 200.500 76.400L228 122H190L160 72V122H126V47H190A5.500 5.500 0 0 0 190 36H126Z"/><path d="M340 6L322 36H288A17 17 0 0 0 271 53V75A17 17 0 0 0 288 92H306V80H282L297.600 54H340V122H288A51 51 0 0 1 237 71V57A51 51 0 0 1 288 6Z"/></g><path d="M362 6h10v10h10v10h-10v10h-10v-10h-10v-10h10ZM398 6h10v10h10v10h-10v10h-10v-10h-10v-10h10Z" fill="var(--tanda)"/></svg><span>version 0.6.5</span></span><span><a href="../web_dokumentasi/pasang.html">Install</a> · <a href="../web_dokumentasi/rilis.html">Release notes</a> · <a href="../profil.html">Profile</a> · <a href="https://github.com/Olsyren/jrg">Source code</a> · <a href="https://whatsapp.com/channel/0029Vb8hf0IJP218v3nO263U" rel="noopener">WhatsApp channel</a></span></footer>
 </main>
-<nav class="di-halaman" aria-label="On this page"><p>On this page</p><ol><li><a href="#one-program-one-meaning">One program, one meaning</a></li><li><a href="#interpreter">Interpreter</a></li><li><a href="#vm">VM</a></li><li><a href="#jit">JIT</a></li><li><a href="#llvm-native">LLVM native</a></li><li><a href="#webassembly">WebAssembly</a></li><li><a href="#a-kernel-with-no-operating-system-bebas">A kernel with no operating system (--bebas)</a></li></ol></nav>
+<nav class="di-halaman" aria-label="On this page"><p>On this page</p><ol><li><a href="#one-program-one-meaning">One program, one meaning</a></li><li><a href="#interpreter">Interpreter</a></li><li><a href="#vm">VM</a></li><li><a href="#jit">JIT</a></li><li><a href="#llvm-native">LLVM native</a></li><li><a href="#webassembly">WebAssembly</a></li><li><a href="#bare-metal-bebas">Bare metal (--bebas)</a></li></ol></nav>
 </div>
 <div class="dialog-cari" hidden><div class="kotak-cari" role="dialog" aria-label="Search">
   <input type="search" placeholder="Search the docs and the course…" aria-label="Search term">
   <ol class="hasil-cari"></ol>
 </div></div>
-<script defer src="../aset/cari.js?v=073f64de62"></script>
+<script defer src="../aset/cari.js?v=9245243b93"></script>
 <script defer src="../aset/situs.js?v=f71f1341e6"></script>
 </body>
 </html>

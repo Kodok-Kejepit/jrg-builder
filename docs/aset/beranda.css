@@ -38,7 +38,7 @@ body, .kepala { transition: background-color 1.2s ease, color .8s ease, border-c
 .kepala-bagian code { font-size: .9em; color: var(--tinta); white-space: nowrap; }
 .bagian-mesin, .bahasa, .gudang { padding-top: 150px; }
 
-/* ── patung mesin; WebAssembly dan tanpa OS menumpuk di bawah patung native, asalnya kode yang sama ── */
+/* ── patung mesin; WebAssembly dan bare metal menumpuk di bawah patung native, asalnya kode yang sama ── */
 .bagian-mesin .kepala-bagian { grid-template-columns: minmax(0, 1.25fr) minmax(0, .75fr); gap: 20px 72px; align-items: end; }
 .bagian-mesin h2, .ajak h2 { font-size: clamp(36px, 4.9vw, 68px); line-height: 1.03; letter-spacing: -.035em; }
 .patung { position: relative; margin: -10px calc(50% - 50vw) 0; aspect-ratio: 1920 / 840; overflow: hidden;

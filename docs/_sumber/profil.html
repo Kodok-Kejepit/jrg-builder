@@ -1,70 +1,65 @@
-<header class="profil-kepala">
+<div class="nama">
   <h1>Muhamad Surya&nbsp;Widianto</h1>
-  <p class="profil-peran">Pembuat JawaRustGo++</p>
-  <div class="profil-tentang">
-    <p>Saya mahasiswa Manajemen Bisnis Telekomunikasi dan Informatika di Fakultas Ekonomi dan Bisnis, Telkom University, berasal dari Bogor.
-    Saya senang membongkar cara kerja sesuatu, dari perangkat lunak sampai cara bisnis modern berjalan, lalu mencoba membangunnya sendiri.</p>
-    <p>Di luar kuliah, sebagian besar waktu saya habis untuk menulis kode. JawaRustGo++ adalah hasil terbesarnya sejauh ini.</p>
-    <div class="baris-tombol">
-      <a class="tombol" href="mailto:muhamadsuryawidianto421@gmail.com">Kirim email</a>
-      <a class="tombol biasa" href="https://www.linkedin.com/in/muhamad-surya-widianto-3567ab40a">LinkedIn</a>
-      <a class="tombol biasa" href="https://github.com/Olsyren">GitHub</a>
+  <p>Surya artinya matahari. Pilih satu karya, dan&nbsp;cahayanya ikut ke&nbsp;sana.</p>
+</div>
+<section aria-label="Karya">
+  <div class="langit">
+    <div class="lapis"><canvas aria-hidden="true"></canvas>
+      <template><img src="aset/profil/suasana.webp" alt=""><img src="aset/profil/warna.webp" alt=""><img src="aset/profil/arah.webp" alt=""><img src="aset/profil/arah-kecil.webp" alt=""><img src="aset/profil/sinar-01.webp" alt=""><img src="aset/profil/sinar-02.webp" alt=""><img src="aset/profil/sinar-03.webp" alt=""><img src="aset/profil/sinar-04.webp" alt=""><img src="aset/profil/sinar-05.webp" alt=""><img src="aset/profil/sinar-06.webp" alt=""><img src="aset/profil/sinar-07.webp" alt=""><img src="aset/profil/sinar-08.webp" alt=""><img src="aset/profil/sinar-09.webp" alt=""><img src="aset/profil/sinar-10.webp" alt=""><img src="aset/profil/sinar-11.webp" alt=""><img src="aset/profil/sinar-12.webp" alt=""><img src="aset/profil/sinar-13.webp" alt=""><img src="aset/profil/sinar-14.webp" alt=""><img src="aset/profil/sinar-15.webp" alt=""></template></div>
+    <div class="pilih" role="tablist" aria-label="Pilih karya">
+    <button type="button" role="tab" id="t-jrg" aria-controls="p-jrg" aria-selected="true"><span class="panjang">JawaRustGo++</span><span class="pendek">JRG</span></button>
+    <button type="button" role="tab" id="t-aethvirse" aria-controls="p-aethvirse" aria-selected="false" tabindex="-1"><span class="panjang">AETHVIRSE</span><span class="pendek">AETHVIRSE</span></button>
+    <button type="button" role="tab" id="t-music" aria-controls="p-music" aria-selected="false" tabindex="-1"><span class="panjang">Freease Music</span><span class="pendek">Music</span></button>
+    <button type="button" role="tab" id="t-osint" aria-controls="p-osint" aria-selected="false" tabindex="-1"><span class="panjang">Freease OSINT</span><span class="pendek">OSINT</span></button>
     </div>
   </div>
-</header>
-
-<section class="profil-proyek" aria-label="Proyek">
-  <article>
-    <h2><a href="web_dokumentasi/index.html">JawaRustGo++</a></h2>
-    <p>Bahasa pemrograman dengan pesan galat berbahasa Indonesia, ditulis dengan Rust. Programnya jalan di enam mesin: interpreter,
-    mesin virtual, JIT, kode native, WebAssembly, dan kernel tanpa sistem operasi. Pustaka standar, pengelola proyek, FFI ke dua belas bahasa,
-    pembungkus aplikasi Android, JRG IDE, dan kelas Matematika × JRG ikut dibuat bersamanya.
-    <a href="{REPO}">Kode sumber</a></p>
-    <span class="tambah" aria-hidden="true"></span>
-  </article>
-  <article>
-    <h2><a href="https://jrg-lang.org/aethvirse/">AETHVIRSE</a></h2>
-    <p>Unseal the Codex, game pertama saya: action RPG dunia terbuka untuk Windows dan Android, dibangun dengan Godot 4. Seorang Vanguard
-    terlemah dipilih oleh kitab kuno The Codex yang halamannya masih tersegel. Masih dalam pengembangan.</p>
-    <span class="tambah" aria-hidden="true"></span>
-  </article>
-  <article>
-    <h2><a href="https://freease.cloud">Freease Music</a></h2>
-    <p>Pemutar musik dan video tanpa iklan untuk Android dan web: lirik berjalan, karaoke, subtitle terjemahan Indonesia, dan asisten suara
-    berbahasa Indonesia. Tanpa akun, data tersimpan di perangkat. <a href="https://github.com/Olsyren/Freease-Music">Kode sumber</a></p>
-    <span class="tambah" aria-hidden="true"></span>
-  </article>
-  <article>
-    <h2><a href="https://github.com/Olsyren/freease">Freease OSINT Tool</a></h2>
-    <p>Perkakas recon dan audit permukaan serangan berbasis Python untuk terminal: domain, port, WAF, keamanan email, pemindai URL phishing,
-    dan analisis metadata.</p>
-    <span class="tambah" aria-hidden="true"></span>
-  </article>
+  <div class="cerita">
+    <article role="tabpanel" id="p-jrg" aria-labelledby="t-jrg" class="ada">
+      <h2>JawaRustGo++ (JRG)</h2>
+      <div>
+        <p>Bahasa pemrograman dengan pesan galat berbahasa Indonesia, saya tulis dengan Rust. Satu program bisa dijalankan lewat enam mesin: interpreter, mesin virtual, JIT, kode native, WebAssembly, dan bare metal. Pustaka standar, pengelola proyek, JRG IDE, dan kelas Matematika × JRG ikut dibuat bersamanya.</p>
+        <p class="tautan"><a href="web_dokumentasi/index.html">Lihat dokumentasi</a><a href="{REPO}">Kode sumber</a></p>
+      </div>
+    </article>
+    <article role="tabpanel" id="p-aethvirse" aria-labelledby="t-aethvirse">
+      <h2>AETHVIRSE: Unseal the Codex</h2>
+      <div>
+        <p>Game pertama saya: action RPG dunia terbuka untuk Windows dan Android, dibangun dengan Godot 4. Kisahnya berputar pada The Codex, kitab kuno yang halamannya masih tersegel. Masih dalam pengembangan.</p>
+        <p class="tautan"><a href="https://jrg-lang.org/aethvirse/">Lihat AETHVIRSE</a></p>
+      </div>
+    </article>
+    <article role="tabpanel" id="p-music" aria-labelledby="t-music">
+      <h2>Freease Music</h2>
+      <div>
+        <p>Pemutar musik dan video tanpa iklan untuk Android dan web, dengan lirik berjalan, karaoke, subtitle terjemahan Indonesia, dan asisten suara. Tanpa akun, datanya tersimpan di perangkat.</p>
+        <p class="tautan"><a href="https://freease.cloud">Buka freease.cloud</a><a href="https://github.com/Olsyren/Freease-Music">Kode sumber</a></p>
+      </div>
+    </article>
+    <article role="tabpanel" id="p-osint" aria-labelledby="t-osint">
+      <h2>Freease OSINT Tool</h2>
+      <div>
+        <p>Perkakas terminal berbasis Python untuk memeriksa permukaan serangan: domain, port, WAF, keamanan email, URL phishing, dan metadata.</p>
+        <p class="tautan"><a href="https://github.com/Olsyren/freease">Kode sumber</a></p>
+      </div>
+    </article>
+  </div>
 </section>
-
-<section class="profil-bagian">
-  <h2>Pengalaman</h2>
+<section class="saya">
+  <h2>Tentang saya</h2>
   <div>
-    <h3>Merancang dan membangun JawaRustGo++</h3>
-    <p>Dari tata bahasa dan pengurai sampai enam mesin eksekusi, pustaka standar, dan perkakasnya, dikerjakan sendiri.</p>
-    <h3>Menyusun strategi investigasi</h3>
-    <p>Ikut menyusun rencana penyelidikan atas dugaan penipuan di sektor pertambangan bersama beberapa ahli.</p>
+    <p class="utama">Saya mahasiswa Manajemen Bisnis Telekomunikasi dan Informatika di Telkom University, berasal dari Bogor. Saya senang membongkar cara kerja sesuatu, dari perangkat lunak sampai cara bisnis modern berjalan, lalu mencoba membangunnya sendiri.</p>
+    <p>Di luar kuliah, sebagian besar waktu saya habis untuk menulis kode. JawaRustGo++ adalah hasil terbesarnya sejauh ini. Saya juga tertarik pada bisnis digital, analisis data, dan pemasaran digital.</p>
   </div>
 </section>
-
-<section class="profil-bagian">
-  <h2>Minat</h2>
-  <p class="profil-minat">Bahasa pemrograman dan sistem, bisnis dan teknologi digital, analisis data, dan pemasaran digital.</p>
-</section>
-
-<section class="profil-bagian" id="sertifikat">
-  <h2>Sertifikat</h2>
-  <div class="profil-sertifikat">
-    <a href="aset/sertifikat-iq.webp" aria-label="Lihat sertifikat IQ ukuran penuh"><img src="aset/sertifikat-iq-kecil.webp" alt="Sertifikat IQ MindOrbit atas nama Muhamad Surya Widianto: skor IQ skala penuh 121, 8 persen teratas, 21 November 2026" width="760" height="507" loading="lazy" decoding="async"></a>
-    <div>
-      <h3>Tes IQ MindOrbit</h3>
-      <p>Skor 121, 8% teratas. Terbit 21 November 2026 dengan ID kredensial <span class="utuh">MO-26325-121-82C17</span>.</p>
-      <p>Sertifikat lainnya ada di <a href="https://www.credly.com/users/muhamad-surya-widianto">Credly</a>.</p>
-    </div>
+<section class="saya hubungi">
+  <h2>Kontak</h2>
+  <div>
+    <ul>
+      <li><a href="mailto:muhamadsuryawidianto421@gmail.com"><b>Email</b><span>muhamadsuryawidianto421@gmail.com</span></a></li>
+      <li><a href="https://www.linkedin.com/in/muhamad-surya-widianto-3567ab40a"><b>LinkedIn</b><span>Muhamad Surya Widianto</span></a></li>
+      <li><a href="https://github.com/Olsyren"><b>GitHub</b><span>Olsyren</span></a></li>
+      <li><a href="{REPO}/issues"><b>Bug dan saran JRG</b><span>GitHub Issues</span></a></li>
+    </ul>
+    <p class="kecil">Sertifikat saya ada di <a href="https://www.credly.com/users/muhamad-surya-widianto">Credly</a>. Ada juga <a href="aset/sertifikat-iq.webp">tes IQ MindOrbit</a>, skor 121, November 2026.</p>
   </div>
 </section>

@@ -33,8 +33,8 @@ berkas beserta pesan galatnya.
   (pustaka statis Rust tanpa `std`) dan, untuk `dok::`/`crypto::`/`re::`/`ptr::`, ke `jembatan/`. Rinciannya di
   [backend-llvm.md](backend-llvm.md).
 - **JIT** (`--jit`): VM yang mengompilasi bagian panas jadi kode mesin lewat Cranelift.
-- **WebAssembly** (`--emit-wasm`) dan **kernel tanpa sistem operasi** (`--bebas`, `src/bebas/`): LLVM IR yang sama dengan
-  sasaran lain.
+- **WebAssembly** (`--emit-wasm`) dan **bare metal** (`--bebas`, `src/bebas/`, kernel tanpa sistem operasi): LLVM IR yang sama
+  dengan sasaran lain.
 
 Aturan yang dipakai lebih dari satu mesin (pesan galat, konversi, urutan nilai, batas aritas) ditulis sekali, biasanya
 di `src/interpreter/`, lalu dipanggil dari mesin lain.

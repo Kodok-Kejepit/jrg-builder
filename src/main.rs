@@ -94,7 +94,7 @@ struct Cli {
     #[arg(long = "emit-wasm", conflicts_with_all = ["emit_llvm", "jit", "apk"])]
     emit_wasm: bool,
 
-    /// Kernel tanpa sistem operasi: kompilasi jadi kernel x86_64 multiboot lewat backend LLVM, lalu boot di QEMU
+    /// Bare metal: kompilasi jadi kernel x86_64 tanpa sistem operasi lewat backend LLVM, lalu boot di QEMU
     #[arg(long = "bebas", conflicts_with_all = ["jit", "emit_wasm", "apk", "use_vm"])]
     bebas: bool,
 

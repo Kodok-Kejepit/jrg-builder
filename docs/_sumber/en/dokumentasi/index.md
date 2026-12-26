@@ -22,8 +22,8 @@ makes it editable.
 ## What is inside
 
 - **Six engines.** The interpreter (the default), a bytecode VM (`--vm`), a JIT that compiles hot code while it runs
-  (`--jit`), native compilation through LLVM (`--emit-llvm`), WebAssembly (`--emit-wasm`), and a kernel with no operating
-  system (`--bebas`). The same program prints the same output; [Six engines](mesin.html) explains the differences.
+  (`--jit`), native compilation through LLVM (`--emit-llvm`), WebAssembly (`--emit-wasm`), and bare metal with no
+  operating system (`--bebas`). The same program prints the same output; [Six engines](mesin.html) explains the differences.
 - **Values never share.** Copying, passing, and returning a value always yields a copy, so there is no garbage
   collector and no surprising change from a distance.
 - **Errors you can read.** Every error names the file, line, column, the piece of code, and usually the way out.

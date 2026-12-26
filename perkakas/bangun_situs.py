@@ -766,13 +766,13 @@ def data_terstruktur() -> str:
 
 def bangun_profil(keluar: Path, cari: list):
     isi = (sumber_bahasa() / "profil.html").read_text(encoding="utf-8").replace("{REPO}", REPO)
-    badan = f'<main id="isi" class="profil">\n{isi}\n{kaki("")}\n</main>'
+    badan = f'<main id="isi" class="surya">\n{isi}\n{kaki("")}\n</main>'
     en = BAHASA == "en"
     tulis(keluar / "profil.html", halaman(
         "Muhamad Surya Widianto — " + ("creator of JawaRustGo++" if en else "pembuat JawaRustGo++"),
         ("Profile of Muhamad Surya Widianto, creator of the JawaRustGo++ (JRG) programming language." if en else
          "Profil Muhamad Surya Widianto, pembuat bahasa pemrograman JawaRustGo++ (JRG)."),
-        "profil", "", badan))
+        "profil", "", badan, ("profil.js",), css=("situs.css", "profil.css")))
     cari.append({"j": t("Profil pembuat"), "u": "profil.html", "g": t("Profil"),
                  "k": "Muhamad Surya Widianto, " + ("creator of JawaRustGo++" if en else "pembuat JawaRustGo++"),
                  "t": re.sub(r"<[^>]+>", " ", isi)[:800]})

@@ -22,7 +22,7 @@ sugeng rawuh, Nusantara!
 ## Yang ada di dalamnya
 
 - **Enam mesin.** Interpreter (bawaan), VM bytecode (`--vm`), JIT yang mengompilasi bagian panas saat jalan (`--jit`),
-  kompilasi native lewat LLVM (`--emit-llvm`), WebAssembly (`--emit-wasm`), dan kernel tanpa sistem operasi
+  kompilasi native lewat LLVM (`--emit-llvm`), WebAssembly (`--emit-wasm`), dan bare metal tanpa sistem operasi
   (`--bebas`). Program yang sama memberi keluaran yang sama; [Enam mesin](mesin.html) menjelaskan bedanya.
 - **Nilai tidak pernah berbagi.** Menyalin, mengoper, dan mengembalikan nilai selalu menghasilkan salinan, jadi tidak
   ada pengumpul sampah dan tidak ada perubahan dari jauh yang mengejutkan.

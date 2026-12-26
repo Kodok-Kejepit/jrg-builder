@@ -24,7 +24,7 @@
 <link rel="preload" href="aset/huruf/hanken-grotesk.woff2?v=e9201eddf1" as="font" type="font/woff2" crossorigin>
 <meta property="og:image" content="https://jrg-lang.org/aset/banner.jpg">
 <script>try{var t=localStorage.getItem('jrg-tema')}catch(e){}document.documentElement.dataset.tema=t||(matchMedia('(prefers-color-scheme: dark)').matches?'gelap':'terang')</script>
-<style>/* Tema bersama situs JawaRustGo++: kepala, kaki, dokumentasi, kelas, dan profil. Beranda menambah beranda.css. */
+<style>/* Tema bersama situs JawaRustGo++: kepala, kaki, dokumentasi, dan kelas. Beranda dan profil menambah gayanya sendiri. */
 @font-face { font-family: Hanken; src: url("aset/huruf/hanken-grotesk.woff2?v=e9201eddf1") format("woff2"); font-weight: 100 900; font-display: swap; }
 @font-face { font-family: JBM; src: url("aset/huruf/jetbrains-mono.woff2?v=18be452724") format("woff2"); font-weight: 100 800; font-display: swap; }
 :root {
@@ -121,7 +121,7 @@ body[data-situs="mtk"] .tata { grid-template-columns: 232px minmax(0, 1fr); gap:
 
 /* ── tipografi artikel ── */
 .rel { margin: 0 0 10px; font-size: 15px; color: var(--tinta-3); }
-.artikel h1, .profil h1 { margin: 0; font-weight: 600; font-size: clamp(34px, 4.3vw, 54px); line-height: 1.06; letter-spacing: -.035em; text-wrap: balance; }
+.artikel h1 { margin: 0; font-weight: 600; font-size: clamp(34px, 4.3vw, 54px); line-height: 1.06; letter-spacing: -.035em; text-wrap: balance; }
 .ringkas { margin: 18px 0 40px; font-size: 19.5px; line-height: 1.5; color: var(--tinta-2); text-wrap: pretty; }
 .artikel h2 { margin: 64px 0 14px; font-weight: 600; font-size: clamp(25px, 2.5vw, 31px); line-height: 1.18; letter-spacing: -.026em; text-wrap: balance; }
 .artikel h3 { margin: 36px 0 8px; font-weight: 600; font-size: 19.5px; line-height: 1.35; letter-spacing: -.012em; }
@@ -132,7 +132,7 @@ body[data-situs="mtk"] .tata { grid-template-columns: 232px minmax(0, 1fr); gap:
 .artikel li { margin: 6px 0; }
 .artikel li::marker { color: var(--tinta-3); }
 .artikel a:hover { text-decoration-color: var(--tanda); }
-.artikel :not(pre) > code, .profil code { font-size: .87em; padding: .12em .34em; border-radius: 3px; background: var(--panel); overflow-wrap: anywhere; }
+.artikel :not(pre) > code { font-size: .87em; padding: .12em .34em; border-radius: 3px; background: var(--panel); overflow-wrap: anywhere; }
 .artikel strong { font-weight: 600; }
 .artikel hr { margin: 40px 0; border: 0; border-top: 1px solid var(--garis); }
 .artikel kbd { padding: 1px 6px; border: 1px solid var(--garis); border-radius: 4px; font-size: .82em; white-space: nowrap; }
@@ -261,36 +261,6 @@ td code { white-space: nowrap; }
 .badge { display: inline-block; padding: 0 7px; border-radius: 3px; background: var(--panel); font-size: 14.5px; }
 .badge.bgg { color: var(--hijau); } .badge.bgr { color: var(--merah); } .badge.bgo { color: var(--tanda-teks); }
 
-/* ── halaman profil ── */
-.profil { max-width: 1168px; margin: 0 auto; padding: 88px 24px 32px; }
-/* Satu garis tegak untuk seluruh halaman: 2/5 di kiri, 3/5 di kanan. */
-.profil-kepala, .profil-bagian, .profil-proyek article { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 0 48px; }
-.profil h1 { grid-column: 1 / -1; font-size: clamp(42px, 7.3vw, 92px); line-height: .98; letter-spacing: -.045em; }
-.profil-peran { margin: 57px 0 0; }
-.profil-tentang { max-width: 660px; margin-top: 56px; }
-.profil-tentang > p { margin: 0 0 18px; font-size: clamp(18.5px, 1.6vw, 21px); line-height: 1.52; text-wrap: pretty; }
-.profil-tentang .baris-tombol { margin-top: 32px; }
-.profil-proyek { margin: 112px 0 104px; }
-.profil-proyek article { position: relative; align-items: center; padding: 30px 0 32px; border-top: 1px solid var(--garis); }
-.profil-proyek article:last-child { border-bottom: 1px solid var(--garis); }
-.profil-proyek h2 { margin: 0; font-weight: 600; font-size: clamp(30px, 3.7vw, 50px); line-height: 1.04; letter-spacing: -.038em; text-wrap: balance; }
-.profil-proyek h2 a { text-decoration: none; }
-.profil-proyek h2 a::after { content: ""; position: absolute; inset: 0; }
-.profil-proyek p { margin: 0; padding-right: 74px; font-size: 16.5px; line-height: 1.55; color: var(--tinta-2); text-wrap: pretty; }
-.profil-proyek p a { position: relative; white-space: nowrap; }
-.profil-proyek .tambah { position: absolute; right: 0; top: calc(50% - 13px); width: 26px; height: 26px; background: var(--tanda); clip-path: var(--tambah); transition: transform .6s cubic-bezier(.65, 0, .15, 1); }
-.profil-proyek article:is(:hover, :focus-within) .tambah { transform: rotate(90deg) scale(1.2); }
-.profil-bagian { padding: 0 0 76px; }
-.profil-peran, .profil-bagian > h2 { font-weight: 400; font-size: 18px; line-height: 1.55; color: var(--tinta-2); }
-.profil-bagian > h2 { margin: 0; }
-.profil h3 { margin: 0; font-weight: 600; font-size: 21px; line-height: 1.35; letter-spacing: -.016em; }
-.profil-bagian p { max-width: 60ch; margin: 4px 0 0; color: var(--tinta-2); text-wrap: pretty; }
-.profil-bagian p + h3 { margin-top: 28px; }
-.profil-bagian .profil-minat { margin: 0; font-size: 21px; line-height: 1.45; letter-spacing: -.01em; color: var(--tinta); }
-.profil-sertifikat { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 20px 36px; align-items: end; }
-.utuh { white-space: nowrap; }
-.profil-sertifikat img { display: block; width: 100%; height: auto; }
-
 /* ── layar sempit ── */
 @media (max-width: 1180px) {
   .tata { grid-template-columns: 216px minmax(0, 1fr); }
@@ -310,15 +280,6 @@ td code { white-space: nowrap; }
   .sisi-buka::after { content: ""; position: fixed; inset: 0; z-index: 80; background: rgba(14, 16, 19, .45); }
   .sisi-situs { display: block; margin-bottom: 26px; padding-bottom: 18px; border-bottom: 1px solid var(--garis); }
   .isi { padding: 32px 0 24px; }
-  .profil { padding: 48px 20px 24px; }
-  .profil-kepala, .profil-bagian, .profil-proyek article { grid-template-columns: minmax(0, 1fr); }
-  .profil-peran { margin-top: 18px; }
-  .profil-tentang { margin-top: 26px; }
-  .profil-proyek { margin: 72px 0; }
-  .profil-proyek article { gap: 8px; padding: 24px 0 26px; }
-  .profil-proyek p { padding: 0; }
-  .profil-proyek .tambah { top: 30px; width: 22px; height: 22px; }
-  .profil-bagian { gap: 14px; padding-bottom: 56px; }
 }
 @media (max-width: 560px) {
   table { font-size: 15px; }
@@ -339,7 +300,6 @@ td code { white-space: nowrap; }
   .ke-kanan { grid-column: 1; text-align: left; }
   .langkah span:empty { display: none; }
   .angka-kelas { grid-template-columns: 1fr 1fr; }
-  .profil-sertifikat { grid-template-columns: minmax(0, 1fr); }
   .baris-tombol { gap: 8px 24px; }
   .baris-tombol .tombol:not(.biasa) { flex: 1 0 100%; padding: 13px 18px; text-align: center; }
   .baris-tombol .biasa { padding: 8px 0; }
@@ -390,7 +350,7 @@ body, .kepala { transition: background-color 1.2s ease, color .8s ease, border-c
 .kepala-bagian code { font-size: .9em; color: var(--tinta); white-space: nowrap; }
 .bagian-mesin, .bahasa, .gudang { padding-top: 150px; }
 
-/* ── patung mesin; WebAssembly dan tanpa OS menumpuk di bawah patung native, asalnya kode yang sama ── */
+/* ── patung mesin; WebAssembly dan bare metal menumpuk di bawah patung native, asalnya kode yang sama ── */
 .bagian-mesin .kepala-bagian { grid-template-columns: minmax(0, 1.25fr) minmax(0, .75fr); gap: 20px 72px; align-items: end; }
 .bagian-mesin h2, .ajak h2 { font-size: clamp(36px, 4.9vw, 68px); line-height: 1.03; letter-spacing: -.035em; }
 .patung { position: relative; margin: -10px calc(50% - 50vw) 0; aspect-ratio: 1920 / 840; overflow: hidden;
@@ -564,13 +524,13 @@ body, .kepala { transition: background-color 1.2s ease, color .8s ease, border-c
 </div></div>
 </section>
 <section class="bagian-mesin">
-<div class="kepala-bagian"><h2>Six engines, one&nbsp;answer.</h2><p>An interpreter, a virtual machine, a JIT, native code, WebAssembly, and a kernel with no operating system. They all run differently. Run the same program through any of them and you get the same result.</p></div>
+<div class="kepala-bagian"><h2>Six engines, one&nbsp;answer.</h2><p>An interpreter, a virtual machine, a JIT, native code, WebAssembly, and bare metal (no operating system). They all run differently. Run the same program through any of them and you get the same result.</p></div>
 <div class="patung" role="img" aria-label="Four different sculptures. When the sun reaches the right angle, all four cast the same plus-shaped shadow.">
 <picture><source media="(max-width:860px)" srcset="aset/beranda/mesin-hp-siang.webp?v=ec443cd405"><img loading="lazy" class="p-siang" src="aset/beranda/mesin-siang.webp?v=09be7724af" alt=""></picture>
 <video class="p-video" data-besar="aset/beranda/mesin.mp4?v=60033b111c" data-kecil="aset/beranda/mesin-hp.mp4?v=efb398f00b" muted playsinline preload="none"></video>
 <picture><source media="(max-width:860px)" srcset="aset/beranda/mesin-hp-malam.webp?v=c62cf05e39"><img loading="lazy" class="p-malam" src="aset/beranda/mesin-malam.webp?v=889e7be99c" alt=""></picture>
 </div>
-<ol class="nama-mesin"><li><b>Interpreter</b><code>jrgc</code></li><li><b>Virtual machine</b><code>jrgc --vm</code></li><li><b>JIT</b><code>jrgc --jit</code></li><li><b>Native</b><code>jrgc --emit-llvm</code></li><li><b>WebAssembly</b><code>jrgc --emit-wasm</code></li><li><b>No OS</b><code>jrgc --bebas</code></li></ol>
+<ol class="nama-mesin"><li><b>Interpreter</b><code>jrgc</code></li><li><b>Virtual machine</b><code>jrgc --vm</code></li><li><b>JIT</b><code>jrgc --jit</code></li><li><b>Native</b><code>jrgc --emit-llvm</code></li><li><b>WebAssembly</b><code>jrgc --emit-wasm</code></li><li><b>Bare metal</b><code>jrgc --bebas</code></li></ol>
 </section>
 <section class="bahasa">
 <div class="kepala-bagian"><h2>Other languages are one call&nbsp;away.</h2><p>Every call answers with a <code>Result</code>, because the library might not be installed, and that is an ordinary failure to handle.</p></div>
@@ -623,7 +583,7 @@ jrgm run</code></pre><div class="baris-tombol"><a class="tombol" href="web_dokum
   <input type="search" placeholder="Search the docs and the course…" aria-label="Search term">
   <ol class="hasil-cari"></ol>
 </div></div>
-<script defer src="aset/cari.js?v=073f64de62"></script>
+<script defer src="aset/cari.js?v=9245243b93"></script>
 <script defer src="aset/situs.js?v=f71f1341e6"></script>
 <script defer src="aset/fungsi.js?v=653960c6b2"></script>
 <script defer src="aset/beranda.js?v=2351f23507"></script>
