@@ -34,6 +34,12 @@ for b in "$jrgc" "$jrgm" "$dir/libjrgjembatan.so"; do
   fi
 done
 
+if [ -f "$dir/libjrgjembatan.dylib" ]; then
+  id=$(otool -D "$dir/libjrgjembatan.dylib" | tail -1)
+  if [ "$id" = "@rpath/libjrgjembatan.dylib" ]; then echo "  ok: libjrgjembatan.dylib dicari lewat rpath"
+  else echo "  GAGAL: libjrgjembatan.dylib menunjuk jalur mesin pembangun: $id" >&2; gagal=$((gagal + 1)); fi
+fi
+
 echo "== konformans (interpreter dan --vm) =="
 for f in "$akar"/tests/conformance/*.jrg; do
   cek "$jrgc" "$f"

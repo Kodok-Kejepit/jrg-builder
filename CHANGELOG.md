@@ -39,6 +39,8 @@ Nomor versinya tetap; binernya diganti. Biner lama menjawab `jrgc 0.6.5`, yang b
   dan `dok::serve`. Beberapa pemakaian memori yang sudah dilepas ikut ditutup.
 - **Jawaban salah tanpa pesan di `--emit-llvm`**: membaca kunci dict yang tidak ada tidak lagi menyisipkannya, `d["z"] += 2` atas
   kunci yang belum ada ditolak, dan argumen dihitung tepat sekali.
+- **`--emit-llvm` di macOS** gagal untuk program yang memakai pustaka bawaan `jrgc`, karena paketnya menunjuk ke folder mesin
+  pembangunnya.
 - **Tulisan lewat indeks hilang di `--vm`, `--jit`, dan `--emit-llvm`** kalau indeksnya sendiri mengganti wadahnya (`a[f()] = 42` dengan `f`
   mengisi ulang `a`).
 - **Nilai bawaan field dihitung di berkas struct-nya.** Dulu `struct K { a: int = N }` membaca `N` milik tempat `K {}` ditulis,

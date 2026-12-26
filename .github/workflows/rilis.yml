@@ -39,12 +39,10 @@ jobs:
           - plat: macos-aarch64
             os: macos-latest
             target: aarch64-apple-darwin
-          # Runner macOS Intel sedang dihapus GitHub; biner x86_64 dibangun di runner ARM
-          # (SDK yang sama) dan diuji lewat Rosetta kalau runnernya punya.
+          # Runner Intel sungguhan: diuji tanpa Rosetta, dan antreannya terpisah dari runner ARM yang sering penuh.
           - plat: macos-x86_64
-            os: macos-latest
+            os: macos-15-intel
             target: x86_64-apple-darwin
-            rosetta: true
           - plat: windows-x86_64
             os: windows-latest
             target: x86_64-pc-windows-msvc
@@ -117,10 +115,6 @@ jobs:
         if: '!matrix.ndk'
         shell: bash
         run: |
-          if [ "${{ matrix.rosetta }}" = "true" ] && ! arch -x86_64 /usr/bin/true 2>/dev/null; then
-            echo "::warning::runner ini tanpa Rosetta — biner macos-x86_64 dibangun tapi TIDAK diuji di sini"
-            exit 0
-          fi
           sh rilis/uji_asap.sh target/${{ matrix.target }}/release ${{ steps.versi.outputs.v }}
 
       - name: Catatan Termux
@@ -216,6 +210,13 @@ jobs:
           "$HOME/jrg/bin/jrgc" --version
           "$HOME/jrg/bin/jrgc" tests/conformance/closures.jrg
           "$HOME/jrg/bin/jrgc" tests/conformance/closures.jrg --vm
+          # Dari folder pasang, tanpa pustaka di folder pembangunnya.
+          export JRGC_RUNTIME_DIR=/tidak/ada JRGC_JEMBATAN_DIR=/tidak/ada
+          for f in closures collections; do
+            "$HOME/jrg/bin/jrgc" tests/conformance/$f.jrg > acuan.txt
+            "$HOME/jrg/bin/jrgc" tests/conformance/$f.jrg --emit-llvm -o k.out > llvm.txt
+            cmp acuan.txt llvm.txt && echo "--emit-llvm $f: sama"
+          done
       - name: Sistem kosong
         if: runner.os == 'Linux'
         run: |
