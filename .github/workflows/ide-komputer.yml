@@ -54,6 +54,13 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Bangun jrgm
         run: cargo build --release --bins
+      # Runner juga membawa SDK pratinjau, dan yang tertinggi yang dipakai. Dikunci ke 35, sama dengan APK dari HP.
+      - name: SDK Android 35 saja
+        run: |
+          for d in "$ANDROID_HOME"/platforms/* "$ANDROID_HOME"/build-tools/*; do
+            case "$(basename "$d")" in android-35|35.*) ;; *) sudo rm -rf "$d" ;; esac
+          done
+          ls "$ANDROID_HOME/platforms" "$ANDROID_HOME/build-tools"; test -f "$ANDROID_HOME/platforms/android-35/android.jar"
       - name: Bangun APK
         run: sh ide/bangun_apk.sh terminal
       - name: Uji sisipan APK

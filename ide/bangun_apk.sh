@@ -133,7 +133,10 @@ if [ "$MAU" = terminal ] || [ "$MAU" = semua ]; then
   echo "sumber JRG: $(du -h "$V/linux/jrg-lang.tar.gz" | cut -f1)"
   mkdir -p "$V/linux/jrgrt"
   if jrgrt_glibc "$V/linux/jrgrt/libjrgrt.a"; then
-    for s in llvm-strip strip; do command -v $s >/dev/null && $s --strip-debug "$V/linux/jrgrt/libjrgrt.a" 2>/dev/null && break; done
+    # llvm-strip NDK ikut dicoba: `strip` di laptop x86_64 tidak mengenal arsip aarch64.
+    for s in llvm-strip "${ANDROID_NDK_HOME:-}"/toolchains/llvm/prebuilt/*/bin/llvm-strip strip; do
+      command -v "$s" >/dev/null && "$s" --strip-debug "$V/linux/jrgrt/libjrgrt.a" 2>/dev/null && break
+    done
     echo "runtime Native (Ubuntu): $(du -h "$V/linux/jrgrt/libjrgrt.a" | cut -f1)"
   else
     rm -rf "$V/linux/jrgrt"
