@@ -737,7 +737,9 @@ impl Codegen {
     pub(crate) fn tempat_tugas(&mut self, t: &Expr, op: &AssignOp) -> Result<(String, JrgType), String> {
         // Indeks yang memanggil fungsi bisa mengganti wadahnya: semua dihitung dulu, baru tempatnya dicari (#1585).
         let berefek = Self::indeks_jalur(t).iter().any(|i| crate::interpreter::capture::ada_panggilan(i));
-        let t = &if berefek { self.angkat_indeks(t)? } else { t.clone() };
+        // Tanpa itu simpulnya tidak boleh disalin: `tulis_utuh` mengenali sasaran dari alamatnya.
+        let angkat = if berefek { Some(self.angkat_indeks(t)?) } else { None };
+        let t = angkat.as_ref().unwrap_or(t);
         self.tulis_gabungan = !matches!(op, AssignOp::Eq);
         let r = self.tempat_tulis(t);
         self.tulis_gabungan = false;
