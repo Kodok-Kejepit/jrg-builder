@@ -795,9 +795,25 @@ void jrg_sel_catat(void *kotak, void (*boyong)(void *)) {
     s->kotak = kotak;
     jrg_sel = s;
 }
+// Program berkorutin: rantai dipangkas `jrg_arena_pulih_ke`, jadi jalur pemulihan sebaris di IR dimatikan (#1606).
+extern uint8_t jrg_arena_lantai_ada;
+void jrg_sel_catat_ko(void *kotak, void (*boyong)(void *)) {
+    jrg_arena_lantai_ada = 1;
+    jrg_sel_catat(kotak, boyong);
+}
+void jrg_sel_pulih(uintptr_t kursor, uintptr_t chunk) {
+    while (jrg_sel != 0 && jrg_arena_di_atas((uintptr_t)jrg_sel, kursor, chunk)) jrg_sel = jrg_sel->lalu;
+}
+// Wilayah diadopsi arena bersama: rantainya disambung di depan rantai bersama.
+void jrg_sel_sambung(JrgSel *ekor) {
+    JrgSel **p = &jrg_sel;
+    while (*p != 0) p = &(*p)->lalu;
+    *p = ekor;
+}
+_Bool jrg_evak_dibuang(const void *p);
 void jrg_sel_jelajah(int32_t masuk) {
     if (masuk) jrg_sel = jrg_sel_dasar;
-    else for (jrg_sel_dasar = jrg_sel; jrg_evak_perlu_pindah(jrg_sel_dasar);) jrg_sel_dasar = jrg_sel_dasar->lalu;
+    else for (jrg_sel_dasar = jrg_sel; jrg_evak_dibuang(jrg_sel_dasar);) jrg_sel_dasar = jrg_sel_dasar->lalu;
     for (JrgSel *s = jrg_sel_dasar; s != 0; s = s->lalu) {
         jrg_evak_catat((int64_t)sizeof *s);
         s->boyong(s->kotak);

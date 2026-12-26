@@ -65,7 +65,6 @@ impl Codegen {
             return Err(super::galat::tandai(span, "`__uji_jalan` cuma dipancarkan mode `--uji`".to_string()));
         };
         self.pakai_uji = true;
-        super::codegen_arena_penjaga::tandai_tak_sel();
         let badan = format!("jrg.uji.{}", self.uji_ke);
         self.uji_ke += 1;
         self.antre_fn(KerjaFn::Uji { badan: badan.clone(), tes: tes.clone(), span });

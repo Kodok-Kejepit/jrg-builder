@@ -17,8 +17,10 @@ type Letak = (usize, u32, u32);
 
 thread_local! {
     static RAGAM: std::cell::Cell<Ragam> = const { std::cell::Cell::new(Ragam::Duga) };
-    /// Ragam `Sel` tidak bisa dipakai: ada korutin, fungsi jembatan, atau tangkapan yang tidak bisa diboyong.
+    /// Ragam `Sel` tidak bisa dipakai: ada fungsi jembatan, atau tangkapan yang tidak bisa diboyong.
     static TAK_SEL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Program memakai korutin (goroutine, `tangkap`, `--uji`): rantai kotaknya dipangkas runtime, bukan IR (#1606).
+    static SEL_KO: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Closure penulis bukan skalar dari putaran dugaan: tulisannya diboyong seperti `var` modul.
     static SEL: std::cell::RefCell<HashSet<Letak>> = std::cell::RefCell::new(Default::default());
     /// Penjaga menganggap tulisan sebuah closure skalar tanpa mengetahui tipenya.
@@ -52,6 +54,10 @@ pub(crate) fn duga_meleset() -> bool {
 pub(crate) fn sel_aktif() -> bool { RAGAM.with(|k| k.get()) == Ragam::Sel }
 
 pub(crate) fn sel_bisa() -> bool { !TAK_SEL.with(|t| t.get()) && std::env::var_os("JRGC_TANPA_BOYONG_SEL").is_none() }
+
+pub(crate) fn sel_ko() -> bool { SEL_KO.with(|t| t.get()) }
+
+pub(crate) fn pasang_sel_ko(ya: bool) { SEL_KO.with(|t| t.set(ya)) }
 
 pub(crate) fn tandai_tak_sel() { TAK_SEL.with(|t| t.set(true)) }
 
@@ -839,9 +845,10 @@ impl Codegen {
             Some(i) => i,
             None => { self.evak_sel.push(ty.clone()); self.evak_sel.len() - 1 }
         };
-        self.ensure_extern("declare void @jrg_sel_catat(ptr, ptr)", "jrg_sel_catat");
+        let catat = if sel_ko() { "jrg_sel_catat_ko" } else { "jrg_sel_catat" };
+        self.ensure_extern(&format!("declare void @{}(ptr, ptr)", catat), catat);
         self.emit(format!("store {} zeroinitializer, ptr {}", ty.llvm_ty(), kotak));
-        self.emit(format!("call void @jrg_sel_catat(ptr {}, ptr @evak.sel.{})", kotak, no + 1));
+        self.emit(format!("call void @{}(ptr {}, ptr @evak.sel.{})", catat, kotak, no + 1));
     }
 
     /// Badan `@evak.sel.N(ptr kotak)`: isi kotak tangkapan diboyong di tempat.

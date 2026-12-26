@@ -895,7 +895,7 @@ impl Codegen {
     fn badan_loop_putaran(&mut self, body: &Block) -> Result<(), String> {
         let buka = self.buka_wilayah();
         let titik = self.simpan_putaran();
-        let sel = super::codegen_arena_penjaga::sel_aktif().then(|| {
+        let sel = (super::codegen_arena_penjaga::sel_aktif() && !super::codegen_arena_penjaga::sel_ko()).then(|| {
             self.ensure_extern("@jrg_sel = external global ptr", "jrg_sel");
             let (s, v) = (self.alloca_raw("sel.", "ptr", Some(8)), self.fresh("selv."));
             self.emit(format!("{} = load ptr, ptr @jrg_sel", v));
@@ -924,7 +924,7 @@ impl Codegen {
         let kap: Vec<String> = self.kap_tumbuh.values().filter(|k| !k.starts_with('@') && !kap_sebelum.contains(*k)).cloned().collect();
         self.start_block(pulih);
         self.pulihkan_putaran(&titik, &kap);
-        // Kotak yang lahir di putaran ini ikut hilang: rantainya kembali ke awal putaran.
+        // Kotak yang lahir di putaran ini ikut hilang: rantainya kembali ke awal putaran (berkorutin: `jrg_sel_pulih`).
         if let Some(s) = sel {
             let v = self.fresh("selv.");
             self.emit(format!("{} = load ptr, ptr {}", v, s));

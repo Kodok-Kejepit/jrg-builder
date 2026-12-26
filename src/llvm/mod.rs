@@ -201,12 +201,13 @@ fn generate_ir_inti(
     cg.unit_lapis = unit.iter().position(|u| u.nama == modul::NAMA_LAPIS);
     // Dibaca dari bentuk AST unit milik program (bukan lapis): murah, dan cuma menentukan
     // apakah `main` memanggil penunggu goroutine di ujungnya.
+    let mut lindung = false;
     cg.berkonkurensi = unit.iter().filter(|u| u.nama != modul::NAMA_LAPIS).any(|u| {
         let teks = format!("{:?}", u.file.items);
-        if teks.contains("Ident(\"tangkap\"") { codegen_arena_penjaga::tandai_tak_sel(); }
+        lindung |= teks.contains("\"tangkap\"") || teks.contains("\"__uji_jalan\"");
         ["Spawn(", "\"Future\"", "\"Task\""].iter().any(|k| teks.contains(k))
     });
-    if cg.berkonkurensi { codegen_arena_penjaga::tandai_tak_sel(); }
+    codegen_arena_penjaga::pasang_sel_ko(cg.berkonkurensi || lindung);
     cg.register_all_struct_enum_layouts();
     if !cg.errors.is_empty() {
         return Err(cg.errors.clone());

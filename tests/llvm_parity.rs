@@ -3528,6 +3528,55 @@ fn loop_closure_penulis_berpenyangga_diboyong() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// #1606: pemboyongan yang sama di program bergoroutine dan ber-`tangkap`: tiap arena (bersama atau wilayah pribadi) punya rantai
+/// kotaknya sendiri, dan yang masih dipakai korutin lain tidak ikut dipangkas. `datar`: harus melewati batas tanpa pemboyongan.
+#[test]
+fn loop_closure_penulis_di_korutin_diboyong() {
+    if lewati_tanpa_clang("loop_closure_penulis_di_korutin_diboyong") { return; }
+    if std::env::var("JRGC_BATAS_MEMORI").is_ok_and(|v| v.trim().is_empty()) {
+        eprintln!("lewati: tanpa batas memori (sapuan sanitizer)");
+        return;
+    }
+    let dir = dir_uji("sel_korutin");
+    let z = "str::repeat(\"z\", 60)";
+    for (nama, datar, badan) in [
+        ("latar_menunggu", true, "let henti = make_chan(int, 0)\n let beres = make_chan(int, 0)\n spawn { let x = <-henti\n beres <- x + 1 }\n var s = \"\"\n let f = |x: int| { s = Z + str(x) }\n for i in 0..1200000 { panggil(f, i) }\n henti <- 4\n wok(s, <-beres)"),
+        ("di_goroutine", true, "let hasil = make_chan(string, 0)\n spawn { var s = \"\"\n let f = |x: int| { s = Z + str(x) }\n for i in 0..1200000 { panggil(f, i) }\n hasil <- s }\n wok(<-hasil)"),
+        ("bergantian", true, "let maju = make_chan(int, 0)\n let balik = make_chan(int, 0)\n spawn { var xs: []string = []\n let g = |x: int| { xs = xs + [str::repeat(\"y\", 400) + str(x)]\n if len(xs) > 5 { xs = xs[4:] } }\n for i in 0..120000 { let x = <-maju\n panggil(g, x)\n balik <- len(xs[0]) } }\n var s = \"\"\n var n = 0\n let f = |x: int| { s = str::repeat(\"z\", 400) + str(x) }\n for i in 0..120000 { maju <- i\n n += <-balik\n panggil(f, i) }\n wok(s, n)"),
+        ("kotak_bersama", true, "let maju = make_chan(int, 0)\n let balik = make_chan(int, 0)\n var s = \"\"\n let f = |x: int| { s = str::repeat(\"z\", 400) + str(x) }\n spawn { for i in 0..120000 { let x = <-maju\n panggil(f, x * 2)\n balik <- x } }\n var n = 0\n for i in 0..120000 { maju <- i\n n += <-balik\n if len(s) < 401 { wok(\"salah\", s) }\n panggil(f, i) }\n wok(s, n)"),
+        ("tangkap", true, "var s = \"\"\n var gagal = 0\n let f = |x: int| { s = str::repeat(\"z\", 600) + str(x)\n if x % 5 == 2 { panik(\"p\") } }\n for i in 0..200000 { let r = tangkap(|| panggil(f, i))\n if r.is_err() { gagal += 1 } }\n wok(s, gagal)"),
+        ("tangkap_lalu_loop", true, "var s = \"\"\n let f = |x: int| { s = Z + str(x) }\n let r = tangkap(|| { for i in 0..1200000 { panggil(f, i) }\n s + \"!\" })\n wok(r, s)"),
+        ("tugas", true, "var s = \"\"\n let f = |x: int| { s = str::repeat(\"z\", 600) + str(x) }\n for i in 0..200000 { let t = Future::new(|| { panggil(f, i)\n i })\n if future::await(t) != i || len(s) < 601 { wok(\"salah\", i) } }\n wok(s)"),
+        // Kotak lahir di wilayah pribadi: yang dikembalikan dari tengah putaran harus tetap terboyong sesudahnya.
+        ("lolos_dari_wilayah", false, "let hasil = make_chan(string, 0)\n spawn { let g = cari(9)\n var s = \"\"\n let f = |x: int| { s = g(x) + str(x) }\n for i in 0..60000 { panggil(f, i)\n let t = kotak_sendiri(i % 10)\n if len(t) != 61 || len(g(i)) > 9 { wok(\"salah\", i) } }\n hasil <- s + g(3) }\n wok(<-hasil)"),
+        ("banyak_goroutine", false, "let hasil = make_chan(string, 0)\n for k in 0..20 { spawn { var s = \"k\"\n let f = |x: int| { s = s + str(x)\n if len(s) > 90 { s = s[60:] } }\n for i in 0..3000 { panggil(f, i)\n let t = kotak_sendiri(i % 10)\n if len(t) != 61 { wok(\"salah\", t) }\n if i % 100 == k { time::sleep_ms(0) } }\n hasil <- s } }\n var n = 0\n for k in 0..20 { let r = <-hasil\n n += len(r) }\n wok(n)"),
+    ] {
+        let file = dir.join(format!("{}.jrg", nama));
+        std::fs::write(&file, format!("package main\nfn panggil(f: fn(int), x: int) {{ f(x) }}\n\
+            fn kotak_sendiri(x: int) -> string {{ var t = \"\"\n let g = |y: int| {{ t = {} + str(y) }}\n panggil(g, x)\n return t }}\n\
+            fn cari(n: int) -> fn(int) -> string {{ for i in 0..n {{ var t = \"b\" + str(i)\n let g = |x: int| {{ t = t[0:2] + str(x)\n t }}\n\
+            if i == 5 {{ return g }} }}\n return |x: int| str(x) }}\n\
+            pub fn main() {{\n {}\n}}\n", z, badan.replace('Z', z))).unwrap();
+        let jalan = |tanpa: bool| {
+            let mut c = Command::new(jrgc());
+            c.arg(&file).arg("--emit-llvm").arg("-o").arg(dir.join(format!("{}{}.bin", nama, tanpa)))
+                .env("JRG_SOPAN", "1").env("JRGC_BATAS_MEMORI", "64").env("JRG_ARENA_RACUN", "1");
+            if tanpa { c.env("JRGC_TANPA_BOYONG_SEL", "1"); }
+            c.output().unwrap()
+        };
+        let baru = jalan(false);
+        assert!(baru.status.success(), "{}: harus muat 64 MiB:\n{}", nama, String::from_utf8_lossy(&baru.stderr));
+        let vm = Command::new(jrgc()).arg(&file).arg("--vm").env("JRG_SOPAN", "1").output().unwrap();
+        assert!(vm.status.success(), "{}:\n{}", nama, String::from_utf8_lossy(&vm.stderr));
+        assert_eq!(String::from_utf8_lossy(&baru.stdout), String::from_utf8_lossy(&vm.stdout), "{}", nama);
+        if !datar { continue; }
+        let mati = jalan(true);
+        assert!(!mati.status.success() && String::from_utf8_lossy(&mati.stderr).contains("memori habis"),
+            "{}: tanpa pemboyongan seharusnya melewati 64 MiB:\n{}", nama, String::from_utf8_lossy(&mati.stderr));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// #1597: closure yang jadi nilai dan menulis tangkapan BUKAN skalar menitipkan penunjuk arena, jadi dugaan skalar penjaga wajib
 /// dibatalkan. Tiap kasus satu program, karena satu closure begitu mengubah aturan seluruh program.
 #[test]
