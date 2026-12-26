@@ -31,6 +31,9 @@ Get-FileHash .\nama-berkas.zip -Algorithm SHA256  # Windows: bandingkan dengan b
 Kalau tidak cocok, jangan dibuka; unduh ulang dari halaman Releases di atas. Checksum membuktikan berkasnya sama dengan yang ada di halaman
 rilis ini, bukan pengganti sertifikat.
 
+APK-nya ditandatangani kunci rilis JRG IDE++. Sidik SHA-256 sertifikatnya, untuk dicocokkan dengan `apksigner verify --print-certs`:
+`f3cfc2fcb2876cf8bf8fdb21d1c359c6ae3c43ddfd88b754071520ff0c5d3a9c`.
+
 ## Lisensi
 
 JRG IDE++ berlisensi MIT. APK Android membawa [proot](https://github.com/termux/proot) (GPL-2.0) dan talloc; versi, tambalan, dan cara

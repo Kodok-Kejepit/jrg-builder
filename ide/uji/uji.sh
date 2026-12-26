@@ -34,6 +34,7 @@ periksa() {  # periksa <kunci> <nilai yang diharapkan> <penjelasan>
 periksa logo "128|true|#0B1230 #B8CCFF" "logo JRG++ di kepala dan ikon tab; tema Air mengikuti logo"
 periksa logoJrg "jingga|abu|false" "logo .jrg dan jrgm.toml dari pemilik, tanpa metadata; .toml lain memakai ikon biasa"
 periksa bilahSempit "true,true,true|true" "bilah bawah di layar 320, 360, 390: tab tidak bertumpuk, posisi kursor di kepala"
+periksa tabPolos "0nama1" "tab editor cuma berisi nama berkas dan tombol tutup, tanpa logo"
 periksa ikonBerkas "|true|" "tiap jenis berkas yang bisa dijalankan punya ikon sendiri"
 periksa ikon "8|true|true|image/png|true" "ikon dan logo: bentuk, logo IDE diganti lalu dikembalikan, PNG proyek mengisi [android] ikon"
 periksa logoPolos "none|false" "logo IDE bisa disembunyikan (polos) dan pilihannya tersimpan"

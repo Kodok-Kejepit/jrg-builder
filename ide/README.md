@@ -161,6 +161,10 @@ Pengaturan > Layar pembuka > Lewati mematikannya; `prefers-reduced-motion` mengh
 Keduanya ditandatangani `~/.android/debug.keystore` mesin yang membangunnya. `sh ide/tanda_tangan.sh` memasang kunci
 yang sama di mesin lain, atau menandatangani ulang APK yang sudah jadi.
 
+JRG IDE++ yang dirilis memakai kunci sendiri: `sh ide/tanda_tangan.sh rilis <apk> <hasil.apk>`. Kuncinya dibuat sekali
+(`... kunci`), tinggal di `~/.jrg-kunci/` bersama sandinya, tidak pernah masuk repo atau CI. Kalau salah satunya hilang, versi
+berikutnya tidak bisa dipasang menimpa versi yang sudah beredar.
+
 ## Pembuat ikon
 
 Lainnya > Ikon dan logo (`js/logo.js`, lembarnya `lembarLogo` di `js/ide.js`): gambar pemakai di kanvas 512 px,

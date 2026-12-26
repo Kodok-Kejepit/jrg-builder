@@ -51,7 +51,6 @@ input, textarea { font: inherit; color: inherit; }
 .tab .kotor::after { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); margin-left: 2px; }
 .tab .x { width: 22px; height: 22px; display: grid; place-items: center; border-radius: var(--r-xs); color: var(--ink-3); }
 .tab .x .ik { width: 14px; height: 14px; }
-.tab button > .ik { width: 15px; height: 15px; margin-right: 1px; }
 
 .tengah { flex: 1 1 auto; min-height: 0; display: flex; }
 .sunting { flex: 1 1 auto; min-width: 0; position: relative; background: var(--c-bg); }

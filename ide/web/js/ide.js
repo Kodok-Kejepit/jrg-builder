@@ -493,7 +493,7 @@
     $('#tab').innerHTML = S.tab.map(function (t, i) {
       var nm = t.nama.slice(t.nama.lastIndexOf('/') + 1);
       return '<button role="tab" aria-selected="' + (i === S.aktif) + '" data-i="' + i + '" class="' + (t.kotor ? 'kotor' : '') + '">' +
-        IDE.ikonBerkas(t.nama) + esc(nm) + '<span class="x" data-tutup="' + i + '" role="button" aria-label="Tutup ' + esc(nm) + '">' + ikon('tutup') + '</span></button>';
+        esc(nm) + '<span class="x" data-tutup="' + i + '" role="button" aria-label="Tutup ' + esc(nm) + '">' + ikon('tutup') + '</span></button>';
     }).join('');
     U.$$('#tab [role=tab]').forEach(function (b) {
       b.onclick = function (e) {
