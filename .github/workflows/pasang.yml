@@ -19,10 +19,12 @@ jobs:
       - name: Ikon yang dipilih GTK
         run: |
           sh rilis/ikon/pasang.sh
-          mkdir -p uji && touch uji/halo.jrg uji/jrgm.toml uji/Cargo.toml
+          mkdir -p uji && for f in halo.jrg jrgm.toml Cargo.toml; do echo x > uji/$f; done
+          : > uji/kosong.jrg && gio info -a standard::content-type uji/kosong.jrg
           xvfb-run -a /usr/bin/python3 perkakas/uji_ikon_gtk.py uji/halo.jrg uji/jrgm.toml uji/Cargo.toml | tee hasil.txt
-          grep -q '^halo.jrg .*/text-x-jrg.svg$' hasil.txt && grep -q '^jrgm.toml .*/text-x-jrgm-toml.svg$' hasil.txt
-          ! grep '^Cargo.toml' hasil.txt | grep -q jrg
+          grep -q '^halo.jrg .*/text-x-jrg.svg$' hasil.txt
+          grep -q '^jrgm.toml .*/text-x-jrgm-toml.svg$' hasil.txt
+          if grep '^Cargo.toml' hasil.txt | grep -q jrg; then exit 1; fi
 
   macos:
     runs-on: macos-latest

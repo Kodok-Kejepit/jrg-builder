@@ -380,8 +380,13 @@ td code { white-space: nowrap; }
 
 <span class="k-kom"># versi tertentu, atau folder lain</span>
 sh pasang.sh --versi 0.6.5 --ke /usr/local/bin</code></pre></figure>
-<p>Pastikan <code>~/.local/bin</code> ada di <code>PATH</code>, lalu periksa:</p>
+<p>Di Windows, lewat PowerShell; pemasangnya bekerja sama, lalu menambahkan foldernya ke <code>PATH</code>:</p>
+<figure class="kode"><figcaption><span>terminal</span></figcaption><pre><code>irm https://raw.githubusercontent.com/Olsyren/jrg/main/rilis/pasang.ps1 | iex</code></pre></figure>
+<p>Di Linux dan macOS, pastikan <code>~/.local/bin</code> ada di <code>PATH</code>. Lalu periksa:</p>
 <figure class="kode"><figcaption><span>terminal</span></figcaption><pre><code>jrgc --version</code></pre></figure>
+<h3 id="ikon-berkas"><a class="jangkar" href="#ikon-berkas">Ikon berkas</a></h3>
+<p>Di rilis sesudah 0.6.5, pemasangnya ikut mendaftarkan ikon, jadi berkas <code>.jrg</code> yang kamu buat tampil dengan logo JRG di pengelola berkas Linux, macOS, dan Windows. Di Linux, <code>jrgm.toml</code> juga punya ikonnya sendiri; berkas <code>.toml</code> milik program lain tidak ikut berubah.</p>
+<p>Untuk mencabutnya, jalankan skrip ikon dari arsip rilis: <code>sh ikon/pasang.sh --copot</code>, atau di Windows <code>powershell -ExecutionPolicy Bypass -File ikon\pasang.ps1 -Copot</code>.</p>
 <h2 id="dari-sumber"><a class="jangkar" href="#dari-sumber">Dari sumber</a></h2>
 <p>Yang dibutuhkan cuma <a href="https://rustup.rs">Rust</a> versi stabil.</p>
 <figure class="kode"><figcaption><span>terminal</span></figcaption><pre><code>git clone https://github.com/Olsyren/jrg
@@ -417,7 +422,7 @@ jrgc halo.jrg</code></pre></figure>
   <input type="search" placeholder="Cari di dokumentasi dan kelas…" aria-label="Kata yang dicari">
   <ol class="hasil-cari"></ol>
 </div></div>
-<script defer src="../../aset/cari-id.js?v=f10a8e0f4f"></script>
+<script defer src="../../aset/cari-id.js?v=5c14f83986"></script>
 <script defer src="../../aset/situs.js?v=f71f1341e6"></script>
 </body>
 </html>

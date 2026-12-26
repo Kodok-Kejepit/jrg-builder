@@ -30,7 +30,11 @@ function Ikon($nama) {
     if ($Gambar) { New-Item -ItemType Directory -Force -Path $Gambar | Out-Null; $b.Save((Join-Path $Gambar ("$(Get-Random)$nama.png"))) }
     [IkonBerkas]::Oranye($b)
 }
-function Pasang { powershell -NoProfile -ExecutionPolicy Restricted -Command "Get-Content -Raw '$akar\rilis\pasang.ps1' | Invoke-Expression" 2>&1 | Out-String }
+function Pasang {
+    # Kegagalan yang disengaja menulis ke stderr, dan `Stop` menganggap itu galat skrip ini.
+    $ErrorActionPreference = 'Continue'
+    powershell -NoProfile -ExecutionPolicy Restricted -Command "Get-Content -Raw '$akar\rilis\pasang.ps1' | Invoke-Expression" 2>&1 | Out-String
+}
 
 $isi = "$kerja\jrg-9.9.9-windows-x86_64"
 foreach ($b in 'jrgc.exe', 'jrgm.exe') { Copy-Item "$env:SystemRoot\System32\where.exe" "$isi\$b" }

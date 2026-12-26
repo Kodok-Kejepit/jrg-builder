@@ -6,6 +6,14 @@ mungkin terjadi; semuanya dicatat di bagian **Memutus**.
 
 ## [Belum dirilis]
 
+### Ditambah
+
+- **Ikon berkas.** Pemasang ikut mendaftarkan logo JRG untuk berkas `.jrg` di pengelola berkas Linux, macOS, dan
+  Windows, dan untuk `jrgm.toml` di Linux. Dicabut dengan `ikon/pasang.sh --copot` atau `ikon\pasang.ps1 -Copot` dari
+  arsip rilis.
+- **Pemasang Windows**: `irm https://raw.githubusercontent.com/Olsyren/jrg/main/rilis/pasang.ps1 | iex` memeriksa
+  checksum, memasang untuk satu pemakai tanpa hak administrator, dan menambah `PATH`.
+
 ## [0.6.5] — 2026-12-02
 
 Rilis perawatan. Perilaku program tidak berubah: IR LLVM yang dihasilkan untuk 667 program uji sama persis byte demi
