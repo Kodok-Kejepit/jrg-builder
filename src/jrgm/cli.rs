@@ -7,7 +7,7 @@ use clap::{Parser, Subcommand};
 #[derive(Parser, Debug)]
 #[command(
     name    = "jrgm",
-    version,
+    version = crate::versi(),
     about   = "JawaRustGo++ Package Manager",
     long_about = "jrgm — manajer proyek untuk JawaRustGo++.",
     after_help = "\

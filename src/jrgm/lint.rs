@@ -95,6 +95,10 @@ fn periksa_berkas(f: &Path, jalur: &[PathBuf], entri: bool, berkas_uji: bool) ->
             (anotasi tidak mengubah nilai), dan ditolak `--emit-llvm`", n), Some(span),
             &format!("tulis `{}.0`", n));
     }
+    for (span, sama, c) in rune_lawan_teks(&token) {
+        peringatan(format!("isi teks per indeks adalah rune (satu karakter), jadi pembandingan dengan teks ini selalu `{}`", !sama),
+            Some(span), &format!("tulis `'{}'` dengan kutip satu, atau ubah jadi teks dengan `str(..)`", c.escape_default()));
+    }
     for span in sql_dari_sambungan(&token) {
         peringatan("SQL ini disusun dari data lewat `+` atau templat — isi dari luar bisa jadi pernyataan SQL".into(),
             Some(span), "tulis `?` di SQL-nya dan serahkan nilainya sebagai daftar parameter");
@@ -127,6 +131,76 @@ fn bulat_di_tempat_pecahan(t: &[Token]) -> Vec<(Span, String)> {
         let (j, minus) = if t[i + 3].kind == TokenKind::Minus { (i + 4, "-") } else { (i + 3, "") };
         if let Some(TokenKind::IntLit(n)) = t.get(j).map(|x| &x.kind) {
             hasil.push((t[j].span, format!("{}{}", minus, n)));
+        }
+    }
+    hasil
+}
+
+/// Indeks kurung penutup pasangan kurung buka di `buka`.
+fn pasangan(t: &[Token], buka: usize) -> Option<usize> {
+    let mut dalam = 0i32;
+    for (i, x) in t.iter().enumerate().skip(buka) {
+        match x.kind {
+            TokenKind::LParen | TokenKind::LBracket | TokenKind::LBrace => dalam += 1,
+            TokenKind::RParen | TokenKind::RBracket | TokenKind::RBrace => { dalam -= 1; if dalam == 0 { return Some(i); } }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// `s[i] == "-"` dan kebalikannya, dengan `s` yang PASTI teks: satu-satunya deklarasinya di fungsi itu `s: string` atau
+/// `let s = "..."`. Yang jenisnya tidak pasti tidak dituduh. Isinya: tempat, apakah `==`, karakternya.
+fn rune_lawan_teks(t: &[Token]) -> Vec<(Span, bool, char)> {
+    let nama = |i: usize| match t.get(i).map(|x| &x.kind) { Some(TokenKind::Ident(n)) => Some(n.as_str()), _ => None };
+    let banding = |i: usize| match t.get(i).map(|x| &x.kind) {
+        Some(TokenKind::EqEq) => Some(true), Some(TokenKind::BangEq) => Some(false), _ => None };
+    let satu = |i: usize| t.get(i).and_then(|x| match &x.kind {
+        TokenKind::StringLit(s) => s.chars().next().filter(|c| s.len() == c.len_utf8()),
+        _ => None,
+    });
+    let mut hasil = Vec::new();
+    for awal in (0..t.len()).filter(|&i| t[i].kind == TokenKind::KwFn) {
+        let Some(param) = (awal..t.len()).find(|&i| t[i].kind == TokenKind::LParen).and_then(|b| pasangan(t, b)) else { continue };
+        let badan = (param..t.len()).find(|&i| matches!(t[i].kind, TokenKind::LBrace | TokenKind::Eq | TokenKind::KwFn));
+        let akhir = match badan {
+            Some(b) if t[b].kind == TokenKind::LBrace => pasangan(t, b).unwrap_or(t.len()),
+            Some(b) if t[b].kind == TokenKind::Eq => (b..t.len()).find(|&i| t[i].kind == TokenKind::KwFn).unwrap_or(t.len()),
+            _ => continue,
+        };
+        let pasti_teks = |n: &str| {
+            let mut deklarasi = (awal..akhir).filter(|&i| nama(i) == Some(n)).filter(|&i| {
+                matches!(t[i - 1].kind, TokenKind::KwLet | TokenKind::KwVar | TokenKind::KwConst | TokenKind::KwMut | TokenKind::KwFor
+                    | TokenKind::Or | TokenKind::At)
+                    || matches!(t.get(i + 1).map(|x| &x.kind), Some(TokenKind::Colon | TokenKind::ColonEq | TokenKind::KwIn | TokenKind::Or))
+                    || (i < param && matches!(t[i - 1].kind, TokenKind::LParen | TokenKind::Comma))
+            });
+            let (Some(i), None) = (deklarasi.next(), deklarasi.next()) else { return false };
+            let teks = |i: usize| matches!(t.get(i).map(|x| &x.kind), Some(TokenKind::StringLit(_)));
+            let usai = |i: usize| matches!(t.get(i).map(|x| &x.kind), Some(TokenKind::Semi | TokenKind::Newline | TokenKind::RBrace));
+            (t[i + 1].kind == TokenKind::Colon && nama(i + 2) == Some("string")
+                && !matches!(t.get(i + 3).map(|x| &x.kind), Some(TokenKind::DotDotDot)))
+                || (t[i + 1].kind == TokenKind::Eq && teks(i + 2) && usai(i + 3))
+        };
+        for i in awal + 1..akhir {
+            let Some(n) = nama(i) else { continue };
+            if t.get(i + 1).map(|x| &x.kind) != Some(&TokenKind::LBracket) || matches!(t[i - 1].kind, TokenKind::Dot | TokenKind::ColonColon) { continue; }
+            let Some(tutup) = pasangan(t, i + 1) else { continue };
+            let mut dalam = 0i32;
+            let potongan = t[i + 1..tutup].iter().any(|x| match x.kind {
+                TokenKind::LParen | TokenKind::LBracket | TokenKind::LBrace => { dalam += 1; false }
+                TokenKind::RParen | TokenKind::RBracket | TokenKind::RBrace => { dalam -= 1; false }
+                TokenKind::Colon | TokenKind::DotDot | TokenKind::DotDotEq => dalam == 1,
+                _ => false,
+            });
+            if potongan { continue; }
+            // Sebelum teks kiri (`+ "b" != s[0]`) atau sesudah teks kanan bisa ada operator yang mengikat lebih erat.
+            let erat = |i: usize| matches!(t.get(i).map(|x| &x.kind), Some(TokenKind::Plus | TokenKind::Star | TokenKind::Dot | TokenKind::LBracket));
+            let kanan = banding(tutup + 1).zip(satu(tutup + 2)).filter(|_| !erat(tutup + 3)).map(|x| (t[tutup + 2].span, x));
+            let kiri = (i >= 3).then(|| banding(i - 1).zip(satu(i - 2))).flatten()
+                .filter(|_| !erat(i - 3) && !erat(tutup + 1)).map(|x| (t[i - 2].span, x));
+            let Some((span, (sama, c))) = kanan.or(kiri) else { continue };
+            if pasti_teks(n) && !hasil.contains(&(span, sama, c)) { hasil.push((span, sama, c)); }
         }
     }
     hasil

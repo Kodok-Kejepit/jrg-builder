@@ -215,10 +215,10 @@ impl Codegen {
             if *done { continue; }
             let slot_ty = layout.fields[i].1.clone();
             let fty = slot_ty.tanpa_kotak();
-            let default_expr = raw.get(i).and_then(|(_, f)| f.default.clone());
+            let default_expr = raw.get(i).and_then(|(t, f)| Some((t, f.default.clone()?)));
             let v = match default_expr {
-                Some(e) => {
-                    let v = self.codegen_expr(&e, Some(&fty))?;
+                Some((t, e)) => {
+                    let v = self.codegen_bawaan_field(t, &e, Some(&fty))?;
                     let v = self.coerce(&v, &fty);
                     // Hasilnya tidak disalin lagi oleh penugasan (`lit_milik`): default yang menunjuk konstanta disalin di sini.
                     if pindah.is_some() && !matches!(slot_ty, JrgType::Kotak(_)) { self.ambil_milik(&e, v)? } else { v }
@@ -1319,13 +1319,12 @@ impl Codegen {
         for (i, (fname, slot_ty)) in layout.fields.iter().enumerate() {
             if ditulis.contains(fname.as_str()) { continue; }
             let tujuan = slot_ty.tanpa_kotak();
-            let kosong = match raw.get(i).and_then(|(_, f)| f.default.clone()) {
-                Some(e) => *e,
-                None => bawaan(&["panik"], vec![teks(&crate::interpreter::galat_index::field_wajib(sname, fname))]),
+            let (pemilik, kosong) = match raw.get(i).and_then(|(t, f)| Some((t, f.default.clone()?))) {
+                Some((t, e)) => (Some(t.as_str()), *e),
+                None => (None, bawaan(&["panik"], vec![teks(&crate::interpreter::galat_index::field_wajib(sname, fname))])),
             };
-            let ambil = Expr::Ternary { cond: Box::new(bawaan(&["dict", "has"], vec![d.clone(), teks(fname)])),
-                then: Box::new(Expr::Index { obj: Box::new(d.clone()), idx: Box::new(teks(fname)), span }),
-                else_: Box::new(kosong), span };
+            let ada = bawaan(&["dict", "has"], vec![d.clone(), teks(fname)]);
+            let isi = Expr::Index { obj: Box::new(d.clone()), idx: Box::new(teks(fname)), span };
             // Isi dict berjenis skalar lain dari field-nya: disebut field-nya, bukan kalimat `coerce` tanpa nama.
             if let JrgType::Dict(isi) = &spty_d {
                 let skalar = |t: &JrgType| matches!(t, JrgType::Bool | JrgType::Str | JrgType::Rune | JrgType::F64) || t.is_int();
@@ -1337,7 +1336,7 @@ impl Codegen {
                         fname, isi.nama_typeof(), sname, fname, tujuan.nama_typeof())));
                 }
             }
-            let x = self.codegen_expr(&ambil, Some(&tujuan))?;
+            let x = self.codegen_ternary(&ada, &isi, &kosong, Some(&tujuan), pemilik)?;
             let x = if x.ty == JrgType::Any && tujuan != JrgType::Any {
                 let buram = super::codegen_any::tag_untuk(&tujuan) == Some(super::codegen_any::TAG_BURAM)
                     || self.kata_kotak(&tujuan).is_some();

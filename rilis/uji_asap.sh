@@ -17,6 +17,23 @@ case "$v" in *"$versi"*) echo "  ok: $v" ;; *) echo "  GAGAL: jrgc --version '$v
 v=$("$jrgm" --version | tr -d '\r')
 case "$v" in *"$versi"*) echo "  ok: $v" ;; *) echo "  GAGAL: jrgm --version '$v' bukan $versi" >&2; gagal=$((gagal + 1)) ;; esac
 
+echo "== yang dibutuhkan biner dari sistem pemakai =="
+# Batas glibc yang dijanjikan (Ubuntu 22.04, Debian 12). Simbol lemah boleh tidak ada, jadi tidak dihitung.
+GLIBC_BATAS=2.35
+for b in "$jrgc" "$jrgm" "$dir/libjrgjembatan.so"; do
+  [ -f "$b" ] || continue
+  if [ -n "$ext" ]; then
+    if grep -aqiE 'vcruntime140|msvcp140' "$b"; then
+      echo "  GAGAL: $(basename "$b") butuh paket Visual C++ di komputer pemakai" >&2; gagal=$((gagal + 1))
+    else echo "  ok: $(basename "$b") tanpa paket Visual C++"; fi
+  elif [ "$(uname -s)" = Linux ]; then
+    butuh=$(objdump -T "$b" | grep -v ' w ' | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -1)
+    if [ -n "$butuh" ] && [ "$(printf '%s\n%s\n' "$butuh" "$GLIBC_BATAS" | sort -V | tail -1)" = "$GLIBC_BATAS" ]; then
+      echo "  ok: $(basename "$b") butuh glibc $butuh"
+    else echo "  GAGAL: $(basename "$b") butuh glibc '$butuh', batasnya $GLIBC_BATAS" >&2; gagal=$((gagal + 1)); fi
+  fi
+done
+
 echo "== konformans (interpreter dan --vm) =="
 for f in "$akar"/tests/conformance/*.jrg; do
   cek "$jrgc" "$f"

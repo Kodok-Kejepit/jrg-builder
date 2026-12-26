@@ -2,8 +2,8 @@
 # Release berikut manifes dan checksum-nya.
 #
 # Dijalankan dengan mendorong tag `v*` (mis. `v0.6.5`), atau manual dari tab
-# Actions. Tidak ada yang terbit tanpa tag — sebuah rilis yang terjadi karena
-# seseorang men-push ke main adalah rilis yang tidak diputuskan siapa pun.
+# Actions: dijalankan manual, semuanya dibangun dan dicoba dipasang, tapi TIDAK
+# ada yang terbit. Yang terbit cuma dari tag, karena itu yang diputuskan orang.
 #
 # Gerbang mutunya suite penuh plus sapuan di mesin pengembang (pipeline-nya
 # memakai perkakas Linux: PTY, `unshare`, Xvfb, chromium). Di sini tiap biner
@@ -17,10 +17,6 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
-    inputs:
-      versi:
-        description: "Versi tanpa awalan v (mis. 0.6.5)"
-        required: true
 
 permissions:
   contents: write
@@ -33,11 +29,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Ubuntu tertua yang ada: biner Linux cuma jalan di glibc yang sama atau lebih baru dari pembangunnya.
           - plat: linux-x86_64
-            os: ubuntu-latest
+            os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
           - plat: linux-aarch64
-            os: ubuntu-24.04-arm
+            os: ubuntu-22.04-arm
             target: aarch64-unknown-linux-gnu
           - plat: macos-aarch64
             os: macos-latest
@@ -56,6 +53,10 @@ jobs:
             os: ubuntu-latest
             target: aarch64-linux-android
             ndk: true
+
+    env:
+      # Windows: runtime C ditautkan ke dalam, supaya tidak butuh paket Visual C++.
+      RUSTFLAGS: ${{ matrix.os == 'windows-latest' && '-C target-feature=+crt-static' || '' }}
 
     steps:
       - uses: actions/checkout@v4
@@ -86,7 +87,7 @@ jobs:
 
       - name: Bangun
         shell: bash
-        run: cargo build --release --bins --target ${{ matrix.target }}
+        run: JRG_TANGGAL_BUILD=$(git log -1 --format=%cs) cargo build --release --bins --target ${{ matrix.target }}
 
       # Pustaka `--emit-llvm` ikut arsip: tanpa ini biner rilis mencari sumber `runtime/` dan
       # `jembatan/` di jalur mesin PEMBANGUNNYA. Windows: runtime saja (jembatannya belum).
@@ -163,7 +164,7 @@ jobs:
             dist/*.zip
             dist/*.sha256
 
-  terbitkan:
+  susun:
     needs: bangun
     runs-on: ubuntu-latest
     steps:
@@ -173,7 +174,6 @@ jobs:
           path: unduhan
 
       - name: Susun manifes
-        id: manifes
         shell: bash
         run: |
           mkdir -p dist
@@ -181,7 +181,6 @@ jobs:
             -exec cp {} dist/ \;
           versi=$(grep -m1 '^version' Cargo.toml | sed 's/.*"\(.*\)".*/\1/')
           python3 rilis/susun_manifes.py "$versi" dist > dist/manifes.json
-          echo "v=$versi" >> "$GITHUB_OUTPUT"
           cat dist/manifes.json
 
       # Diperiksa DI SINI, bukan dipercaya: sebuah manifes yang checksumnya
@@ -194,6 +193,60 @@ jobs:
           for f in *.sha256; do shasum -a 256 -c "$f"; done
           python3 ../rilis/periksa_manifes.py manifes.json .
 
+      - uses: actions/upload-artifact@v4
+        with: { name: rilis, path: dist }
+
+  # Arsip jadinya dipasang lewat pemasang yang dipakai orang, lalu dijalankan.
+  pasang:
+    needs: susun
+    name: pasang di ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-22.04-arm, ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: rilis, path: rel/latest/download }
+      - name: Pasang (Unix)
+        if: runner.os != 'Windows'
+        run: |
+          JRG_SUMBER="file://$PWD/rel" sh rilis/pasang.sh --ke "$HOME/jrg/bin"
+          "$HOME/jrg/bin/jrgc" --version
+          "$HOME/jrg/bin/jrgc" tests/conformance/closures.jrg
+          "$HOME/jrg/bin/jrgc" tests/conformance/closures.jrg --vm
+      - name: Sistem kosong
+        if: runner.os == 'Linux'
+        run: |
+          for g in ubuntu:22.04 debian:12 fedora:latest; do
+            docker run --rm -v "$HOME/jrg/bin:/b:ro" -v "$PWD/tests:/t:ro" "$g" sh -c \
+              '/b/jrgc --version && /b/jrgm --version && /b/jrgc /t/conformance/closures.jrg > /dev/null'
+            echo "$g: jalan"
+          done
+      - name: Pasang (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $env:JRG_SUMBER = 'file:///' + ((Join-Path $PWD 'rel') -replace '\\', '/')
+          $env:JRG_KE = Join-Path $env:USERPROFILE 'jrg\bin'
+          Get-Content -Raw rilis\pasang.ps1 | Invoke-Expression
+          foreach ($a in @('--version'), @('tests\conformance\closures.jrg'), @('tests\conformance\closures.jrg', '--vm')) {
+            & "$env:JRG_KE\jrgc.exe" @a
+            if ($LASTEXITCODE -ne 0) { throw "jrgc $a gagal: $LASTEXITCODE" }
+          }
+
+  terbitkan:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: pasang
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: rilis, path: dist }
+      - name: Versi
+        id: versi
+        run: echo "v=$(grep -m1 '^version' Cargo.toml | sed 's/.*"\(.*\)".*/\1/')" >> "$GITHUB_OUTPUT"
       - name: Terbitkan
         uses: softprops/action-gh-release@v2
         with:
@@ -203,5 +256,5 @@ jobs:
             dist/*.sha256
             dist/manifes.json
           # Catatan rilis ditulis tangan (`rilis/CATATAN.md`), bukan daftar commit.
-          name: JRG ${{ steps.manifes.outputs.v }}
+          name: JRG ${{ steps.versi.outputs.v }}
           body_path: rilis/CATATAN.md

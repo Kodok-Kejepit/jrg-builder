@@ -160,7 +160,7 @@ impl Codegen {
                 self.gabung_biner_nilai(op, lv, Some(lhs), rv, Some(rhs), true, *span)
             }
             Expr::Binary { op, lhs, rhs, span, .. } => self.codegen_binary(op, lhs, rhs, *span),
-            Expr::Ternary { cond, then, else_, span } => self.codegen_ternary(cond, then, else_, expected, *span),
+            Expr::Ternary { cond, then, else_, .. } => self.codegen_ternary(cond, then, else_, expected, None),
             Expr::Pipe { lhs, rhs, span } => self.codegen_pipe(lhs, rhs, expected, *span),
             Expr::Cast { expr, ty, span } => self.codegen_cast(expr, ty, *span),
             Expr::Field { obj, field, span } => self.codegen_field(obj, field, *span),
@@ -2298,7 +2298,24 @@ runtime:\n  %r = call i64 @jrg_upow_u64(i64 %b, i64 %e) cold\n  ret i64 %r\n}\n"
 
     // ── ternary / pipe ───────────────────────────────────────────────────
 
-    fn codegen_ternary(&mut self, cond: &Expr, then_e: &Expr, else_e: &Expr, expected: Option<&JrgType>, _span: Span) -> Result<Val, String> {
+    /// Nilai bawaan field milik struct `pemilik`: namanya milik unit yang mendeklarasikan struct itu, dan lokal maupun `fn`
+    /// bersarang di tempat literalnya ditulis tidak terlihat (#1586). Yang disembunyikan cuma nama yang disebutnya.
+    pub(crate) fn codegen_bawaan_field(&mut self, pemilik: &str, e: &Expr, want: Option<&JrgType>) -> Result<Val, String> {
+        if matches!(e, Expr::Literal(..)) { return self.codegen_expr(e, want); }
+        let u = self.tables.unit_tipe.get(super::generik::dasar(pemilik)).copied().unwrap_or(0);
+        let disebut = crate::interpreter::capture::names_mentioned(e);
+        let (lokal, bersarang) = (self.locals.clone(), self.fn_bersarang.clone());
+        for l in &mut self.locals { l.retain(|n, _| !disebut.contains(n)); }
+        for l in &mut self.fn_bersarang { l.retain(|n, _| !disebut.contains(n)); }
+        let hasil = self.dengan_unit(u, |cg| cg.codegen_expr(e, want));
+        self.locals = lokal;
+        self.fn_bersarang = bersarang;
+        hasil
+    }
+
+    /// `bawaan_milik`: cabang `else` adalah nilai bawaan field milik struct itu (`codegen_bawaan_field`).
+    pub(crate) fn codegen_ternary(&mut self, cond: &Expr, then_e: &Expr, else_e: &Expr, expected: Option<&JrgType>,
+                                  bawaan_milik: Option<&str>) -> Result<Val, String> {
         let campur = if expected.is_none() {
             use super::codegen_any::Cabang;
             self.jenis_cabang(&[Cabang::Ekspr(then_e), Cabang::Ekspr(else_e)])
@@ -2320,9 +2337,12 @@ runtime:\n  %r = call i64 @jrg_upow_u64(i64 %b, i64 %e) cold\n  ret i64 %r\n}\n"
         // Tipe yang tidak tertebak diambil dari cabang yang PERTAMA bernilai (dulu ditolak "butuh tipe
         // yang bisa disimpulkan"); tempatnya dibuat saat itu — `alloca` diangkat ke blok masuk.
         let mut slot: Option<String> = None;
-        for (lbl, e) in [(then_lbl, then_e), (else_lbl, else_e)] {
+        for (lbl, e, milik) in [(then_lbl, then_e, None), (else_lbl, else_e, bawaan_milik)] {
             self.start_block(lbl);
-            let v = self.codegen_expr(e, tipe.as_ref())?;
+            let v = match milik {
+                Some(p) => self.codegen_bawaan_field(p, e, tipe.as_ref())?,
+                None => self.codegen_expr(e, tipe.as_ref())?,
+            };
             if self.is_terminated() { continue; }
             if tipe.is_none() && v.ty != JrgType::Never { tipe = Some(v.ty.clone()); }
             if let Some(t) = tipe.clone().filter(|t| *t != JrgType::Unit) {

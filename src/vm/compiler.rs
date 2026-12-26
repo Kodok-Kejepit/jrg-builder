@@ -212,6 +212,8 @@ pub struct Compiler {
     pub(crate) sempit_tugas: Option<(u32, crate::lexer::Span)>,
     pub(crate) chunk:       Chunk,
     pub(crate) locals:      Vec<Local>,
+    /// Lokal di bawah indeks ini tidak terlihat (`compile_bawaan_field`); 0 di luar itu.
+    pub(crate) lantai:      usize,
     pub(crate) scope_depth: usize,
     pub(crate) loops:       Vec<LoopCtx>,
     /// Nama lokal yang pembacaan BERIKUTNYA memindahkan nilainya keluar (`x = x.m(..)`).
@@ -339,6 +341,12 @@ thread_local! {
     static TIPE_MODUL: RefCell<HashMap<String, TipeModul>> = RefCell::new(HashMap::new());
 }
 
+thread_local! {
+    /// Konteks tiap unit yang struct-nya punya nilai bawaan bukan literal: nilai itu dikompilasi di sini, di unit mana
+    /// pun literalnya ditulis (#1586).
+    static KONTEKS_UNIT: RefCell<HashMap<Option<String>, std::sync::Arc<Konteks>>> = RefCell::new(HashMap::new());
+}
+
 #[derive(Clone, Default)]
 struct TipeModul {
     /// `Warna::Rgb` → (`Warna`, 3): cuma bentuk ber-TIPE; yang telanjang tetap nilai modul.
@@ -433,6 +441,8 @@ fn tipe_terlihat() -> TipeModul {
 pub(crate) struct StructDefInfo {
     pub(crate) parent: Option<String>,
     pub(crate) fields: Vec<crate::parser::StructField>,
+    /// Awalan unit yang mendeklarasikannya (`None` = berkas utama), kunci `KONTEKS_UNIT`.
+    pub(crate) asal: Option<String>,
 }
 
 /// Pasang metadata parameter (nama + berapa yang wajib) pada sebuah
@@ -564,7 +574,7 @@ pub(crate) fn collect_struct_defs(file: &ParsedFile, namespace: Option<&str>) {
     let mut milik = HashMap::new();
     for item in &file.items {
         if let Item::Struct(decl) = item {
-            let info = StructDefInfo { parent: decl.parent.clone(), fields: decl.fields.clone() };
+            let info = StructDefInfo { parent: decl.parent.clone(), fields: decl.fields.clone(), asal: namespace.map(str::to_string) };
             milik.insert(decl.name.clone(), info.clone());
             defs.insert(decl.name.clone(), info);
         }
@@ -594,6 +604,11 @@ pub(crate) fn collect_struct_defs(file: &ParsedFile, namespace: Option<&str>) {
 }
 
 pub(crate) fn resolved_struct_fields(name: &str) -> Vec<crate::parser::StructField> {
+    field_dan_asal(name).into_iter().map(|(f, _)| f).collect()
+}
+
+/// `resolved_struct_fields`, tiap field bersama awalan unit yang mendeklarasikannya.
+pub(crate) fn field_dan_asal(name: &str) -> Vec<(crate::parser::StructField, Option<String>)> {
     let mut chain = Vec::new();
     let mut current = Some(name.to_string());
     while let Some(type_name) = current {
@@ -604,15 +619,13 @@ pub(crate) fn resolved_struct_fields(name: &str) -> Vec<crate::parser::StructFie
         chain.push(type_name);
     }
 
-    let mut fields: Vec<crate::parser::StructField> = Vec::new();
+    let mut fields: Vec<(crate::parser::StructField, Option<String>)> = Vec::new();
     for type_name in chain.into_iter().rev() {
         if let Some(info) = struct_def_lookup(&type_name) {
             for field in info.fields {
-                if let Some(index) = fields.iter().position(|existing| existing.name == field.name) {
-                    fields[index] = field;
-                } else {
-                    fields.push(field);
-                }
+                let index = fields.iter().position(|(existing, _)| existing.name == field.name);
+                let field = (field, info.asal.clone());
+                match index { Some(index) => fields[index] = field, None => fields.push(field) }
             }
         }
     }
@@ -656,7 +669,7 @@ pub(crate) fn is_hof_method(name: &str) -> bool {
 
 impl Compiler {
     pub(crate) fn new(name: impl Into<String>, arity: u8) -> Self {
-        Compiler { ret_f32: None, sempit_tugas: None, chunk: Chunk::new(name, arity), locals: Vec::new(), konsumsi_penerima: None, slot_tertangkap: Default::default(),
+        Compiler { ret_f32: None, sempit_tugas: None, chunk: Chunk::new(name, arity), locals: Vec::new(), lantai: 0, konsumsi_penerima: None, slot_tertangkap: Default::default(),
                    scope_depth: 0, loops: Vec::new(), upvals: Vec::new(),
                    saudara: Vec::new(), temps: 0 }
     }
@@ -727,6 +740,12 @@ impl Compiler {
         // ini tidak mengimpor modul bernama `arr`, yang ekspornya menang atas bawaan.
         BOLEH_JALUR_ARR.with(|f| f.set(!impor.contains_key("arr")));
         BOLEH_JALUR_DICT.with(|f| f.set(!impor.contains_key("dict")));
+        let berbawaan = |i: &Item| matches!(i, Item::Struct(d) if d.fields.iter()
+            .any(|f| f.default.as_deref().is_some_and(|e| !matches!(e, Expr::Literal(..)))));
+        if file.items.iter().any(berbawaan) {
+            let k = std::sync::Arc::new(konteks_kini());
+            KONTEKS_UNIT.with(|m| m.borrow_mut().insert(namespace.map(str::to_string), k));
+        }
 
         let chunk_name = namespace
             .map(|name| format!("<module:{}>", name))
@@ -1595,7 +1614,7 @@ impl Compiler {
     pub(crate) fn catat_saran_nama(&mut self, name: &str) {
         if self.chunk.saran_lokal.iter().any(|(n, _)| n == name) { return; }
         // Lokal ber-awalan `__` adalah slot buatan kompilator, bukan nama yang ditulis.
-        let lokal: Vec<&str> = self.locals.iter().map(|l| l.name.as_str())
+        let lokal: Vec<&str> = self.locals[self.lantai..].iter().map(|l| l.name.as_str())
             .chain(self.upvals.iter().map(|u| u.name.as_str()))
             .chain(self.saudara.iter().map(|(n, _)| n.as_str()))
             .filter(|n| !n.starts_with("__"))
@@ -1648,7 +1667,7 @@ impl Compiler {
         match dipanggil {
             Some(d) => it::pesan_tugas_bukan_variabel(name, d),
             None => {
-                let calon: Vec<String> = self.locals.iter().map(|l| l.name.clone())
+                let calon: Vec<String> = self.locals[self.lantai..].iter().map(|l| l.name.clone())
                     .chain(self.upvals.iter().map(|u| u.name.clone()))
                     .filter(|n| !n.starts_with("__"))
                     .chain(var_unit())
@@ -1660,7 +1679,31 @@ impl Compiler {
     }
 
     pub(crate) fn resolve_local(&self, name: &str) -> Option<usize> {
-        self.locals.iter().rev().find(|l| l.name == name).map(|l| l.slot)
+        self.locals[self.lantai..].iter().rev().find(|l| l.name == name).map(|l| l.slot)
+    }
+
+    /// Nilai bawaan field milik struct dari unit `asal`: namanya milik unit itu, dan lokal, tangkapan, maupun `fn`
+    /// bersarang di tempat literalnya ditulis tidak terlihat (#1586).
+    pub(crate) fn compile_bawaan_field(&mut self, e: &Expr, ty: Option<&TypeExpr>, asal: &Option<String>) -> CR<()> {
+        let isi = |c: &mut Compiler| match ty {
+            Some(t) => c.compile_value_dgn_bentuk(e, Some(t)),
+            None => c.compile_expr(e),
+        };
+        if matches!(e, Expr::Literal(..)) { return isi(self); }
+        let luar = UNIT.with(|u| u.borrow().awalan != *asal)
+            .then(|| KONTEKS_UNIT.with(|m| m.borrow().get(asal).cloned())).flatten();
+        let konteks = luar.map(|k| pasang_konteks((*k).clone()));
+        let lantai = std::mem::replace(&mut self.lantai, self.locals.len());
+        let upvals = std::mem::take(&mut self.upvals);
+        let saudara = std::mem::take(&mut self.saudara);
+        let konsumsi = self.konsumsi_penerima.take();
+        let hasil = isi(self);
+        self.konsumsi_penerima = konsumsi;
+        self.saudara = saudara;
+        self.upvals = upvals;
+        self.lantai = lantai;
+        if let Some(k) = konteks { pasang_konteks(k); }
+        hasil
     }
 
     pub(crate) fn resolve_upval(&self, name: &str) -> Option<usize> {

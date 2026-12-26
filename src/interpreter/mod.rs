@@ -67,6 +67,8 @@ use crate::parser::ImplDecl;
 pub struct StructDefInfo {
     pub parent: Option<String>,
     pub fields: Vec<StructField>,
+    /// Nama tingkat atas berkas yang mendeklarasikannya: nilai bawaan field dihitung di sana (#1586).
+    pub rumah: env::Globals,
 }
 
 /// Yang dibawa pulang satu modul selain nilai ekspornya: varian ber-tipe (`Warna::Rgb`)
@@ -518,6 +520,7 @@ fn galat_item(s: Signal) -> RuntimeError {
                     self.struct_defs.insert(sd.name.clone(), std::sync::Arc::new(StructDefInfo {
                         parent: sd.parent.clone(),
                         fields: sd.fields.clone(),
+                        rumah: self.env.globals.clone(),
                     }));
                     // Registri visibilitas PROSES yang sama dengan kompilator VM: pustaka yang dipanggil lewat jembatan
                     // (`json::keys`, ...) bertanya padanya field mana yang privat. Dulu cuma VM yang mengisinya.

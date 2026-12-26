@@ -89,3 +89,12 @@ pub mod suara;
 /// Library "full power" all-in-one: networking, HTTP server/client, JSON,
 /// numerik tajam, dan logging — lihat `dok::mod` untuk ringkasan API.
 pub mod dok;
+
+/// Versi yang dijawab `--version`. Biner rilis menyebut tanggal bangunnya: satu nomor versi bisa dibangun ulang.
+pub fn versi() -> &'static str {
+    static V: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    V.get_or_init(|| match option_env!("JRG_TANGGAL_BUILD") {
+        Some(t) if !t.is_empty() => format!("{} ({})", env!("CARGO_PKG_VERSION"), t),
+        _ => env!("CARGO_PKG_VERSION").to_string(),
+    })
+}

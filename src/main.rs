@@ -39,7 +39,7 @@ use crate::interpreter::interpret_with_paths;
 #[derive(ClapParser, Debug)]
 #[command(
     name    = "jrgc",
-    version,
+    version = jrgc::versi(),
     // Pendek dengan sengaja. Bantuan yang panjang berhenti dibaca; penjelasan
     // tiap flag ada di situs dokumentasi, dan `-h` cuma perlu membuat orang
     // bisa mulai.

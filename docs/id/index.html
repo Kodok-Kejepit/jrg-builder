@@ -453,6 +453,14 @@ body, .kepala { transition: background-color 1.2s ease, color .8s ease, border-c
 .mulai { margin: 20px 0 0; font-size: 16px; line-height: 1.7; color: var(--tinta-2); }
 .beranda .kaki { margin-top: 24px; padding-top: 28px; }
 
+/* pembuka: tombolnya selalu kelihatan di layar laptop yang pendek */
+@media (min-width: 861px) {
+  .panggung { height: min(55vw, 820px, max(560px, calc(100svh - 64px))); }
+  /* enam mesin: WebAssembly dan bare metal jadi baris kedua, di tengah */
+  .nama-mesin::before { content: ""; position: absolute; top: 82px; left: max(24px, calc(50% - 560px)); right: max(24px, calc(50% - 560px)); border-top: 1px solid var(--garis); }
+  .nama-mesin li:nth-child(5) { top: 110px; left: 40.4%; }
+  .nama-mesin li:nth-child(6) { top: 110px; left: 60.8%; }
+}
 @media (max-width: 860px) {
   .beranda { padding: 0 20px 24px; }
   .panggung { height: auto; overflow: visible; }
@@ -586,6 +594,6 @@ jrgm run</code></pre><div class="baris-tombol"><a class="tombol" href="web_dokum
 <script defer src="../aset/cari-id.js?v=e7ed5e0fbc"></script>
 <script defer src="../aset/situs.js?v=f71f1341e6"></script>
 <script defer src="../aset/fungsi.js?v=653960c6b2"></script>
-<script defer src="../aset/beranda.js?v=2351f23507"></script>
+<script defer src="../aset/beranda.js?v=46a60e3b16"></script>
 </body>
 </html>

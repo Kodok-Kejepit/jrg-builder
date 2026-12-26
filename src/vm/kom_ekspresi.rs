@@ -102,7 +102,7 @@ impl Compiler {
         spread: Option<&Expr>,
         varian: Option<(&str, &[String])>,
     ) -> CR<()> {
-        let declared_fields = resolved_struct_fields(type_name);
+        let (declared_fields, asal): (Vec<_>, Vec<_>) = super::compiler::field_dan_asal(type_name).into_iter().unzip();
 
         if let Some(base) = spread {
             // Basisnya diperiksa begitu selesai dievaluasi, seperti di interpreter.
@@ -157,7 +157,7 @@ impl Compiler {
         // Default sesudah field yang ditulis, sama dengan dua mesin lain.
         let mut default_count = 0usize;
         if spread.is_none() {
-            for declared in &declared_fields {
+            for (declared, asal) in declared_fields.iter().zip(&asal) {
                 if fields.iter().any(|field| field.name == declared.name) {
                     continue;
                 }
@@ -165,10 +165,8 @@ impl Compiler {
                     kunci.push(declared.name.as_str().into());
                     let tumpuk = fields.len() + default_count;
                     let ty = declared.ty.clone();
-                    self.dgn_temp(tumpuk, |c| match crate::interpreter::konversi::memuat_f32(&ty) {
-                        true => c.compile_value_dgn_bentuk(default, Some(&ty)),
-                        false => c.compile_expr(default),
-                    })?;
+                    let ty = crate::interpreter::konversi::memuat_f32(&ty).then_some(&ty);
+                    self.dgn_temp(tumpuk, |c| c.compile_bawaan_field(default, ty, asal))?;
                     default_count += 1;
                 }
             }
@@ -184,7 +182,7 @@ impl Compiler {
         if spread.is_some() {
             self.chunk.emit(OpCode::MergeMap);
             // Default untuk field yang tidak dibawa basis maupun literalnya.
-            for declared in &declared_fields {
+            for (declared, asal) in declared_fields.iter().zip(&asal) {
                 if fields.iter().any(|field| field.name == declared.name) {
                     continue;
                 }
@@ -194,7 +192,7 @@ impl Compiler {
                 self.chunk.emit_arg(OpCode::HasField, ni);
                 let sudah_ada = self.chunk.emit_jump(OpCode::JumpTrue);
                 self.chunk.emit(OpCode::Dup);
-                self.dgn_temp(2, |c| c.compile_expr(default))?;
+                self.dgn_temp(2, |c| c.compile_bawaan_field(default, None, asal))?;
                 self.chunk.emit_arg(OpCode::SetField, ni);
                 self.chunk.patch_jump(sudah_ada);
             }
@@ -1477,6 +1475,54 @@ impl Compiler {
         }
     }
 
+    /// Sasaran yang indeksnya bisa menjalankan kode (`a[f()] = 1`): semua indeks dihitung dulu ke lokal, kiri ke kanan,
+    /// baru wadahnya dipinjam. Kalau `f` mengganti `a`, tulisannya dulu masuk ke wadah lama (#1585).
+    fn angkat_indeks(&mut self, target: &Expr) -> CR<Option<Expr>> {
+        let (mut akar, mut polos) = (target, true);
+        while let Expr::Field { obj, .. } | Expr::Index { obj, .. } = akar {
+            if let Expr::Index { idx, .. } = akar { polos &= Self::indeks_polos(idx); }
+            akar = obj;
+        }
+        let Expr::Ident(n, _) = akar else { return Ok(None) };
+        // Akar yang tidak ada ditolak sebelum indeksnya dihitung, seperti interpreter.
+        let ada = self.resolve_local(n).is_some() || self.resolve_upval(n).is_some()
+            || matches!(super::compiler::milik_unit(n), Some((_, Milik::Var)));
+        if polos || !ada { return Ok(None); }
+        self.angkat(target).map(Some)
+    }
+
+    fn angkat(&mut self, e: &Expr) -> CR<Expr> {
+        let mut baru = e.clone();
+        if let Expr::Field { obj, .. } | Expr::Index { obj, .. } = &mut baru { **obj = self.angkat(obj)?; }
+        if let Expr::Index { idx, .. } = &mut baru {
+            if !matches!(**idx, Expr::Literal(..)) {
+                self.compile_expr(idx)?;
+                let nama = format!("__indeks_{}__", self.slot_berikutnya());
+                self.define_local(&nama);
+                **idx = Expr::Ident(nama, idx.span());
+            }
+        }
+        Ok(baru)
+    }
+
+    /// Menghitung indeks ini tidak menjalankan kode program. Operator bisa milik program, jadi cuma polos kalau
+    /// tidak ada tipe yang punya method sebernama operator.
+    fn indeks_polos(e: &Expr) -> bool {
+        const OPERATOR: [&str; 14] = ["add", "sub", "mul", "div", "rem", "pow", "bit_and", "bit_or", "bit_xor", "shl", "shr",
+            "neg", "not", "bit_not"];
+        let bawaan = || METODE_PEMAKAI.with(|m| { let m = m.borrow(); !OPERATOR.iter().any(|o| m.contains(*o)) });
+        match e {
+            Expr::Literal(..) | Expr::Ident(..) => true,
+            Expr::Field { obj, .. } => Self::indeks_polos(obj),
+            Expr::Index { obj, idx, .. } => Self::indeks_polos(obj) && Self::indeks_polos(idx),
+            Expr::Unary { expr, .. } => bawaan() && Self::indeks_polos(expr),
+            Expr::Binary { op, lhs, rhs, .. } => matches!(op, crate::parser::BinaryOp::Add | crate::parser::BinaryOp::Sub
+                | crate::parser::BinaryOp::Mul | crate::parser::BinaryOp::Div | crate::parser::BinaryOp::Rem)
+                && bawaan() && Self::indeks_polos(lhs) && Self::indeks_polos(rhs),
+            _ => false,
+        }
+    }
+
     pub(crate) fn compile_assign_target(&mut self, target: &Expr, op: &AssignOp, rhs_slot: usize) -> CR<()> {
         // Span dipasang untuk SELURUH penulisan, bukan cuma penelusurannya.
         let lama = self.chunk.masuk_span(target.span());
@@ -1498,6 +1544,8 @@ impl Compiler {
                 }
             }
         }
+        let terangkat = self.angkat_indeks(target)?;
+        let target = terangkat.as_ref().unwrap_or(target);
         match target {
             Expr::Ident(name, _) => {
                 if name == "_" {

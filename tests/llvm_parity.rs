@@ -389,6 +389,19 @@ fn modul_pemakai_sama_di_tiga_mesin() {
     let (i, _, oki) = jalan("tm_pakai.jrg", &[]);
     let (l, galat, okl) = jalan("tm_pakai.jrg", &llvm);
     if !oki || i != "2" || !okl || l != i { masalah.push(format!("tm: interpreter {:?}, llvm {:?}\n{}", i, l, galat)); }
+    // Nilai bawaan field menyebut nama privat modulnya, dan pengimpor punya nama yang sama (#1586).
+    tulis("kotak.jrg", "package kotak\nconst RAHASIA = 11\nvar HITUNG = 0\nfn _dalam() -> int { HITUNG = HITUNG + 1\n return 20 + HITUNG }\n\
+        pub fn asal() -> int { return 1 }\npub struct Kotak { pub a: int = asal(), pub b: int = RAHASIA, pub c: int = _dalam() }\n\
+        pub fn baru() -> Kotak { return Kotak { a: 7 } }\n");
+    tulis("kotak_pakai.jrg", "package main\nimport \"kotak\"\nfn asal() -> int { return 2 }\nstruct Anak : kotak::Kotak { pub d: int = asal() }\n\
+        pub fn main() {\n    let RAHASIA = 99\n    let k = kotak::Kotak { }\n    wok(k.a, k.b, k.c)\n    let j = kotak::baru()\n    wok(j.a, j.b, j.c)\n\
+        \u{20}   let p = kotak::Kotak { c: 0, ...k }\n    wok(p.a, p.b, p.c, RAHASIA)\n}\n");
+    let (i, gi, oki) = jalan("kotak_pakai.jrg", &[]);
+    let (v, gv, _) = jalan("kotak_pakai.jrg", &["--vm"]);
+    let (l, gl, okl) = jalan("kotak_pakai.jrg", &llvm);
+    if !oki || i != "1 11 21\n7 11 22\n1 11 0 99" { masalah.push(format!("kotak: interpreter {:?}\n{}", i, gi)); }
+    if v != i { masalah.push(format!("kotak: --vm {:?}\n{}", v, gv)); }
+    if !okl || l != i { masalah.push(format!("kotak: llvm {:?}\n{}", l, gl)); }
     let _ = std::fs::remove_dir_all(&dir);
     assert!(masalah.is_empty(), "{} masalah modul lewat LLVM:\n{}", masalah.len(), masalah.join("\n"));
 }

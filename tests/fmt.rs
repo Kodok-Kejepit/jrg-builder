@@ -3124,6 +3124,12 @@ fn lint_melapor_galat_dan_peringatan() {
     assert!(t.contains("SQL ini disusun dari data") && t.contains("main.jrg:6:30"), "{}", t);
     assert!(t.contains("lewat shell `-c`") && t.contains("main.jrg:8:43"), "{}", t);
     assert_eq!(t.matches("SQL ini disusun").count() + t.matches("lewat shell").count(), 2, "bentuk aman ikut dituduh:\n{}", t);
+    // #1587: isi teks per indeks adalah rune, jadi `s[0] == "-"` selalu `false`. Larik teks, potongan, dan nama yang
+    // jenisnya tidak pasti tidak dituduh.
+    std::fs::write(p.join("src/main.jrg"), "package main\n\nfn cek(s: string, xs: []string, y) -> bool {\n    if xs[0] == \"-\" || y[0] == \"-\" || s[0:1] == \"-\" { return true }\n    return s[0] == \"-\"\n}\n\npub fn main() {\n    let t = \"-a\"\n    let k = {\"a\": \"x\"}\n    if \"b\" != t[len(t) - 1] || t[0] == '-' || k[\"a\"] == \"x\" { wok(cek(t, [t], t)) }\n}\n").unwrap();
+    let (_, t) = jalan(&p, &["lint"]);
+    assert!(t.contains("main.jrg:5:20") && t.contains("main.jrg:11:8") && t.contains("tulis `'-'`"), "{}", t);
+    assert_eq!(t.matches("selalu `false`").count() + t.matches("selalu `true`").count(), 2, "tuduhan palsu:\n{}", t);
     // Lokal yang tidak dibaca (Fase SUBSTR): tangkapan closure, `+=`, bayangan, dan `_x` bukan temuan.
     std::fs::write(p.join("src/main.jrg"), "package main\n\npub fn main() {\n    let a = 1\n    let f = || a + 1\n    var c = 0\n    c += 1\n    let s = 5\n    let s = s + 1\n    let _sengaja = 9\n    let hilang = 10\n    var tulis = [1]\n    tulis[0] = 2\n    let [u, w] = [1, 2]\n    wok(f(), s, u)\n}\n").unwrap();
     let (_, t) = jalan(&p, &["lint"]);

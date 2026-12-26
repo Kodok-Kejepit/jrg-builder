@@ -39,12 +39,16 @@ Langkah 3 menangkap kesalahan isi arsip sebelum sampai ke runner.
 
 | Platform | Dibangun di | Diuji di sana |
 |---|---|---|
-| `linux-x86_64` | `ubuntu-latest` | ya |
-| `linux-aarch64` | `ubuntu-24.04-arm` | ya |
+| `linux-x86_64` | `ubuntu-22.04` (glibc 2.35) | ya |
+| `linux-aarch64` | `ubuntu-22.04-arm` (glibc 2.35) | ya |
 | `macos-aarch64` | `macos-latest` | ya |
 | `macos-x86_64` | `macos-latest` (target Intel) | kalau runnernya punya Rosetta |
 | `windows-x86_64` | `windows-latest` | ya |
 | `android-aarch64` (Termux) | `ubuntu-latest` dengan NDK | tidak, biner Android cuma jalan di HP |
+
+Workflow rilis yang dijalankan manual dari tab Actions membangun semuanya dan mencoba memasangnya, tapi tidak menerbitkan apa pun;
+yang terbit cuma dari tag. Biner Linux wajib jalan di glibc 2.35 dan biner Windows tidak boleh butuh paket Visual C++:
+`uji_asap.sh` menggagalkan rilis kalau tidak.
 
 Yang diuji di runner adalah biner jadinya, lewat `uji_asap.sh`. Arsip tiap platform membawa `jrgc`, `jrgm`, dan
 pustaka untuk `--emit-llvm` (runtime dan jembatan builtin), jadi pemakai cukup memasang `clang` untuk mengompilasi

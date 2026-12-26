@@ -196,7 +196,7 @@ impl Interpreter {
         // akar dulu; deklarasi terdekat yang menentukan. Dulu tiap default dievaluasi lebih
         // dulu lalu ditimpa — efek sampingnya jalan di sini dan tidak di dua mesin lain.
         let silsilah = self.lineage_of(&tname);
-        let mut isi_default: Vec<(String, Expr)> = Vec::new();
+        let mut isi_default: Vec<(String, Expr, crate::interpreter::env::Globals)> = Vec::new();
         for (i, t) in silsilah.iter().enumerate().rev() {
             let Some(info) = self.struct_defs.get(t) else { continue };
             for f in &info.fields {
@@ -204,14 +204,15 @@ impl Interpreter {
                 // Tempatnya di deklarasi PERTAMA (akar), isinya dari deklarasi TERDEKAT —
                 // urutan yang sama dengan `resolved_struct_fields` dan `field_rata`.
                 let punya = |a: &String| self.struct_defs.get(a)
-                    .and_then(|d| d.fields.iter().find(|g| g.name == f.name));
+                    .and_then(|d| d.fields.iter().find(|g| g.name == f.name).map(|g| (g, &d.rumah)));
                 if silsilah[i + 1..].iter().any(|a| punya(a).is_some()) { continue; }
-                let terdekat = silsilah[..i].iter().find_map(punya).unwrap_or(f);
-                if let Some(e) = &terdekat.default { isi_default.push((f.name.clone(), (**e).clone())); }
+                let (terdekat, rumah) = silsilah[..i].iter().find_map(punya).unwrap_or((f, &info.rumah));
+                if let Some(e) = &terdekat.default { isi_default.push((f.name.clone(), (**e).clone(), rumah.clone())); }
             }
         }
-        for (nama, e) in isi_default {
-            let v = self.eval_expr(&e, env)?;
+        // Nama di nilai bawaan milik berkas struct-nya: bukan lokal maupun fungsi senama di tempat literalnya ditulis.
+        for (nama, e, rumah) in isi_default {
+            let v = self.eval_expr(&e, &mut Env::with_globals(rumah))?;
             fm.insert(nama, v);
         }
         // Field wajib (tanpa default) yang tidak diisi: dulu nilainya lahir tanpa field itu.

@@ -19,7 +19,7 @@ use crate::terjemah::{pilih, t};
 use elf::Elf;
 
 #[derive(Parser, Debug)]
-#[command(name = "jrgi", version, about = "JRG Info: melihat biner dan program JRG, tidak pernah mengubahnya")]
+#[command(name = "jrgi", version = crate::versi(), about = "JRG Info: melihat biner dan program JRG, tidak pernah mengubahnya")]
 struct Cli {
     #[command(subcommand)]
     perintah: Perintah,

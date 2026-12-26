@@ -67,13 +67,15 @@
   // patung mesin: matahari bergerak sampai keempat bayangan sama
   var v=document.querySelector('.p-video');
   function sumber(){var s=kecil.matches?v.dataset.kecil:v.dataset.besar;if(v.getAttribute('src')!==s)v.src=s}
+  // AbortError berarti diganti sumbernya atau dijeda, bukan gagal
+  function putar(){sumber();var p=v.play();if(p)p.catch(function(e){if(e.name!=='AbortError')v.remove()})}
   if(tenang.matches)v.remove();
   else{
     // videonya baru diunduh saat hampir terlihat
-    new IntersectionObserver(function(e,o){if(!e[0].isIntersecting)return;o.disconnect();v.preload='auto';sumber();kecil.addEventListener('change',sumber)},{rootMargin:'0px 0px -60px'}).observe(v);
+    new IntersectionObserver(function(e,o){if(!e[0].isIntersecting)return;o.disconnect();v.preload='auto';sumber();kecil.addEventListener('change',function(){if(jauh)sumber();else putar()})},{rootMargin:'0px 0px -60px'}).observe(v);
     var jauh=true;new IntersectionObserver(function(e){e.forEach(function(x){
       if(x.intersectionRatio===0){jauh=true;v.pause();try{v.currentTime=0}catch(_){}}
-      else if(x.intersectionRatio>.5&&jauh){jauh=false;var p=v.play();if(p)p.catch(function(){v.remove()})}
+      else if(x.intersectionRatio>.5&&jauh){jauh=false;putar()}
     })},{threshold:[0,.51]}).observe(document.querySelector('.patung'));}
   // pencarian fungsi
   var F=(window.JRG_FUNGSI||'').split(' '),L=document.querySelector('.lautan'),I=document.getElementById('cari-fn'),O=document.querySelector('.cari-baris output');
