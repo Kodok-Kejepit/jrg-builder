@@ -100,7 +100,7 @@ periksa termKursor "6,9,7,4,0" "terminal: gerak kursor tanpa tulisan (panah kana
 periksa termUbah "true|0|true" "terminal: papan ketik buka-tutup dan layar diputar tidak mengosongkan atau memotong isi"
 periksa termGulir "true" "terminal: PgUp di prompt menggulir riwayat"
 periksa termBilah "true|true|true|true" "terminal: bilah Salin tidak menutupi pilihan, bisa digeser, tempatnya diingat"
-periksa termKlip "true" "terminal: Tempel mengambil papan klip Android lewat JRGLatar"
+periksa termKlip "true" "terminal: Tempel mengambil papan klip Android lewat JRGKlip"
 periksa termLebar "true" "terminal: huruf lebar dua sel"
 periksa termTempel "true" "terminal: tempelan banyak baris tetap banyak baris"
 periksa konsolTempel "true|ok" "konsol berbaris: tempelan banyak baris (kotak tumbuh, dijalankan sebagai skrip)"

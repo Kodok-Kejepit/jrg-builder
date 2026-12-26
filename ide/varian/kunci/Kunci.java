@@ -2,10 +2,12 @@ package jrg.ide.kunci;
 
 // JRG IDE++ — kunci pelayan 127.0.0.1: rahasia per pemasangan di folder privat aplikasi, dibaca pelayan dari
 // HOME/jrg-ide-kunci dan diberikan ke halaman sebagai cookie sebelum WebView memuatnya, jadi aplikasi lain ditolak.
-// Selalu ikut lewat bangun_apk.sh (ide/README.md, "Kunci pelayan").
+// Selalu ikut lewat bangun_apk.sh (ide/README.md, "Kunci pelayan"), jadi pintu papan klip `JRGKlip` juga di sini.
 
 import android.app.Activity;
 import android.app.Application;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.ContentProvider;
 import android.content.ContentValues;
 import android.content.Context;
@@ -15,7 +17,11 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
 import android.util.Log;
+import android.view.View;
+import android.view.ViewGroup;
 import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebView;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -65,13 +71,50 @@ public class Kunci extends ContentProvider {
         } catch (Exception e) { Log.e("jrg-ide", "kunci pelayan tidak terpasang", e); }
     }
 
+    static WebView cariWeb(View v) {
+        if (v instanceof WebView) return (WebView) v;
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) { WebView w = cariWeb(g.getChildAt(i)); if (w != null) return w; }
+        }
+        return null;
+    }
+
+    // `window.JRGKlip` di halaman: isi papan klip untuk tombol Tempel. Dikirim sebagai peristiwa ke bingkai utama, bukan
+    // nilai kembali: pintu ini juga terlihat dari iframe pratinjau, dan halaman di sana tidak boleh membacanya.
+    public static class Klip {
+        final Activity a;
+        final WebView w;
+        Klip(Activity a, WebView w) { this.a = a; this.w = w; }
+
+        @JavascriptInterface
+        public void minta() {
+            a.runOnUiThread(new Runnable() { public void run() {
+                String t = "";
+                try {
+                    ClipData d = ((ClipboardManager) a.getSystemService(Context.CLIPBOARD_SERVICE)).getPrimaryClip();
+                    if (d != null && d.getItemCount() > 0) t = String.valueOf(d.getItemAt(0).coerceToText(a));
+                } catch (RuntimeException e) { /* papan klip ditolak atau kebesaran: dianggap kosong */ }
+                w.evaluateJavascript("window.dispatchEvent(new CustomEvent('jrg-klip',{detail:" + org.json.JSONObject.quote(t) + "}))", null);
+            } });
+        }
+    }
+
+    // Sesudah aktivitas membuat WebView, sebelum halamannya dimuat (`muat` di Aktivitas.java menunggu giliran benang UI).
+    static void pasangKlip(Activity a) {
+        WebView w = cariWeb(a.getWindow().getDecorView());
+        if (w == null || w.getTag(0x7f0f1a7b) != null) return;
+        w.setTag(0x7f0f1a7b, Boolean.TRUE);
+        w.addJavascriptInterface(new Klip(a, w), "JRGKlip");
+    }
+
     // `onActivityCreated` dipanggil dari dalam super.onCreate, sebelum aktivitas membuat WebView dan program.
     @Override
     public boolean onCreate() {
         Application app = (Application) getContext().getApplicationContext();
         app.registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
             public void onActivityCreated(Activity a, Bundle b) { pasang(a); }
-            public void onActivityStarted(Activity a) {}
+            public void onActivityStarted(Activity a) { pasangKlip(a); }
             public void onActivityResumed(Activity a) {}
             public void onActivityPaused(Activity a) {}
             public void onActivityStopped(Activity a) {}

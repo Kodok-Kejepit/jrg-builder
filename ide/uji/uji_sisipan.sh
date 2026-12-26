@@ -11,6 +11,9 @@ KERJA=$(mktemp -d); readonly KERJA; trap 'rm -rf "$KERJA"' EXIT; gagal=0
 cek() { if [ "$1" = 1 ]; then echo "ok: $2"; else echo "GAGAL: $2"; gagal=1; fi; }
 IDE=$PWD
 eval "$(sed -n '/^dex_sisipan() {/,/^}/p' bangun_apk.sh)"
+# Kunci.java sendirian, seperti APK yang layanan latarnya dari jrgm: pintu Tempel yang dipanggil halaman harus ada di dalamnya.
+dex_sisipan "$KERJA" varian/kunci/Kunci.java 2>"$KERJA/dex.txt" || cat "$KERJA/dex.txt"
+cek "$(grep -q 'JRGKlip.minta()' web/js/terminal.js && grep -a -q 'JRGKlip' "$KERJA/dex/classes.dex" && grep -a -q 'getPrimaryClip' "$KERJA/dex/classes.dex" && echo 1)" "pintu papan klip JRGKlip ikut di setiap APK IDE++"
 dex_sisipan "$KERJA" varian/kunci/Kunci.java varian/latar/Latar.java 2>"$KERJA/dex.txt" || cat "$KERJA/dex.txt"
 tambal() { python3 varian/tambal_manifes.py "$A" "$KERJA/u.apk" 28 "$@" "classes2.dex=$KERJA/dex/classes.dex" && "$aapt" dump xmltree --file AndroidManifest.xml "$KERJA/u.apk" >"$KERJA/m.txt"; }
 ada() { grep -c "name(0x01010003)=\"$1\"" "$KERJA/m.txt"; }

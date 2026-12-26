@@ -422,10 +422,10 @@ proses.stderr.on('data', (d) => {
     const b2 = await bilah(); await nilai("document.querySelector('[data-p=tutup]').click()"); await tunggu(400);
     await tahan(130); const b3 = await bilah();
     hasil.termBilah = [bebas(b1), Math.round(b2[1] - b1[1]) === 250, Math.abs(b3[1] - b2[1]) < 2, bebas(b3)].join('|');
-    // Tempel di aplikasi Android: isinya datang sebagai peristiwa dari JRGLatar, tanpa lembar tempel manual.
-    await nilai("window.JRGLatar = { latar() {}, mintaKlip() { setTimeout(() => window.dispatchEvent(new CustomEvent('jrg-klip', { detail: 'echo kl\"\"ip-$((5*5))' })), 20); } }; document.querySelector('[data-p=tempel]').click()");
-    await tunggu(300); await enter(); await sampai(layar + ".indexOf('klip-25') >= 0", 'tempel lewat JRGLatar');
-    hasil.termKlip = await nilai("delete window.JRGLatar; !document.querySelector('.lembar.is-on') + ''");
+    // Tempel di aplikasi Android: isinya datang sebagai peristiwa dari JRGKlip, tanpa lembar tempel manual.
+    await nilai("window.JRGKlip = { minta() { setTimeout(() => window.dispatchEvent(new CustomEvent('jrg-klip', { detail: 'echo kl\"\"ip-$((5*5))' })), 20); } }; document.querySelector('[data-p=tempel]').click()");
+    await tunggu(300); await enter(); await sampai(layar + ".indexOf('klip-25') >= 0", 'tempel lewat JRGKlip');
+    hasil.termKlip = await nilai("delete window.JRGKlip; !document.querySelector('.lembar.is-on') + ''");
     await perintahT("printf '\\xe6\\xbc\\xa2X\\n'", '漢X', 'huruf lebar');
     hasil.termLebar = await nilai("[...document.querySelectorAll('.t-layar:not([hidden]) .vw2')].some((e) => e.textContent === '漢') + ''");
     // 1.0.0 — kursor tetap berkedip, tapi lewat kelas dari pengatur waktu (2 kali per detik), bukan animasi CSS yang

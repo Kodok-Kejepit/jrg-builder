@@ -758,17 +758,17 @@
       P2.s = null;
       [P2.lapis, P2.g1, P2.g2, P2.bar].forEach(function (e) { if (e && e.parentNode) e.parentNode.removeChild(e); });
     }
-    /* WebView Android menolak membaca papan klip, jadi di aplikasi teksnya diminta ke `JRGLatar`. Jawabannya datang sebagai
+    /* WebView Android menolak membaca papan klip, jadi di aplikasi teksnya diminta ke `JRGKlip`. Jawabannya datang sebagai
        peristiwa di halaman utama saja: pratinjau halaman pemakai (iframe) tidak pernah menerimanya. */
     function tempel() {
-      if (window.JRGLatar && JRGLatar.mintaKlip) {
+      if (window.JRGKlip) {
         var habis = setTimeout(function () { window.removeEventListener('jrg-klip', dengar); lembarTempel(); }, 1500);
         var dengar = function (e) {
           window.removeEventListener('jrg-klip', dengar); clearTimeout(habis);
           if (e.detail) { teksMasuk(String(e.detail), true); fokus(); } else IDE.toast('Papan klip kosong');
         };
         window.addEventListener('jrg-klip', dengar);
-        try { JRGLatar.mintaKlip(); } catch (x) { window.removeEventListener('jrg-klip', dengar); clearTimeout(habis); lembarTempel(); }
+        try { JRGKlip.minta(); } catch (x) { window.removeEventListener('jrg-klip', dengar); clearTimeout(habis); lembarTempel(); }
         return;
       }
       if (navigator.clipboard && navigator.clipboard.readText) {

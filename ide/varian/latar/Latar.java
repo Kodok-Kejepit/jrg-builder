@@ -11,8 +11,6 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
-import android.content.ClipData;
-import android.content.ClipboardManager;
 import android.content.ContentProvider;
 import android.content.ContentValues;
 import android.content.Context;
@@ -135,20 +133,6 @@ public class Latar {
                 a.getWindow().getDecorView().postDelayed(new Runnable() { public void run() { if (minta && !terjeda) jawabIzin(a); } }, 1500);
             } });
             return "ditanyakan";
-        }
-
-        // Isi papan klip untuk tombol Tempel. Dikirim ke bingkai utama lewat peristiwa, bukan nilai kembali: pintu ini juga
-        // terlihat dari iframe pratinjau, dan halaman di sana tidak boleh membacanya.
-        @JavascriptInterface
-        public void mintaKlip() {
-            a.runOnUiThread(new Runnable() { public void run() {
-                String t = "";
-                try {
-                    ClipData d = ((ClipboardManager) a.getSystemService(Context.CLIPBOARD_SERVICE)).getPrimaryClip();
-                    if (d != null && d.getItemCount() > 0) t = String.valueOf(d.getItemAt(0).coerceToText(a));
-                } catch (RuntimeException e) { /* papan klip ditolak atau kebesaran: dianggap kosong */ }
-                kabar(a, "window.dispatchEvent(new CustomEvent('jrg-klip',{detail:" + org.json.JSONObject.quote(t) + "}))");
-            } });
         }
 
         @JavascriptInterface
