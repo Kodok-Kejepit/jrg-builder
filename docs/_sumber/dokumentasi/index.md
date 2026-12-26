@@ -1,7 +1,7 @@
 ---
 judul: JawaRustGo++
 menu: Pengantar
-ringkas: Bahasa pemrograman dengan pesan galat berbahasa Indonesia, empat mesin eksekusi, dan pustaka yang cukup untuk membuat aplikasi sungguhan.
+ringkas: Bahasa pemrograman dengan pesan galat berbahasa Indonesia, enam mesin eksekusi, dan pustaka yang cukup untuk membuat aplikasi sungguhan.
 ---
 JawaRustGo++, disingkat JRG, adalah bahasa pemrograman yang ditulis dengan Rust. Bentuk kodenya mirip Rust dan Go,
 diketik dinamis, dan pesannya bisa berbahasa Indonesia (`jrgm language id`). Dokumentasi ini untuk versi **0.6.5**.
@@ -21,9 +21,9 @@ sugeng rawuh, Nusantara!
 
 ## Yang ada di dalamnya
 
-- **Empat mesin.** Interpreter (bawaan), VM bytecode (`--vm`), JIT yang mengompilasi bagian panas saat jalan (`--jit`),
-  dan kompilasi native lewat LLVM (`--emit-llvm`). Program yang sama memberi keluaran yang sama di keempatnya.
-  Mesin kelima, WebAssembly, sedang dibuat supaya program JRG jalan di web.
+- **Enam mesin.** Interpreter (bawaan), VM bytecode (`--vm`), JIT yang mengompilasi bagian panas saat jalan (`--jit`),
+  kompilasi native lewat LLVM (`--emit-llvm`), WebAssembly (`--emit-wasm`), dan kernel tanpa sistem operasi
+  (`--bebas`). Program yang sama memberi keluaran yang sama; [Enam mesin](mesin.html) menjelaskan bedanya.
 - **Nilai tidak pernah berbagi.** Menyalin, mengoper, dan mengembalikan nilai selalu menghasilkan salinan, jadi tidak
   ada pengumpul sampah dan tidak ada perubahan dari jauh yang mengejutkan.
 - **Galat yang bisa dibaca.** Tiap galat menyebut berkas, baris, kolom, potongan kodenya, dan biasanya jalan keluarnya.

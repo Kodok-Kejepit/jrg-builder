@@ -13,7 +13,7 @@ while [ $# -gt 0 ]; do
     --versi) VERSI="$2"; shift 2 ;;
     --ke)    KE="$2"; KE_DIPILIH=1; shift 2 ;;
     --bantuan|-h)
-      sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
+      echo "pakai: sh pasang.sh [--versi 0.6.5] [--ke folder]"
       exit 0 ;;
     *) echo "pilihan tidak dikenal: $1" >&2; exit 2 ;;
   esac
@@ -39,7 +39,10 @@ os=$(uname -s | tr 'A-Z' 'a-z')
 case "$os" in
   linux)  os=linux ;;
   darwin) os=macos ;;
-  msys*|mingw*|cygwin*) os=windows ;;
+  msys*|mingw*|cygwin*)
+     echo "di Windows, pasang lewat PowerShell:" >&2
+     echo "  irm https://raw.githubusercontent.com/$REPO/main/rilis/pasang.ps1 | iex" >&2
+     exit 1 ;;
   *) echo "sistem \`$os\` belum punya biner siap pakai." >&2
      echo "Bangun dari sumber: cargo build --release" >&2
      exit 1 ;;
@@ -150,6 +153,10 @@ for p in "$isi"/libjrgrt.a "$isi"/jrgrt.lib "$isi"/libjrgjembatan.so "$isi"/libj
   mkdir -p "$pustaka"
   cp "$p" "$pustaka/"
 done
+# Ikon berkas di pengelola berkas. Android tidak mengenal ikon per akhiran, jadi di Termux dilewati.
+if [ -f "$isi/ikon/pasang.sh" ] && [ "${plat%%-*}" != android ]; then
+  sh "$isi/ikon/pasang.sh" "$pustaka" || echo "ikon berkas gagal dipasang; jrgc dan jrgm tetap terpasang" >&2
+fi
 
 echo
 echo "JRG $versi_nyata terpasang di $KE"

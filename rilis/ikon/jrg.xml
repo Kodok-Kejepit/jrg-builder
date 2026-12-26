@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="text/x-jrg">
+    <comment>JRG source code</comment>
+    <comment xml:lang="id">Kode sumber JRG</comment>
+    <sub-class-of type="text/plain"/>
+    <icon name="text-x-jrg"/>
+    <glob pattern="*.jrg"/>
+  </mime-type>
+  <mime-type type="text/x-jrgm-toml">
+    <comment>JRG project manifest</comment>
+    <comment xml:lang="id">Manifes proyek JRG</comment>
+    <sub-class-of type="text/plain"/>
+    <sub-class-of type="application/toml"/>
+    <icon name="text-x-jrgm-toml"/>
+    <glob pattern="jrgm.toml" weight="80"/>
+  </mime-type>
+</mime-info>

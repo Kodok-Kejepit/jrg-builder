@@ -143,7 +143,7 @@
     },
     {
      "type": "paragraph",
-     "html": "Across this site, colours have fixed meanings. Once you know these four, you can tell how important a box is before reading it."
+     "html": "Each box starts with a coloured plus sign, and its colour means the same thing across this class. Once you know these four, you can tell how important a box is before reading it."
     },
     {
      "type": "keypoint",
@@ -194,7 +194,7 @@
        "Searches the whole content of the chapters"
       ],
       [
-       "Progress (left)",
+       "Progress (above the chapter list)",
        "Marks the chapters you have finished"
       ]
      ]
@@ -6810,7 +6810,7 @@
      "type": "keypoint",
      "subtype": "real",
      "title": "The full JRG documentation",
-     "html": "This page teaches the basics. For the full story of the whole language — the standard library, FFI, its four engines, and how to install it — open the official documentation at <a href=\"https://jrg-lang.org\" target=\"_blank\" rel=\"noopener\">jrg-lang.org</a>, and the source code at <a href=\"https://github.com/Olsyren/jrg\" target=\"_blank\" rel=\"noopener\">github.com/Olsyren/jrg</a>."
+     "html": "This page teaches the basics. For the full story of the whole language — the standard library, FFI, its six engines, and how to install it — open the official documentation at <a href=\"https://jrg-lang.org\" target=\"_blank\" rel=\"noopener\">jrg-lang.org</a>, and the source code at <a href=\"https://github.com/Olsyren/jrg\" target=\"_blank\" rel=\"noopener\">github.com/Olsyren/jrg</a>."
     },
     {
      "type": "reftitle",

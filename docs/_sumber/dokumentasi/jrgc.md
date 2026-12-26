@@ -69,7 +69,7 @@ jrgc program.jrg --apk app.apk                     # APK Android dari satu berka
 | `--strip`, `--no-gc-sections` | ukuran biner |
 
 Backend native belum menerima seluruh bahasa; yang belum ada ditolak dengan alasannya. Lihat
-[Empat mesin](mesin.html).
+[Enam mesin](mesin.html).
 
 ## Pesan galat
 

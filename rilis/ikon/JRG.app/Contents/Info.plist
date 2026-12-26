@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key><string>org.jrg-lang.berkas</string>
+	<key>CFBundleName</key><string>JRG</string>
+	<key>CFBundleExecutable</key><string>jrg</string>
+	<key>CFBundleIconFile</key><string>jrg</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>CFBundleShortVersionString</key><string>1.0</string>
+	<key>CFBundleVersion</key><string>1</string>
+	<key>LSUIElement</key><true/>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key><string>org.jrg-lang.jrg</string>
+			<key>UTTypeDescription</key><string>JRG</string>
+			<key>UTTypeIconFile</key><string>jrg</string>
+			<key>UTTypeConformsTo</key><array><string>public.source-code</string></array>
+			<key>UTTypeTagSpecification</key>
+			<dict><key>public.filename-extension</key><array><string>jrg</string></array></dict>
+		</dict>
+	</array>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key><string>JRG</string>
+			<key>CFBundleTypeRole</key><string>None</string>
+			<key>CFBundleTypeIconFile</key><string>jrg</string>
+			<key>LSHandlerRank</key><string>Owner</string>
+			<key>LSItemContentTypes</key><array><string>org.jrg-lang.jrg</string></array>
+		</dict>
+	</array>
+</dict>
+</plist>

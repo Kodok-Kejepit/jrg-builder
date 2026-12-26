@@ -69,13 +69,7 @@ jrgc program.jrg --apk app.apk                     # an Android APK from one fil
 | `--strip`, `--no-gc-sections` | binary size |
 
 The native backend does not accept the whole language yet; what is missing is refused with its reason. See
-[The engines](mesin.html).
-
-## WebAssembly (in progress)
-
-A fifth engine is being built: it compiles a JRG program to a WebAssembly module, through the same LLVM IR as
-`--emit-llvm`, so the program can run in a browser or under Node. It is not released yet; the
-[engines page](mesin.html) is where it will be announced.
+[Six engines](mesin.html).
 
 ## Error messages
 

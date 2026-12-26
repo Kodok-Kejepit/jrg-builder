@@ -99,7 +99,7 @@
     },
     {
      "type": "paragraph",
-     "html": "Kamu tidak perlu memasang apa pun. Tombol <strong>&gt;_</strong> di pojok kanan bawah membuka editor yang benar-benar menjalankan kode JRG, langsung di peramban ini."
+     "html": "Kamu tidak perlu memasang apa pun. Tiap contoh kode punya tombol <strong>Jalankan</strong> yang benar-benar menjalankan kode JRG, langsung di peramban ini, dan tombol <strong>Ubah</strong> untuk menyuntingnya dulu."
     },
     {
      "type": "heading",
@@ -131,7 +131,7 @@
       ],
       [
        "Cuma ingin satu jawaban cepat",
-       "<strong>Kotak cari</strong> di kiri atas",
+       "<strong>Kotak cari</strong> di atas",
        "Mencari sampai ke isi babnya, bukan cuma judul"
       ]
      ]
@@ -143,7 +143,7 @@
     },
     {
      "type": "paragraph",
-     "html": "Di seluruh situs ini warna punya arti tetap. Sekali kamu hafal empat ini, kamu tahu seberapa penting sebuah kotak tanpa membacanya dulu."
+     "html": "Tiap kotak diawali tanda tambah berwarna, dan warnanya punya arti tetap di seluruh kelas ini. Sekali kamu hafal empat ini, kamu tahu seberapa penting sebuah kotak tanpa membacanya dulu."
     },
     {
      "type": "keypoint",
@@ -182,19 +182,19 @@
      ],
      "rows": [
       [
-       "<strong>&gt;_</strong> (kanan bawah)",
-       "Editor JRG &mdash; tulis kode, klik Jalankan. Ada sepuluh contoh siap pakai."
+       "<strong>Jalankan</strong> (di contoh kode)",
+       "Menjalankan contohnya di perambanmu dan menampilkan keluarannya di bawahnya"
       ],
       [
-       "Kalkulator (kanan bawah)",
-       "Hitung cepat, dan ia menunjukkan cara menulis hitungan itu di JRG"
+       "<strong>Ubah</strong> (di contoh kode)",
+       "Membuat kodenya bisa diubah sebelum dijalankan"
       ],
       [
-       "Kotak cari (kiri atas)",
+       "Kotak cari (atas)",
        "Mencari ke seluruh isi bab"
       ],
       [
-       "Progress (kiri atas)",
+       "Progres (di atas daftar bab)",
        "Menandai bab yang sudah kamu selesaikan"
       ]
      ]
@@ -202,8 +202,8 @@
     {
      "type": "keypoint",
      "subtype": "tip",
-     "title": "Kalkulatornya ikut mengajar",
-     "html": "Coba hitung <code>7 &divide; 2</code> di kalkulator. Layarnya menjawab 3.5 &mdash; dan baris di bawahnya memberi tahu bahwa JRG menjawab <strong>3</strong>, karena membagi dua bilangan bulat menghasilkan bilangan bulat. Perbedaan semacam itu ditunjukkan, bukan disembunyikan."
+     "title": "Mesinnya ikut mengajar",
+     "html": "Coba jalankan <code>wok(7 / 2)</code>. Kalkulator menjawab 3.5 &mdash; JRG menjawab <strong>3</strong>, karena membagi dua bilangan bulat menghasilkan bilangan bulat. Perbedaan semacam itu ditunjukkan, bukan disembunyikan."
     },
     {
      "type": "heading",
@@ -2728,7 +2728,7 @@
       },
       {
        "kind": "step",
-       "html": "<span>3. Coba</span> di editor praktik di pojok kanan bawah halaman ini"
+       "html": "<span>3. Coba</span> lewat tombol <strong>Ubah</strong> dan <strong>Jalankan</strong> di atas contoh kodenya"
       }
      ]
     },
@@ -6806,7 +6806,7 @@
      "type": "keypoint",
      "subtype": "real",
      "title": "Dokumentasi lengkap JRG",
-     "html": "Halaman ini mengajarkan dasarnya. Untuk keterangan lengkap seluruh bahasa — pustaka standar, FFI, keempat mesin penjalannya, dan cara memasang — buka situs dokumentasi resminya di <a href=\"https://jrg-lang.org\" target=\"_blank\" rel=\"noopener\">jrg-lang.org</a>, dan kode sumbernya di <a href=\"https://github.com/Olsyren/jrg\" target=\"_blank\" rel=\"noopener\">github.com/Olsyren/jrg</a>."
+     "html": "Halaman ini mengajarkan dasarnya. Untuk keterangan lengkap seluruh bahasa — pustaka standar, FFI, keenam mesin penjalannya, dan cara memasang — buka situs dokumentasi resminya di <a href=\"https://jrg-lang.org\" target=\"_blank\" rel=\"noopener\">jrg-lang.org</a>, dan kode sumbernya di <a href=\"https://github.com/Olsyren/jrg\" target=\"_blank\" rel=\"noopener\">github.com/Olsyren/jrg</a>."
     },
     {
      "type": "reftitle",

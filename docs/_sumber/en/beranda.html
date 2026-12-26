@@ -1,108 +1,63 @@
-<section class="pahlawan">
-  <div>
-    <span class="label-versi">JRG {VERSI}</span>
-    <h1 class="judul-gambar"><img class="terang-saja" src="aset/hero.webp" fetchpriority="high" alt="JRG++, a programming language from Indonesia" width="550" height="142"><img class="gelap-saja" src="aset/hero-gelap.webp" fetchpriority="high" alt="JRG++, a programming language from Indonesia" width="550" height="142"></h1>
-    <ul class="ciri-kecil" aria-label="JRG at a glance">
-      <li>Diagnostics that teach</li>
-      <li>Four engines, one answer</li>
-      <li>No garbage collector</li>
-      <li>{BUILTIN} built-in functions</li>
-      <li>FFI to 12 languages</li>
-      <li>Ships to Android</li>
-    </ul>
-    <p class="lead">JawaRustGo++ (JRG) is a programming language whose error messages explain where the problem is and how
-    to get out of it. It is written in Rust, and its code looks like Rust and Go. One program runs through an
-    interpreter, a virtual machine, a JIT, or compiles to a native program, and the answer is the same everywhere.</p>
-    <div class="baris-tombol">
-      <a class="tombol" href="web_dokumentasi/pasang.html">Install JRG</a>
-      <a class="tombol biasa" href="web_dokumentasi/tur.html">Quick tour</a>
-      <a class="tombol biasa" href="matematika_x_jrg/index.html">Learn from zero</a>
-    </div>
-  </div>
-  <div>
-```jrg report.jrg
-struct Student { pub name: string, pub score: int }
+<section class="panggung">
+<div class="adegan" role="img" aria-label="The JRG++ logo as a building, its shadow moving with the sun">
+<video class="siang" muted loop playsinline preload="auto" src="aset/beranda/banner-siang.mp4" poster="aset/beranda/banner-siang.webp"></video><img class="malam" src="aset/beranda/banner-malam.webp" alt=""><img class="nyala" src="aset/beranda/banner-nyala.webp" alt="">
+</div>
+<div class="judul"><h1>A programming language that shows you the way out of an error.</h1><div class="baris-tombol">
+<a class="tombol" href="web_dokumentasi/pasang.html">Install JRG</a>
+<a class="tombol biasa" href="web_dokumentasi/tur.html">Quick tour</a>
+<a class="tombol biasa" href="matematika_x_jrg/index.html">Learn from zero</a>
+</div></div>
+</section>
+<section class="bagian-mesin">
+<div class="kepala-bagian"><h2>Six engines, one&nbsp;answer.</h2><p>An interpreter, a virtual machine, a JIT, native code, WebAssembly, and a kernel with no operating system. They all run differently. Run the same program through any of them and you get the same result.</p></div>
+<div class="patung" role="img" aria-label="Four different sculptures. When the sun reaches the right angle, all four cast the same plus-shaped shadow.">
+<picture><source media="(max-width:860px)" srcset="aset/beranda/mesin-hp-siang.webp"><img loading="lazy" class="p-siang" src="aset/beranda/mesin-siang.webp" alt=""></picture>
+<video class="p-video" data-besar="aset/beranda/mesin.mp4" data-kecil="aset/beranda/mesin-hp.mp4" muted playsinline preload="none"></video>
+<picture><source media="(max-width:860px)" srcset="aset/beranda/mesin-hp-malam.webp"><img loading="lazy" class="p-malam" src="aset/beranda/mesin-malam.webp" alt=""></picture>
+</div>
+<ol class="nama-mesin"><li><b>Interpreter</b><code>jrgc</code></li><li><b>Virtual machine</b><code>jrgc --vm</code></li><li><b>JIT</b><code>jrgc --jit</code></li><li><b>Native</b><code>jrgc --emit-llvm</code></li><li><b>WebAssembly</b><code>jrgc --emit-wasm</code></li><li><b>No OS</b><code>jrgc --bebas</code></li></ol>
+</section>
+<section class="bahasa">
+<div class="kepala-bagian"><h2>Other languages are one call&nbsp;away.</h2><p>Every call answers with a <code>Result</code>, because the library might not be installed, and that is an ordinary failure to handle.</p></div>
+<p class="awalan"><code>let scores = [92, 78, 85]</code></p>
+<ul class="tabel-bahasa"><li><span class="nm">C</span><code class="pg">strlen("JawaRustGo++")</code><code class="hs">Result::Ok(12)</code></li><li><span class="nm">Python</span><code class="pg">py::call("statistics", "mean", scores)</code><code class="hs">Result::Ok(85)</code></li><li><span class="nm">JavaScript</span><code class="pg">js::eval("[92, 78, 85].map(x =&gt; x + 5)")</code><code class="hs">Result::Ok([97, 83, 90])</code></li><li><span class="nm">PHP</span><code class="pg">php::call("max", scores)</code><code class="hs">Result::Ok(92)</code></li><li><span class="nm">Java</span><code class="pg">jvm::panggil_statis("java.lang.Math", "abs", "(I)I", [-17])</code><code class="hs">Result::Ok(17)</code></li></ul>
+<p class="juga">Also C++, Rust, Go, Lua, Kotlin, .NET, and WebAssembly.</p>
+</section>
+<section class="gudang">
+<div class="kepala-bagian"><h2>{BUILTIN} functions, already in the&nbsp;box.</h2><p>Text, files, time, JSON, regex, HTTP, SQLite, canvas, sound, and numerics. All of them are here. Try a name.</p></div>
+<div class="cari-baris"><label for="cari-fn">jrgc --cari</label><input id="cari-fn" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="json"><output for="cari-fn">{BUILTIN} functions</output></div>
+<div class="lautan" tabindex="0" aria-label="Function names"></div>
+</section>
+<section class="gelap-penuh"><div>
+<div class="kepala-bagian"><h2>Errors you can&nbsp;read.</h2><p>A message names where the problem is, what went wrong, and the way out. In English by default, and in Indonesian with <code>jrgm language id</code>.</p></div>
+<figure class="peraga"><figcaption><span>report.jrg</span><button type="button" class="ulang">Replay</button></figcaption><pre class="sumber"><code><span class="b"><span class="k-kunci">struct</span> <span class="k-tipe">Student</span> { <span class="k-kunci">pub</span> name: <span class="k-tipe">string</span>, <span class="k-kunci">pub</span> score: <span class="k-tipe">int</span> }
 
-pub fn main() {
-    let class = [
-        Student { name: "Ani", score: 92 },
-        Student { name: "Budi", score: 78 },
-        Student { name: "Citra", score: 85 },
+<span class="k-kunci">pub</span> <span class="k-kunci">fn</span> <span class="k-fn">main</span>() {
+    <span class="k-kunci">let</span> class = [
+        <span class="k-tipe">Student</span> { name: <span class="k-str">"Ani"</span>, score: 92 },
+        <span class="k-tipe">Student</span> { name: <span class="k-str">"Budi"</span>, score: 78 },
+        <span class="k-tipe">Student</span> { name: <span class="k-str">"Citra"</span>, score: 85 },
     ]
-    for _, s in class.filter(|s| s.score >= 80) {
-        wok("""${s.name} passed with ${s.score}""")
+    <span class="k-kunci">for</span> _, s <span class="k-kunci">in</span> class.<span class="k-fn">filter</span>(|s| s.score &gt;= 80) {
+        <span class="k-fn">wok</span>(<span class="k-str">"""${s.name} passed with ${s.score}"""</span>)
     }
-    let average = arr::sum(class.map(|s| s.score)) / len(class)
-    wok("class average:", average)
-}
-```
-```keluaran
-Ani passed with 92
+</span><span class="baris12">    <span class="k-fn">wok</span>(<span class="k-str">"last in class:"</span>, <span class="sasaran">class[<span class="indeks">-1</span>]</span>.name)</span>
+<span class="b">}</span></code></pre><div class="hasil">
+<div class="layar akhir"><pre><code><span class="perintah">$ jrgc report.jrg</span>
+<span class="jawab">Ani passed with 92
 Citra passed with 85
-class average: 85
-```
-  </div>
+last in class: Citra</span></code></pre><ol class="mesin" aria-label="Engines"><li><span>interpreter</span></li><li><span>vm</span></li><li><span>jit</span></li><li><span>native</span></li></ol></div>
+<div class="layar galat" aria-hidden="true"><pre><code><span class="perintah">$ <span class="ketik">jrgc report.jrg</span></span>
+<span class="r">Ani passed with 92</span>
+<span class="r">Citra passed with 85</span>
+<span class="r g">it hit a wall on line 12 while running. the explanation is below.</span>
+<span class="r g"><b>error:</b> index [3] is out of bounds — this array holds 3 elements (valid indices: 0..2, or <span class="petunjuk">-1..-3 counting from the end</span>)</span></code></pre></div>
+</div></figure>
+</div></section>
+<section class="pintu">
+<a href="web_dokumentasi/index.html"><span class="besar">Documentation</span><span class="ket">For people who already program: syntax, types, the library, tools, and how the engines work.</span><span class="tambah" aria-hidden="true"></span></a>
+<a href="matematika_x_jrg/index.html"><span class="besar">Matematika × JRG</span><span class="ket">For people who have never programmed: 32 chapters with quizzes and code you can run.</span><span class="tambah" aria-hidden="true"></span></a>
 </section>
-
-<section class="bagian-beranda">
-  <h2>Two ways in</h2>
-  <p>Pick the one you need. The bar at the top of every page moves you between them.</p>
-  <div class="kartu-kartu">
-    <a class="kartu" href="web_dokumentasi/index.html">
-      <h3>Documentation</h3>
-      <p>The language reference for people who already program: syntax, types, the library, tools, FFI, and how the engines work.</p>
-      <span class="lanjut">Open the docs →</span>
-    </a>
-    <a class="kartu" href="matematika_x_jrg/index.html">
-      <h3>Matematika × JRG</h3>
-      <p>A course from zero for people who have never programmed: 12 chapters of JRG basics and 20 chapters of math, with quizzes and code you can run right here. The course is in Indonesian.</p>
-      <span class="lanjut">Start learning →</span>
-    </a>
-  </div>
-</section>
-
-<section class="bagian-beranda">
-  <h2>Errors you can read</h2>
-  <p>A message names where the problem is, what went wrong, and the way out.</p>
-```sh
-$ jrgc prices.jrg
-kepentok di baris 2 waktu jalan. keterangannya di bawah.
-error: index [3] di luar batas — array ini isinya 3 elemen (index valid: 0..2, atau -1..-3 kalau mau hitung dari belakang)
- --> prices.jrg:2:5
-  |
-2 | wok(prices[3])
-  |     ^^^^^^^^^
-```
-  <p>Messages are in English by default ("index [3] is out of bounds — this array holds 3 elements; valid indices are
-  0..2, or -1..-3 counting from the end"), and in Indonesian with <code>jrgm language id</code>.</p>
-</section>
-
-<section class="bagian-beranda">
-  <h2>What is in the box</h2>
-  <p>What you get once JRG is installed.</p>
-  <div class="ciri">
-    <div><h3>Four engines, a fifth on the way</h3><p>An interpreter for trying things out, a faster bytecode VM (<code>--vm</code>), a JIT (<code>--jit</code>) that compiles hot code while it runs, and native compilation through LLVM (<code>--emit-llvm</code>). A fifth engine, WebAssembly, is being built so JRG programs run on the web.</p></div>
-    <div><h3>{BUILTIN} built-in functions</h3><p>Text, collections, files, time, JSON, regex, HTTP, SQLite, canvas, sound, and numerics. Search them with <code>jrgc --cari</code>.</p></div>
-    <div><h3>The std/ library</h3><p>37 modules (set, queue, heap, CSV, money, tables…) plus a 2D game engine, all written in JRG.</p></div>
-    <div><h3>Other languages</h3><p>Call C, C++, Rust, Go, Python, JavaScript, PHP, Lua, Java, Kotlin, .NET, and WebAssembly.</p></div>
-    <div><h3>Projects and packages</h3><p><code>jrgm</code> creates projects, manages dependencies through git, runs tests, formats, and checks code.</p></div>
-    <div><h3>All the way to your phone</h3><p>Package a program as an Android APK with <code>jrgm apk</code>. There is also JRG IDE, which runs on the phone.</p></div>
-  </div>
-</section>
-
-<section class="bagian-beranda">
-  <h2>Community</h2>
-  <p>News, releases, and announcements go out first on the official WhatsApp channel.</p>
-  <div class="kartu-kartu">
-    <a class="kartu" href="https://whatsapp.com/channel/0029Vb8hf0IJP218v3nO263U" rel="noopener">
-      <h3>JRG — Official Channel</h3>
-      <p>Follow the channel on WhatsApp to hear about new versions, new features, and the community as it grows.</p>
-      <span class="lanjut">Follow on WhatsApp →</span>
-    </a>
-    <a class="kartu" href="https://github.com/Olsyren/jrg">
-      <h3>GitHub</h3>
-      <p>The source code, the issue tracker, and the release downloads. Found a wrong result with no error? Report it there.</p>
-      <span class="lanjut">Open the repository →</span>
-    </a>
-  </div>
-</section>
+<section class="tutup"><div class="tutup-gbr" aria-hidden="true"><img loading="lazy" class="t-siang" src="aset/beranda/tutup-siang.webp" alt=""><img loading="lazy" class="t-malam" src="aset/beranda/tutup-padam.webp" alt=""><img loading="lazy" class="t-nyala" src="aset/beranda/tutup-malam.webp" alt=""></div>
+<div class="ajak"><h2>Write your first&nbsp;program.</h2><pre class="mulai"><code>jrgm new hello
+jrgm run</code></pre><div class="baris-tombol"><a class="tombol" href="web_dokumentasi/pasang.html">Install JRG</a></div><p><a href="{REPO}">GitHub</a> for the source, the issues, and the downloads. <a href="{WA}">WhatsApp channel</a> for news and new versions.</p></div></section>

@@ -1,17 +1,22 @@
 ---
-judul: Four engines
-ringkas: The interpreter, the bytecode VM, the JIT, and the LLVM backend, how all four are kept in agreement, and the fifth engine on the way.
+judul: Six engines
+ringkas: The interpreter, the bytecode VM, the JIT, native LLVM, WebAssembly, and a kernel with no operating system, and how they are all kept in agreement.
 ---
-All four engines share the same front end (lexer and parser), so their syntax and syntax-error messages are identical.
+All six engines share the same front end (lexer and parser), so their syntax and syntax-error messages are identical.
 They differ in how a program is run.
 
-| | Interpreter | VM | JIT | LLVM native |
-|---|---|---|---|---|
-| command | `jrgc f.jrg` | `jrgc f.jrg --vm` | `jrgc f.jrg --jit` | `jrgc f.jrg --emit-llvm` |
-| how it works | walks the syntax tree directly | translates to bytecode, then runs it | a VM that compiles the hot parts to machine code while running | translates to LLVM IR, which `clang` compiles to machine code |
-| language | all of it | all of it | all of it | every conformance file, not the whole library yet |
-| goroutines | OS threads | OS threads | OS threads | coroutines on one thread |
-| good for | trying things, scripts | programs that need more speed | heavy loops with no compile step | finished programs, standalone binaries, canvas APKs |
+| Command | Engine |
+|---|---|
+| `jrgc f.jrg` | **Interpreter**: walks the syntax tree directly. For trying things and scripts. |
+| `jrgc f.jrg --vm` | **VM**: translates to bytecode, then runs it. For programs that need more speed. |
+| `jrgc f.jrg --jit` | **JIT**: a VM that compiles the hot parts to machine code while running. For heavy loops. |
+| `jrgc f.jrg --emit-llvm` | **LLVM native**: translates to LLVM IR, which `clang` compiles to machine code. For finished programs, standalone binaries, and canvas APKs. |
+| `jrgc f.jrg --emit-wasm` | **WebAssembly**: the same LLVM IR, compiled to a WASI module that Node runs. |
+| `jrgc f.jrg --bebas` | **No OS**: the same LLVM IR, built into an x86_64 kernel that boots by itself. |
+
+The interpreter, the VM, and the JIT run the whole language, and their goroutines are OS threads. The three engines
+that go through LLVM share one code generator; they do not accept the whole library yet, and their goroutines are
+coroutines on one thread.
 
 ## One program, one meaning
 
@@ -23,14 +28,16 @@ This is guarded by tables of programs that are run on several engines at once, w
 
 | Table | Contents | Count |
 |---|---|---|
-| interpreter = VM | programs whose output must be identical | 617 |
-| rejected by both | programs both engines must reject with the right message | 365 |
-| interpreter = LLVM | programs whose output must be identical | 311 |
-| not yet on LLVM | programs LLVM refuses with a clear reason | 28 |
-| conformance | complete semantic test files | 11 of 11 on all three engines |
+| interpreter = VM | programs whose output must be identical | 705 |
+| rejected by both | programs both engines must reject with the right message | 469 |
+| interpreter = LLVM | programs whose output must be identical | 719 |
+| same failure | programs that must fail at run time with the same message on LLVM | 322 |
+| not yet on LLVM | programs LLVM refuses with a clear reason | 36 |
+| interpreter = no OS | programs booted in QEMU that must answer the same | 21 |
+| conformance | complete semantic test files, on every engine except no OS | 11 of 11 |
 
-These figures are from version 0.2.0; the whole test suite held 851 tests then. No program is known that runs on two
-engines and answers differently.
+These figures are from 26 December 2026; the whole test suite holds 1083 tests. One difference in answers is
+known: `arr::sum` over an empty `[]float` gives `0` in the interpreter and `0.0` on LLVM.
 
 ## Interpreter
 
@@ -67,13 +74,11 @@ Worth knowing:
 - Unsupported features are refused at compile time with their reason, never producing a wrong program. The list is in
   [Not done yet](batasan.html#backend-llvm).
 
-## WebAssembly (the fifth engine, in progress)
+## WebAssembly
 
-A fifth engine is being built: it compiles a JRG program into a WebAssembly module, so the same program runs in a
-browser or under Node without an interpreter shipped alongside it. It goes through the same LLVM IR as the native
-backend, aimed at the `wasm32` (WASI) target, so it inherits that backend's meaning, optimisations, and test tables: every
-program in the interpreter = LLVM table becomes a parity check for WebAssembly too. `jrgc --emit-wasm` is usable
-already; figures are in [Benchmark](benchmark.html).
+`--emit-wasm` compiles a JRG program into a WebAssembly (WASI) module and runs it with Node. It goes through the same
+LLVM IR as the native backend, so it inherits that backend's meaning and optimisations. This engine is still young: it
+needs `node`, `clang`, and wasi-sdk, and `jrgc` names whatever is missing. Figures are in [Benchmark](benchmark.html).
 
 This is different from the [Practice](../index.html) engine on this site, which runs the JRG bytecode VM compiled to
 WebAssembly, and from `wasm::`, which runs *other people's* `.wasm` modules from JRG.
