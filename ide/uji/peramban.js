@@ -54,6 +54,7 @@ proses.stderr.on('data', (d) => {
         await new Promise((r) => setTimeout(r, 250));
       }
       hasil.gagal = 'menunggu ' + apa;
+      hasil.layarGagal = await nilai("['#lembar', '#toast'].map((q) => q + ': ' + ((document.querySelector(q) || {}).innerText || '').slice(0, 300)).join(' | ')");
       hasil.galat = galat;
       akhiri(1, JSON.stringify(hasil));
     };
@@ -82,6 +83,11 @@ proses.stderr.on('data', (d) => {
     await sampai("document.querySelectorAll('#tab [role=tab]').length > 0", 'muat ulang');
     // Logo (0.8.2) termuat di kepala, ikon tab, dan tema "air" mengganti latar serta aksen.
     /* Bahasa baru tanpa ikon ketahuan di sini: namanya disebut. */
+    hasil.logoJrg = await nilai("Promise.all(['a.jrg', 'p/jrgm.toml'].map((n) => { var e = document.createElement('div'); e.innerHTML = IDE.ikonBerkas(n); var g = e.firstChild; return g.src ? fetch(g.src).then((r) => r.text()).then((t) => (/FF9038/.test(t) ? 'jingga' : /A9ACB1/.test(t) ? 'abu' : 'lain') + (/c2pa|metadata/i.test(t) ? '+metadata' : '')) : 'bukan gambar'; })).then((x) => x.join('|') + '|' + (IDE.ikonBerkas('Cargo.toml') === IDE.ikonBerkas('jrgm.toml')))");
+    // Bilah bawah HP: lima tab muat dan tidak menimpa apa pun, posisi kursor di kepala.
+    { const h = []; for (const w of [320, 360, 390]) { await kirim('Emulation.setDeviceMetricsOverride', { width: w, height: 800, deviceScaleFactor: 2, mobile: true }, sid); await new Promise((r) => setTimeout(r, 150));
+      h.push(await nilai("(() => { var n = document.querySelector('#bl-masalah-n'), h = n.hidden, t = n.textContent; n.hidden = false; n.textContent = '12'; var b = [...document.querySelectorAll('#bilah button')], ok = innerWidth === " + w + " && b.every((x, i) => x.scrollWidth <= x.clientWidth && x.getBoundingClientRect().right <= innerWidth + 0.5 && (!i || b[i - 1].getBoundingClientRect().right <= x.getBoundingClientRect().left + 0.5)); n.hidden = h; n.textContent = t; return ok; })()")); }
+      hasil.bilahSempit = h.join(',') + '|' + await nilai("(() => { var p = document.querySelector('#st-pos-k'), r = p.getBoundingClientRect(); return p.closest('.atas') !== null && r.width > 10 && /^\\d+:\\d+/.test(p.textContent); })()"); }
     hasil.ikonBerkas = await nilai("fetch('/api/info').then((r) => r.json()).then((d) => { var p = IDE.paket.daftar, e = [].concat.apply([], d.bahasa.map((b) => b.ekst).concat(Object.keys(p).map((k) => p[k].ekst))); return e.filter((x) => IDE.ikonBerkas('a.' + x) === IDE.ikon('berkas')).join(',') + '|' + (IDE.ikonBerkas('constructor') === IDE.ikon('berkas')) + '|' + e.length; })");
     hasil.logo = await nilai("(document.querySelector('.atas .judul img.logo').naturalWidth) + '|' + !!document.querySelector('link[rel=icon][href$=\"logo.png\"]') + '|' + (function () { var h = document.documentElement, l = h.getAttribute('data-tema'); h.setAttribute('data-tema', 'air'); var c = getComputedStyle(h), r = c.getPropertyValue('--bg').trim() + ' ' + c.getPropertyValue('--accent').trim(); h.setAttribute('data-tema', l); return r; })()");
     // Ikon dan logo (0.8.2): delapan bentuk tergambar, logo IDE diganti (blob, bertahan), PNG ke proyek mengisi [android] ikon.
@@ -390,6 +396,36 @@ proses.stderr.on('data', (d) => {
     /* Kutipnya memecah kata: yang ditunggu keluarannya, bukan gema baris yang diketik. */
     await perintahT('stty size; echo "ukuran"-ok', 'ukuran-ok', 'stty size');
     hasil.termUkuran = await nilai("(() => { var v = IDE.term.sesi()[0].vt, m = " + layar + ".match(/(\\d+) (\\d+)\\s*ukuran-ok/); return m ? (m[1] == v.baris && m[2] == v.kolom) + '|' + v.kolom : 'tidak ada: ' + " + layar + ".slice(-200); })()");
+    // Kursor yang bergerak tanpa tulisan (panah kanan bash UTF-8 = CSI C) tergambar di tempatnya; dulu tertinggal.
+    const V = "IDE.term.sesi()[0].vt", kolomGambar = "(() => { var k = document.querySelector('.t-layar:not([hidden]) .vkur'), n = 0; while (k && (k = k.previousSibling)) n += k.textContent.length; return n; })()";
+    const gerak = [];
+    for (const u of ['\\x1b[7G', '\\x1b[3C', '\\x1b[2D', '\\x1b[1;5H', '\\r']) { await nilai(V + ".tulis('" + u + "')"); await tunggu(60); gerak.push(await nilai(kolomGambar + " === " + V + ".x ? " + V + ".x : 'beda'")); }
+    hasil.termKursor = gerak.join(',');
+    // Papan ketik dibuka lalu ditutup, layar diputar bolak-balik: isinya utuh, layar tidak setengah kosong.
+    await perintahT("clear; i=0; while [ $i -lt 60 ]; do echo brs-$i; i=$((i+1)); done; echo $(printf 'P%.0s' $(seq 1 70))ujung; echo 'ge'ser", 'geser', 'isi untuk ubah ukuran');
+    const layarHp = async (w, h) => { await kirim('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: true }, sid); await tunggu(500); };
+    const isiT = 'IDE.term.teks()', isi0 = await nilai(isiT), kosongBawah = V + '.baris - 1 - ' + V + '.y';
+    await layarHp(390, 430); await layarHp(390, 800);
+    hasil.termUbah = (await nilai(isiT) === isi0) + '|' + await nilai(kosongBawah);
+    await layarHp(250, 800); await layarHp(800, 390); await layarHp(390, 800);
+    hasil.termUbah += '|' + await nilai('/P{70}ujung/.test(' + isiT + ')');
+    // PgUp di prompt menggulir riwayat.
+    await tekanKunci('PGUP'); await tunggu(120);
+    hasil.termGulir = await nilai("(() => { var e = document.querySelector('.t-layar:not([hidden])'); return e.scrollHeight - e.scrollTop - e.clientHeight > 100; })()") + '';
+    await tekanKunci('PGDN'); await tunggu(120);
+    // Bilah Salin: tidak menutupi pilihan, bisa digeser, dan tempatnya diingat.
+    const jari = (t, x, y) => kirim('Input.dispatchTouchEvent', { type: t, touchPoints: t === 'touchEnd' ? [] : [{ x, y }] }, sid);
+    const bilah = async () => JSON.parse(await nilai("(() => { var b = document.querySelector('.t-pilihbar').getBoundingClientRect(), i = document.querySelector('.t-sorot i').getBoundingClientRect(); return JSON.stringify([b.left, b.top, b.bottom, i.top, i.bottom]); })()"));
+    const bebas = (b) => b[2] <= b[3] || b[1] >= b[4], tahan = async (y) => { await jari('touchStart', 30, y); await tunggu(620); await jari('touchEnd'); await tunggu(150); };
+    await tahan(70); const b1 = await bilah();
+    await jari('touchStart', b1[0] + 60, b1[1] + 20); for (let i = 1; i < 6; i++) await jari('touchMove', b1[0] + 60, b1[1] + 20 + i * 50); await jari('touchEnd'); await tunggu(150);
+    const b2 = await bilah(); await nilai("document.querySelector('[data-p=tutup]').click()"); await tunggu(400);
+    await tahan(130); const b3 = await bilah();
+    hasil.termBilah = [bebas(b1), Math.round(b2[1] - b1[1]) === 250, Math.abs(b3[1] - b2[1]) < 2, bebas(b3)].join('|');
+    // Tempel di aplikasi Android: isinya datang sebagai peristiwa dari JRGLatar, tanpa lembar tempel manual.
+    await nilai("window.JRGLatar = { latar() {}, mintaKlip() { setTimeout(() => window.dispatchEvent(new CustomEvent('jrg-klip', { detail: 'echo kl\"\"ip-$((5*5))' })), 20); } }; document.querySelector('[data-p=tempel]').click()");
+    await tunggu(300); await enter(); await sampai(layar + ".indexOf('klip-25') >= 0", 'tempel lewat JRGLatar');
+    hasil.termKlip = await nilai("delete window.JRGLatar; !document.querySelector('.lembar.is-on') + ''");
     await perintahT("printf '\\xe6\\xbc\\xa2X\\n'", '漢X', 'huruf lebar');
     hasil.termLebar = await nilai("[...document.querySelectorAll('.t-layar:not([hidden]) .vw2')].some((e) => e.textContent === '漢') + ''");
     // 1.0.0 — kursor tetap berkedip, tapi lewat kelas dari pengatur waktu (2 kali per detik), bukan animasi CSS yang

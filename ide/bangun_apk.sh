@@ -40,6 +40,7 @@ ndk_termux() {
 }
 ndk_termux
 # d8, apksigner, dan lld di SDK berbaris `#!/bin/bash`, yang juga tidak ada di Termux: SDK bayangan dengan bash Termux.
+# Versinya diberi `.1`: untuk versi yang sama, `jrgm apk` memilih ~/Android/Sdk di atas ANDROID_HOME (laporan-jrg #38).
 sdk_termux() {
   [ -n "${PREFIX:-}" ] && [ -x "$PREFIX/bin/bash" ] && [ ! -e /bin/bash ] || return 0
   asli="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
@@ -47,8 +48,8 @@ sdk_termux() {
   b="$IDE/target/sdk-termux"; rm -rf "$b"
   cermin_dir "$asli" "$b"; rm "$b/build-tools"; cermin_dir "$asli/build-tools" "$b/build-tools"
   for v in "$asli"/build-tools/*/; do
-    v=$(basename "$v"); rm "$b/build-tools/$v"; cermin_dir "$asli/build-tools/$v" "$b/build-tools/$v"
-    for f in "$b/build-tools/$v"/*; do
+    v=$(basename "$v"); rm "$b/build-tools/$v"; cermin_dir "$asli/build-tools/$v" "$b/build-tools/$v.1"
+    for f in "$b/build-tools/$v.1"/*; do
       [ -f "$f" ] && head -c 11 "$f" | grep -q '^#!/bin/bash' || continue
       asal=$(readlink "$f"); rm "$f"; sed "1s|^#!/bin/bash|#!$PREFIX/bin/bash|" "$asal" > "$f"; chmod 755 "$f"
     done

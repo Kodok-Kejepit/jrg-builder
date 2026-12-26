@@ -104,7 +104,7 @@
     doc: 'doc', docx: 'doc', odt: 'doc', rtf: 'doc', xls: 'xls', xlsx: 'xls', ods: 'xls', ppt: 'ppt', pptx: 'ppt', odp: 'ppt', gradle: 'atur', keystore: 'kunci', jks: 'kunci', pem: 'kunci'
   };
   var NAMA = { dockerfile: 'docker', makefile: 'atur', 'cmakelists.txt': 'atur', '.gitignore': 'git', '.gitattributes': 'git', '.gitmodules': 'git',
-    'jrgm.toml': 'atur', 'cargo.lock': 'kunci', 'package.json': 'js', 'license': 'teks', readme: 'md' };
+    'cargo.lock': 'kunci', 'package.json': 'js', 'license': 'teks', readme: 'md' };
   function svg(isi, kelas) {
     return '<svg class="ik ikb' + (kelas ? ' ' + kelas : '') + '" viewBox="0 0 24 24" aria-hidden="true">' + isi + '</svg>';
   }
@@ -113,7 +113,9 @@
   /* `nama`: nama atau jalur berkas. Jenis yang tidak dikenal memakai ikon garis biasa. */
   IDE.ikonBerkas = function (nama) {
     var dasar = String(nama || '').split('/').pop(), kecil = dasar.toLowerCase(), m = /\.([a-z0-9+]+)$/.exec(kecil), e = m ? m[1] : '';
-    if (e === 'jrg') return '<img class="ik ik-jrg" src="/web/aset/berkas-jrg.png" alt="">';
+    /* Dua logo milik JRG, sama dengan yang dipasang pemasang JRG di pengelola berkas komputer. */
+    if (e === 'jrg') return '<img class="ik ik-jrg" src="/web/aset/berkas-jrg.svg" alt="">';
+    if (kecil === 'jrgm.toml') return '<img class="ik ik-jrg" src="/web/aset/berkas-jrgm-toml.svg" alt="">';
     var k = ambil(NAMA, kecil) || ambil(NAMA, kecil.replace(/\.[a-z0-9]+$/, '')) || ambil(EKST, e);
     return k ? svg(G[k]) : IDE.ikon('berkas');
   };

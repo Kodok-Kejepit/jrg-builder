@@ -89,8 +89,15 @@ Panel Konsol adalah terminal sungguhan: tiap sesi satu shell (mksh di Android, b
   tetikus, bracketed paste, OSC 7 dan 52.
 - Baris tombol seperti Termux (ESC, CTRL, ALT, panah, Fn), dan tata letaknya bisa diganti.
 - Perintah IDE di shell: `buka <berkas>`, `pasang`/`copot <bahasa>`, `penyimpanan`, `setup-storage`.
-- Tekan lama di layar membuka mode pilih seperti Termux: dua gagang yang bisa digeser, lalu Salin, Pilih semua, atau
-  Tempel. Barisnya dipotret saat mode dimulai, jadi pilihan tidak hilang walau program terus menulis.
+- Tekan lama di layar membuka mode pilih seperti Termux: dua gagang yang bisa digeser, lalu Salin, Semua, atau Tempel.
+  Barisnya dipotret saat mode dimulai, jadi pilihan tidak hilang walau program terus menulis.
+- Bilah Salin/Semua/Tempel tidak menutupi pilihan: ia duduk di atas atau di bawahnya, dan bisa digeser lewat pegangannya.
+  Tempat geseran diingat; ketuk dua kali pegangannya untuk kembali otomatis.
+- PgUp/PgDn dari baris tombol menggulir riwayat di prompt, dan dikirim ke program kalau layar alternatif aktif (`less`, `vi`).
+- Tempel di APK membaca papan klip lewat `JRGLatar.mintaKlip` (WebView menolak `clipboard.readText`); isinya datang sebagai
+  peristiwa `jrg-klip` di bingkai utama saja. Kalau tidak menjawab dalam 1,5 dtk, lembar tempel manual dibuka.
+- Lebar berubah (putar layar, ukuran huruf): layar dan riwayat dibungkus ulang, kecuali baris yang sedang diketik, karena
+  shell menggambarnya lagi sendiri. Tinggi berubah (papan ketik): baris kosong dibuang dulu, riwayat ditarik balik saat meninggi.
 
 ## Bahasa
 

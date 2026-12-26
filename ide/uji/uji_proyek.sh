@@ -25,7 +25,7 @@ if command -v cc >/dev/null; then
   cek "$(case "$h" in *'1 + 2 = 3'*'"sukses":true'*) echo 1;; esac)" "proyek C dijalankan tanpa uji di tests/ ($id)"
   # Biner disimpan per sidik sumber: jalan ulang tanpa kompilasi, berkas proyek lain yang berubah ikut terlihat.
   jalan() { id=$(post /api/mulai '{"nama":"kalku/src/main.c","akar":"kalku","masukan":"","mesin":"interp","mode":"","argumen":[]}' | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
-    h=""; while :; do x=$(post /api/baca "{\"id\":$id,\"tunggu\":15000}"); h="$h$x"; case "$x" in *'"selesai":true'*) break;; esac; done; echo "$h"; }
+    h=""; while [ -n "$id" ]; do x=$(post /api/baca "{\"id\":$id,\"tunggu\":15000}"); h="$h$x"; case "$x" in *'"selesai":true'*) break;; esac; done; echo "$h"; }
   t=$(jalan); n1=$(ls "$d/.cache/jrg-ide/kompilasi" | wc -l)
   sed -i 's/return a + b/return a * b + 100/' "$d/jrg-ide/kalku/src/hitung.c"; u2=$(jalan); n2=$(ls "$d/.cache/jrg-ide/kompilasi" | wc -l)
   cek "$(case "$t$u2" in *'1 + 2 = 3'*'1 + 2 = 102'*) [ "$n1" = 1 ] && [ "$n2" = 2 ] && echo 1;; esac)" "biner C disimpan per sidik; berkas proyek yang berubah dikompilasi ulang ($n1 $n2)"

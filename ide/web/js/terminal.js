@@ -91,6 +91,7 @@
         else if (dekat) s.bawah = true;
         else if (el.scrollTop < (s.posGulir || 0) - 2) s.bawah = false;
         if (T.sesi[T.aktif] === s) $('#t-kebawah').hidden = s.bawah !== false;
+        if (P2.s === s && !P2.seret) letakkanBar();
       }, { passive: true });
       el.addEventListener('click', function (e) { ketuk(s, e); });
       el.addEventListener('wheel', function (e) { roda(s, e); }, { passive: false });
@@ -404,12 +405,24 @@
       if (k === 'KBD') { if (document.activeElement === masuk) masuk.blur(); else fokus(); return; }
       if (k === 'PASTE') { tempel(); return; }
       var m = pakaiMod();
+      if ((k === 'PGUP' || k === 'PGDN') && !m.ctrl && !m.alt && !m.shift && !m.fn && gulirHalaman(k === 'PGUP')) return;
       if (NAMA_KEY[k]) { tombol(NAMA_KEY[k], m); return; }
       if (/^F([1-9]|1[0-2])$/.test(k)) { tombol(k, m); return; }
       if (k === 'SPACE') k = ' ';
       var s = sesiAktif();
       if (!s) return;
       if (m.ctrl || m.alt || m.fn) tombol(k, m); else kirim(s, k);
+    }
+    /* PgUp/PgDn di prompt tidak berarti apa-apa bagi shell, jadi menggulir riwayat; di less, vi, nano (layar alternatif atau
+       kunci aplikasi) dan kalau tidak ada lagi yang bisa digulir, tombolnya dikirim ke program. */
+    function gulirHalaman(naik) {
+      var s = sesiAktif(), v = s && s.vt;
+      if (!v || v.buf !== v.utama || v.mode.kursorApl || v.mode.tetikus) return false;
+      var el = s.el, sisa = naik ? el.scrollTop : el.scrollHeight - el.scrollTop - el.clientHeight;
+      if (sisa < 3) return false;
+      if (naik) s.bawah = false;
+      el.scrollTop += (naik ? -1 : 1) * Math.max(v.tinggiSel || 16, el.clientHeight - 2 * (v.tinggiSel || 16));
+      return true;
     }
     (function () {
       var tekan = null, ulang = 0, tunda = 0;
@@ -545,11 +558,13 @@
       var s = sesiAktif();
       if (!s || s.el.hidden || !s.el.clientWidth) return;
       var u = s.vt.ukurSel();
+      if (P2.s && u.kolom !== s.vt.kolom) pilihSelesai();
       if (s.vt.ubahUkuran(u.kolom, u.baris) || segera) {
         clearTimeout(timerKirimUkur);
         var kirimUkur = function () { if (!s.selesai) o.api('/api/pty/ukuran', { id: s.id, kolom: s.vt.kolom, baris: s.vt.baris }).catch(function () {}); };
         if (segera) kirimUkur(); else timerKirimUkur = setTimeout(kirimUkur, 150);
       }
+      letakkanBar();
     }
     function setHuruf(h, sementara) {
       o.atur.tHuruf = h;
@@ -563,16 +578,17 @@
     /* ---------- salin, tempel, bel ---------- */
     function salinTeks(t) {
       if (!t) return;
-      var jadi = function () { IDE.toast('Tersalin'); };
-      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(jadi, function () { salinCadangan(t); jadi(); });
-      else { salinCadangan(t); jadi(); }
+      var kabar = function (ya) { IDE.toast(ya ? 'Tersalin' : 'Tidak bisa menyalin: papan klip ditolak sistem'); };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(function () { kabar(true); }, function () { kabar(salinCadangan(t)); });
+      else kabar(salinCadangan(t));
     }
     function salinCadangan(t) {
-      var ta = document.createElement('textarea');
+      var ta = document.createElement('textarea'), ya = false;
       ta.value = t; ta.style.position = 'fixed'; ta.style.opacity = '0';
       document.body.appendChild(ta); ta.select();
-      try { document.execCommand('copy'); } catch (e) { /* tidak didukung */ }
+      try { ya = document.execCommand('copy'); } catch (e) { /* tidak didukung */ }
       ta.remove();
+      return ya;
     }
     function salinPilihan() {
       if (P2.s) { salinTeks(pilihTeks()); pilihSelesai(); return; }
@@ -595,7 +611,9 @@
       var c = pilihSel(cx, cy), b = P2.baris[c.y], a = c.x, z = c.x;
       if (b) {
         var huruf = function (i) { return i >= 0 && i < b.c.length && b.c[i] !== ' ' && b.c[i] !== ''; };
-        if (huruf(c.x)) { while (huruf(a - 1)) a--; while (huruf(z + 1)) z++; }
+        /* Jari jatuh di spasi: kata terdekat (paling jauh tiga sel) yang dipilih, bukan satu spasi. */
+        for (var dk = 1; dk <= 3 && !huruf(a); dk++) { if (huruf(c.x - dk)) a = z = c.x - dk; else if (huruf(c.x + dk)) a = z = c.x + dk; }
+        if (huruf(a)) { while (huruf(a - 1)) a--; while (huruf(z + 1)) z++; }
       }
       P2.a = { y: c.y, x: a }; P2.b = { y: c.y, x: z };
       if (!P2.lapis) buatPilih();
@@ -611,11 +629,13 @@
       P2.g1 = document.createElement('div'); P2.g1.className = 't-gagang awal';
       P2.g2 = document.createElement('div'); P2.g2.className = 't-gagang akhir';
       P2.bar = document.createElement('div'); P2.bar.className = 't-pilihbar';
-      P2.bar.innerHTML = '<button data-p="salin">Salin</button><button data-p="semua">Pilih semua</button><button data-p="tempel">Tempel</button>' +
+      P2.bar.innerHTML = '<span class="pg" aria-hidden="true"></span><button data-p="salin">Salin</button><button data-p="semua">Semua</button><button data-p="tempel">Tempel</button>' +
         '<button data-p="tutup" aria-label="Selesai">✕</button>';
+      P2.salin = P2.bar.querySelector('[data-p=salin]');
+      geserBar();
       P2.bar.addEventListener('click', function (e) {
         var b = e.target.closest('button');
-        if (!b) return;
+        if (!b || P2.geser) return;
         var p = b.getAttribute('data-p');
         if (p === 'salin') { salinTeks(pilihTeks()); pilihSelesai(); }
         else if (p === 'semua') {
@@ -627,7 +647,7 @@
         else pilihSelesai();
       });
       [P2.g1, P2.g2].forEach(function (g) {
-        g.addEventListener('touchstart', function (e) { e.stopPropagation(); clearTimeout(P2.timer); P2.seret = g; }, { passive: true });
+        g.addEventListener('touchstart', function (e) { e.stopPropagation(); clearTimeout(P2.timer); P2.seret = g; P2.bar.classList.add('sembunyi'); }, { passive: true });
         g.addEventListener('touchmove', function (e) {
           if (P2.seret !== g || !P2.s) return;
           e.preventDefault(); e.stopPropagation();
@@ -638,8 +658,59 @@
           if (g === P2.g1) P2.a = c; else P2.b = c;
           pilihGambar();
         }, { passive: false });
-        g.addEventListener('touchend', function (e) { e.stopPropagation(); P2.seret = null; });
+        ['touchend', 'touchcancel'].forEach(function (n) {
+          g.addEventListener(n, function (e) { e.stopPropagation(); P2.seret = null; P2.bar.classList.remove('sembunyi'); letakkanBar(); });
+        });
       });
+    }
+    /* Bilah Salin digeser dari bagian mana pun; tempat terakhirnya diingat (`tBar`, bagian dari ruang yang tersisa). Ketuk dua
+       kali di pegangannya mengembalikannya ke tempat otomatis. Sentuhannya tidak diteruskan ke layar terminal. */
+    function geserBar() {
+      var bar = P2.bar, g = null, ketukLalu = 0;
+      ['touchstart', 'touchmove'].forEach(function (n) { bar.addEventListener(n, function (e) { e.stopPropagation(); }, { passive: true }); });
+      bar.addEventListener('pointerdown', function (e) {
+        P2.geser = false;
+        g = { x: e.clientX, y: e.clientY, l: bar.offsetLeft, t: bar.offsetTop, id: e.pointerId };
+      });
+      bar.addEventListener('pointermove', function (e) {
+        if (!g || e.pointerId !== g.id) return;
+        var dx = e.clientX - g.x, dy = e.clientY - g.y;
+        if (!P2.geser && Math.abs(dx) + Math.abs(dy) < 8) return;
+        if (!P2.geser) { P2.geser = true; bar.classList.add('digeser'); try { bar.setPointerCapture(g.id); } catch (x) { /* jari sudah lepas */ } }
+        taruhBar(g.l + dx, g.t + dy);
+      });
+      function lepas(e) {
+        if (!g) return;
+        g = null; bar.classList.remove('digeser');
+        if (P2.geser) {
+          var lx = wadah.clientWidth - bar.offsetWidth, ly = wadah.clientHeight - bar.offsetHeight;
+          o.atur.tBar = [lx > 0 ? bar.offsetLeft / lx : 0, ly > 0 ? bar.offsetTop / ly : 0]; o.simpanAtur();
+          setTimeout(function () { P2.geser = false; }, 0);
+        } else if (e.type === 'pointerup' && e.target.closest && e.target.closest('.pg')) {
+          var kini = Date.now();
+          if (kini - ketukLalu < 400) { o.atur.tBar = null; o.simpanAtur(); letakkanBar(); }
+          ketukLalu = kini;
+        }
+      }
+      bar.addEventListener('pointerup', lepas); bar.addEventListener('pointercancel', lepas);
+    }
+    function taruhBar(l, t) {
+      var b = P2.bar;
+      b.style.left = Math.max(0, Math.min(wadah.clientWidth - b.offsetWidth, l)) + 'px';
+      b.style.top = Math.max(0, Math.min(wadah.clientHeight - b.offsetHeight, t)) + 'px';
+    }
+    /* Tempat bilah: geseran pemakai, kecuali menutupi pilihannya; selain itu tepat di atas pilihan, atau di bawah gagangnya,
+       atau (pilihan sepanjang layar) di tepi bawah. */
+    function letakkanBar() {
+      if (!P2.s || P2.geser) return;
+      var u = pilihUrut(), h = P2.s.vt.tinggiSel || 16, gulir = P2.s.el.scrollTop, bar = P2.bar, tb = bar.offsetHeight, tw = wadah.clientHeight;
+      var atas = P2.pad + u[0].y * h - gulir, bawah = P2.pad + (u[1].y + 1) * h - gulir + 24, p = o.atur.tBar;
+      if (Array.isArray(p)) {
+        var y = p[1] * (tw - tb);
+        if (y + tb <= atas || y >= bawah) { taruhBar(p[0] * (wadah.clientWidth - bar.offsetWidth), y); return; }
+      }
+      var ty = atas - tb - 8 >= 0 ? atas - tb - 8 : bawah + 4 + tb <= tw ? bawah + 4 : tw - tb - 8;
+      taruhBar((wadah.clientWidth - bar.offsetWidth) / 2, Math.min(ty, tw - tb - 8));
     }
     function pilihSel(cx, cy) {
       var el = P2.s.el, vt = P2.s.vt, r = el.getBoundingClientRect();
@@ -667,7 +738,8 @@
       P2.g1.style.top = (P2.pad + (a.y + 1) * h) + 'px'; P2.g1.style.left = (P2.padKiri + a.x * w) + 'px';
       P2.g2.style.top = (P2.pad + (b.y + 1) * h) + 'px'; P2.g2.style.left = (P2.padKiri + (b.x + 1) * w) + 'px';
       var n = pilihTeks().length;
-      P2.bar.firstChild.textContent = n ? 'Salin (' + n + ')' : 'Salin';
+      P2.salin.textContent = n ? 'Salin (' + n + ')' : 'Salin';
+      if (!P2.seret) letakkanBar();
     }
     /* Teks pilihan: baris yang dibungkus terminal disambung tanpa baris baru, spasi ekor dibuang. */
     function pilihTeks() {
@@ -686,7 +758,19 @@
       P2.s = null;
       [P2.lapis, P2.g1, P2.g2, P2.bar].forEach(function (e) { if (e && e.parentNode) e.parentNode.removeChild(e); });
     }
+    /* WebView Android menolak membaca papan klip, jadi di aplikasi teksnya diminta ke `JRGLatar`. Jawabannya datang sebagai
+       peristiwa di halaman utama saja: pratinjau halaman pemakai (iframe) tidak pernah menerimanya. */
     function tempel() {
+      if (window.JRGLatar && JRGLatar.mintaKlip) {
+        var habis = setTimeout(function () { window.removeEventListener('jrg-klip', dengar); lembarTempel(); }, 1500);
+        var dengar = function (e) {
+          window.removeEventListener('jrg-klip', dengar); clearTimeout(habis);
+          if (e.detail) { teksMasuk(String(e.detail), true); fokus(); } else IDE.toast('Papan klip kosong');
+        };
+        window.addEventListener('jrg-klip', dengar);
+        try { JRGLatar.mintaKlip(); } catch (x) { window.removeEventListener('jrg-klip', dengar); clearTimeout(habis); lembarTempel(); }
+        return;
+      }
       if (navigator.clipboard && navigator.clipboard.readText) {
         navigator.clipboard.readText().then(function (t) { if (t) { teksMasuk(t, true); fokus(); } else lembarTempel(); }, lembarTempel);
       } else lembarTempel();

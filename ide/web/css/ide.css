@@ -23,6 +23,10 @@ input, textarea { font: inherit; color: inherit; }
 .atas .judul .jt { display: block; min-width: 0; }
 .atas .judul b { display: block; font: 600 var(--fs-md)/1.2 var(--font-display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .atas .judul span { display: block; font-size: var(--fs-2xs); color: var(--ink-3); }
+.atas .judul .jk { display: flex; gap: 6px; white-space: nowrap; }
+#j-ket { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#st-pos-k { flex: none; font-family: var(--font-mono); }
+#st-pos-k:not(:empty)::before { content: '·'; margin-right: 6px; }
 .tb {
   width: 42px; height: 42px; display: grid; place-items: center; border-radius: var(--r-sm); color: var(--ink-2);
 }
@@ -317,9 +321,16 @@ pre.beda i { display: inline-block; min-width: 4ch; margin-right: 1ch; color: va
 .bd-lewat { color: var(--ink-3); text-align: center; font-style: italic; }
 .bd-plus-t { color: var(--good); } .bd-min-t { color: var(--bad); }
 
-/* Layar sempit: posisi kursor ringkas (`12:5`), dan bahasa berkas sudah ada di kepala. */
-#st-pos-k { display: none; }
-@media (max-width: 600px) { #st-pos, #st-bhs { display: none; } #st-pos-k { display: inline; } .bilah button { padding: 0 9px; } .bilah .st { padding: 0 6px; gap: 6px; } }
+/* Layar sempit: posisi kursor ringkas (`12:5`) pindah ke kepala di samping bahasanya, dan lima tab berbagi seluruh lebar
+   bilah. Dulu posisinya di ujung bilah dan tertutup tab AI. Di layar tersempit ikon tab disembunyikan, bukan tulisannya. */
+@media (min-width: 601px) { .atas .judul #st-pos-k { display: none; } }
+@media (max-width: 600px) {
+  #st-pos, #st-bhs { display: none; }
+  .bilah button { flex: 1 1 auto; min-width: 0; justify-content: center; padding: 0 5px; gap: 5px; }
+  .bilah .st { flex: none; padding: 0; }
+  .bilah .st .titik { margin: 0 8px 0 2px; }
+}
+@media (max-width: 345px) { .bilah button { padding: 0 3px; } .bilah button .ik { display: none; } }
 /* Jari: bilah bawah dan × tab dibesarkan; daerah sentuh × melebar lewat ::after tanpa mengubah rupanya. */
 @media (pointer: coarse) {
   .bilah { height: calc(42px + var(--safe-b)); }

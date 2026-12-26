@@ -66,7 +66,7 @@
     $('#app').innerHTML =
       '<header class="atas">' +
         '<button class="tb" id="tb-menu" aria-label="Daftar berkas">' + ikon('menu') + '</button>' +
-        '<button class="judul" id="j-judul" title="Buka cepat (Ctrl+P)"><img class="logo" src="' + IDE.logo.url() + '" alt=""><span class="jt"><b id="j-nama">' + esc(IDE.namaApl) + '</b><span id="j-ket"></span></span></button>' +
+        '<button class="judul" id="j-judul" title="Buka cepat (Ctrl+P)"><img class="logo" src="' + IDE.logo.url() + '" alt=""><span class="jt"><b id="j-nama">' + esc(IDE.namaApl) + '</b><span class="jk"><span id="j-ket"></span><span id="st-pos-k"></span></span></span></button>' +
         '<button class="tb" id="tb-cari" aria-label="Kamus fungsi">' + ikon('buku') + '</button>' +
         '<button class="tb" id="tb-lain" aria-label="Lainnya">' + ikon('lain') + '</button>' +
         '<button class="tb tb-jalan" id="tb-jalan" aria-label="Jalankan" title="Jalankan">' + ikon('jalan') + '</button>' +
@@ -111,7 +111,7 @@
         '<button data-alat="masalah" aria-pressed="false">' + ikon('masalah') + 'Masalah<span class="hitung" id="bl-masalah-n" hidden></span></button>' +
         '<button id="bl-cari">' + ikon('cari') + 'Cari</button>' +
         '<button data-alat="ai" aria-pressed="false">' + ikon('ai') + 'AI</button>' +
-        '<span class="st"><span class="titik" id="st-jalan" hidden></span><span id="st-pos"></span><span id="st-pos-k"></span><span id="st-bhs"></span></span>' +
+        '<span class="st"><span class="titik" id="st-jalan" hidden></span><span id="st-pos"></span><span id="st-bhs"></span></span>' +
       '</footer>' +
       '<div class="tirai untuk-laci" id="tirai-laci"></div><div class="tirai" id="tirai"></div>' +
       '<div class="lembar" id="lembar" role="dialog" aria-modal="true"></div>' +

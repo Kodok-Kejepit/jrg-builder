@@ -110,6 +110,20 @@
     return s.replace(/\s+$/, '');
   };
 
+  function kosongB(b) {
+    for (var i = 0; i < b.c.length; i++) if (b.c[i] !== ' ' || b.a[i] !== 0) return false;
+    return true;
+  }
+
+  /* Salinan baris di lebar lain, tanpa dibungkus ulang; huruf lebar yang terbelah di tepi jadi spasi. */
+  function potongB(b, kolom) {
+    var r = new Baris(kolom, 0), n = Math.min(kolom, b.c.length);
+    for (var i = 0; i < n; i++) { r.c[i] = b.c[i]; r.a[i] = b.a[i]; }
+    if (n < b.c.length && b.c[n] === '') r.c[n - 1] = ' ';
+    r.w = b.w;
+    return r;
+  }
+
   function esc1(ch) { return ch === '<' ? '&lt;' : ch === '&' ? '&amp;' : ch === '>' ? '&gt;' : ch; }
 
   /* Satu layar terminal. `o`: { kirim(teks), judul(t), osc(kode, isi), bel(), ubahUkuran() }. */
@@ -137,7 +151,7 @@
     this.tab = {}; for (var i = 8; i < 500; i += 8) this.tab[i] = true;
     this.keadaan = 0; this.param = ''; this.antara = ''; this.oscIsi = '';
     this.gayaKursor = 0;
-    if (!awal) { this.sb = []; this.sbHapus = true; }
+    if (!awal) this.kosongSb();
     this.kotorSemua();
   };
   Vt.prototype.layarBaru = function () {
@@ -179,21 +193,14 @@
 
   Vt.prototype.ubahUkuran = function (kolom, baris) {
     if (kolom === this.kolom && baris === this.baris) return false;
-    var self = this;
-    [this.utama, this.alt].forEach(function (buf) {
-      if (!buf) return;
-      for (var i = 0; i < buf.length; i++) {
-        var b = buf[i];
-        while (b.c.length < kolom) { b.c.push(' '); b.a.push(0); }
-        if (b.c.length > kolom) { b.c.length = kolom; b.a.length = kolom; if (b.c[kolom - 1] === '' ) b.c[kolom - 1] = ' '; }
-      }
-      /* Layar memendek: baris teratas (di atas kursor) pindah ke scrollback, seperti xterm. */
-      while (buf.length > baris) {
-        if (buf === self.utama && self.y > 0 && self.buf === self.utama) { self.dorongSb(buf.shift()); self.y--; }
-        else buf.pop();
-      }
-      while (buf.length < baris) buf.push(new Baris(kolom, 0));
-    });
+    var diUtama = this.buf === this.utama, k = diUtama ? this : this.simpan || { x: 0, y: this.utama.length - 1 };
+    if (kolom !== this.kolom) this.bungkusUlang(k, kolom, baris); else this.ubahTinggi(k, baris);
+    if (!diUtama) {
+      this.alt = this.alt.map(function (b) { return potongB(b, kolom); });
+      if (this.alt.length > baris) this.alt.length = baris;
+      while (this.alt.length < baris) this.alt.push(new Baris(kolom, 0));
+      this.buf = this.alt;
+    } else this.buf = this.utama;
     this.kolom = kolom; this.baris = baris;
     this.atas = 0; this.bawah = baris - 1;
     this.x = Math.min(this.x, kolom - 1); this.y = Math.min(this.y, baris - 1); this.tunda = false;
@@ -201,11 +208,80 @@
     return true;
   };
 
+  /* Cuma tinggi yang berubah (papan ketik dibuka atau ditutup). Memendek: baris kosong di bawah kursor dibuang dulu, baru
+     baris teratas pindah ke scrollback. Meninggi: baris itu ditarik balik, seperti Termux; layar tidak setengah kosong. */
+  Vt.prototype.ubahTinggi = function (k, baris) {
+    var l = this.utama, penuh = k.y >= l.length - 1 || !kosongB(l[l.length - 1]);
+    while (l.length > baris && l.length - 1 > k.y && kosongB(l[l.length - 1])) l.pop();
+    while (l.length > baris) { if (k.y > 0) { this.dorongSb(l.shift()); k.y--; } else l.pop(); }
+    while (penuh && l.length < baris && this.sb.length) { l.unshift(this.tarikSb()); k.y++; }
+    while (l.length < baris) l.push(new Baris(this.kolom, 0));
+  };
+
+  /* Lebar berubah (layar diputar, huruf dicubit): baris yang dibungkus terminal disambung lalu dibungkus ulang di lebar baru,
+     termasuk scrollback. Dulu ujung baris dipotong dan hilang selamanya. `k` pemegang kursor layar utama. */
+  Vt.prototype.bungkusUlang = function (k, kolom, baris) {
+    var l = this.utama, nSb = this.sb.length, semua = this.sb.concat(l), akhir = semua.length - 1, ky = nSb + k.y;
+    while (akhir > ky && kosongB(semua[akhir])) akhir--;
+    var penuh = akhir === semua.length - 1, R = [], cy = 0, cx = 0, puncak = 0, i = 0;
+    while (i <= akhir) {
+      var c = [], a = [], awal = R.length, ujung = i;
+      while (semua[ujung].w && ujung < akhir) ujung++;
+      /* Baris yang sedang diketik tidak dibungkus ulang: shell menggambarnya lagi sendiri (SIGWINCH) dengan hitungan baris
+         lama. Dulu dicoba dibungkus juga, dan prompt bash tampil dobel sesudah layar diputar. */
+      if (ky >= i && ky <= ujung) {
+        if (nSb >= i && nSb <= ujung) puncak = awal + nSb - i;
+        cy = awal + ky - i; cx = Math.min(k.x, kolom - 1);
+        for (; i <= ujung; i++) R.push(potongB(semua[i], kolom));
+        continue;
+      }
+      for (;;) {
+        var b = semua[i], n = b.c.length, sambung = b.w && i < akhir;
+        /* Sel kosong di ujung karena huruf lebar tidak muat bukan bagian teksnya. */
+        if (sambung && b.c[n - 1] === ' ' && semua[i + 1].c[1] === '') n--;
+        if (!sambung) while (n > 0 && b.c[n - 1] === ' ' && b.a[n - 1] === 0) n--;
+        if (i === nSb) puncak = awal + Math.floor(c.length / kolom);
+        for (var j = 0; j < n; j++) { c.push(b.c[j]); a.push(b.a[j]); }
+        i++;
+        if (!sambung) break;
+      }
+      var p = 0;
+      do {
+        var q = Math.min(p + kolom, c.length), r = new Baris(kolom, 0);
+        if (q < c.length && c[q] === '' && q - 1 > p) q--;
+        for (var x = p; x < q; x++) { r.c[x - p] = c[x]; r.a[x - p] = a[x]; }
+        r.w = q < c.length;
+        R.push(r); p = q;
+      } while (p < c.length);
+    }
+    /* Layar yang belum penuh tetap mulai dari baris teratasnya; yang penuh menempel ke bawah. */
+    var bawah = Math.max(0, R.length - baris);
+    puncak = Math.min(cy, penuh ? bawah : Math.max(puncak, bawah));
+    this.sb = R.slice(Math.max(0, puncak - this.maksSb), puncak);
+    this.utama = R.slice(puncak, puncak + baris);
+    while (this.utama.length < baris) this.utama.push(new Baris(kolom, 0));
+    this.sbHapus = true; this.sbBaru = this.sb.length; this.sbKapan = 0;
+    k.x = cx; k.y = cy - puncak;
+  };
+
   Vt.prototype.dorongSb = function (b) {
     this.sb.push(b);
     this.sbBaru++;
     /* Dipotong per 512 baris, bukan per baris: splice tiap baris membuat banjir keluaran kuadratik. */
     if (this.sb.length > this.maksSb + 512) this.sb.splice(0, this.sb.length - this.maksSb);
+  };
+  Vt.prototype.kosongSb = function () { this.sb = []; this.sbBaru = 0; this.sbHapus = true; };
+  /* Ambil balik baris scrollback terakhir, dari datanya dan dari halaman kalau sudah tergambar. */
+  Vt.prototype.tarikSb = function () {
+    var b = this.sb.pop(), blok = this.elSb.lastChild;
+    if (this.sbBaru > 0) this.sbBaru--;
+    else if (blok && !this.sbHapus) {
+      var n = +blok.getAttribute('data-n') - 1;
+      this.sbJumlah--;
+      if (n > 0) { blok.removeChild(blok.lastChild); blok.setAttribute('data-n', n); blok.style.containIntrinsicSize = 'auto ' + n * (this.tinggiSel || 16) + 'px'; }
+      else this.elSb.removeChild(blok);
+    }
+    return b;
   };
 
   /* ---------- operasi layar ---------- */
@@ -376,6 +452,8 @@
           break;
       }
     }
+    /* Gerak kursor tanpa tulisan (panah kanan bash UTF-8 = CSI C, End, CUP) juga harus tergambar, dari urutan mana pun. */
+    if (this.x !== this.xLama || this.y !== this.kursorLama) this.tandai(this.y);
   };
 
   Vt.prototype.kendali = function (c) {
@@ -479,7 +557,7 @@
         if (m === 0) { this.hapusSel(this.y, this.x, this.kolom); for (y = this.y + 1; y < this.baris; y++) this.hapusSel(y, 0, this.kolom); }
         else if (m === 1) { this.hapusSel(this.y, 0, this.x + 1); for (y = 0; y < this.y; y++) this.hapusSel(y, 0, this.kolom); }
         else if (m === 2) { for (y = 0; y < this.baris; y++) this.hapusSel(y, 0, this.kolom); }
-        else if (m === 3) { this.sb = []; this.sbHapus = true; this.minta(); }
+        else if (m === 3) { this.kosongSb(); this.minta(); }
         break;
       }
       case 'K': {
@@ -650,7 +728,7 @@
 
   Vt.prototype.gambar = function () {
     var self = this;
-    if (this.sbHapus) { this.elSb.textContent = ''; this.sbHapus = false; this.sbBaru = 0; this.sbJumlah = 0; }
+    if (this.sbHapus) { this.elSb.textContent = ''; this.sbHapus = false; this.sbJumlah = 0; }
     /* Selagi keluaran membanjir, scrollback ditambahkan paling sering tiap 250 md; layarnya sendiri
        tetap digambar tiap bingkai. Menata ribuan baris per bingkai yang membuat banjir lambat. */
     var kini = Date.now(), self2 = this;
@@ -690,7 +768,7 @@
       if (bx) { anak[y].innerHTML = this.html(bx, kursor && y === this.y ? this.x : -1); digambar++; }
     }
     this.berat = digambar > 6; this.kapanGambar = Date.now();
-    this.kursorLama = this.y;
+    this.kursorLama = this.y; this.xLama = this.x;
     this.kotor = {}; this.semua = false;
     this.akar.setAttribute('data-kursor', ['blok', 'blok', 'blok', 'bawah', 'bawah', 'garis', 'garis'][this.gayaKursor] || 'blok');
     if (this.o.digambar) this.o.digambar();
