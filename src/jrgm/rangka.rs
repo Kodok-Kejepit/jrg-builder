@@ -135,7 +135,7 @@ pub(crate) fn cmd_new(name: &str, kind: &str) -> Result<(), String> {
         return Err(format!(
             "jenis project `{}` tidak dikenal — yang ada: `bin` (program biasa), \
              `lib` (pustaka), `web` (server HTTP yang langsung jalan), `android` (aplikasi HP), \
-             `bebas` (kernel tanpa sistem operasi)", kind));
+             `bebas` (bare metal, kernel tanpa sistem operasi)", kind));
     }
     let entry = if kind == "lib" { "src/lib.jrg" } else { "src/main.jrg" };
     // Kerangka ikut bahasa pesan: dalam bahasa Inggris komentar, nama dan teksnya juga Inggris.

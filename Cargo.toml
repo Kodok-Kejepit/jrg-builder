@@ -5,7 +5,7 @@ edition     = "2021"
 description = "JawaRustGo++ Compiler/Interpreter — jrgc & jrgm"
 authors     = ["JRG Team"]
 license     = "MIT"
-repository  = "https://github.com/Kodok-Kejepit/jrg"
+repository  = "https://github.com/Olsyren/jrg"
 
 [lib]
 name = "jrgc"
@@ -18,6 +18,10 @@ path = "src/main.rs"
 [[bin]]
 name = "jrgm"
 path = "src/jrgm/main.rs"
+
+[[bin]]
+name = "jrgi"
+path = "src/jrgi/main.rs"
 
 [dependencies]
 # Inti bersama dengan runtime LLVM (`inti/`, tanpa std, tanpa dependensi): satu sumber, bukan salinan.

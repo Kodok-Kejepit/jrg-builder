@@ -210,7 +210,7 @@ fn ensure_wasm_rt(verbose: bool) -> Result<PathBuf, String> {
         if verbose { eprintln!("[jrgc] membangun pustaka wasm runtime + jembatan — beberapa menit, di-cache setelahnya..."); }
         let mut cmd = Command::new("cargo");
         cmd.args(["build", "--release", "-j", "1", "--target", SASARAN]).current_dir(&akar);
-        let out = crate::putar::jalankan(&mut cmd, "membangun pustaka wasm runtime + jembatan (sekali, di-cache)")
+        let out = crate::putar::jalankan(&mut cmd, crate::terjemah::pilih("membangun pustaka wasm runtime + jembatan (sekali, di-cache)", "building the wasm runtime + bridge (once, cached)"))
             .map_err(|e| format!("gagal menjalankan `cargo build` untuk pustaka wasm: {}", e))?;
         if !out.status.success() {
             return Err(format!("gagal membangun pustaka wasm runtime + jembatan:\n{}", String::from_utf8_lossy(&out.stderr)));

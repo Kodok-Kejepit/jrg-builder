@@ -43,12 +43,14 @@ Program kanvas yang dibungkus jadi APK memakai backend ini, jadi batasan yang sa
 - **Jendela kanvas** butuh build dengan `--features canvas`; bawaannya menggambar ke berkas atau ke peramban.
 - **Belum ada registri paket pusat.** Dependensi diambil dari folder lokal atau repositori git.
 - **FFI Java/Kotlin belum tersedia di dalam APK.**
-- **Callback dari C ke fungsi JRG** (fungsi sebagai argumen `extern "C"`) belum ada; ketiga mesin menjawabnya `Err`.
+- **Callback dari C ke fungsi JRG** (fungsi sebagai argumen `extern "C"`) belum ada; interpreter, VM,
+  dan LLVM menjawabnya `Err`.
 
 ## Perkakas dan platform
 
 - **Windows**: biner dibangun dan diuji di CI, tapi editor terminal dan penyuntingan baris REPL di Windows belum
   pernah dicoba di mesin sungguhan.
+- **Keluaran WebAssembly** (`--emit-wasm`) sudah jalan tapi masih muda; angkanya di [Benchmark](benchmark.html).
 
 Kalau kamu menemukan perilaku yang salah tanpa pesan galat, itu dianggap bug serius. Laporkan di
-[GitHub](https://github.com/Kodok-Kejepit/jrg/issues) beserta programnya.
+[GitHub](https://github.com/Olsyren/jrg/issues) beserta programnya.

@@ -90,7 +90,7 @@ jrgc temperature.jrg --emit-llvm     # native compilation through clang, then ru
 jrgc temperature.jrg --emit-llvm -o temperature --no-run   # compile only; the result is ./temperature
 ```
 
-The differences are explained in [The engines](mesin.html). For everyday work the interpreter is enough.
+The differences are explained in [Six engines](mesin.html). For everyday work the interpreter is enough.
 
 ## Trying things in the REPL
 

@@ -90,7 +90,7 @@ jrgc suhu.jrg --emit-llvm     # kompilasi native lewat clang, lalu dijalankan
 jrgc suhu.jrg --emit-llvm -o suhu --no-run   # cuma kompilasi, hasilnya ./suhu
 ```
 
-Bedanya dijelaskan di [Empat mesin](mesin.html). Untuk sehari-hari, interpreter sudah cukup.
+Bedanya dijelaskan di [Enam mesin](mesin.html). Untuk sehari-hari, interpreter sudah cukup.
 
 ## Mencoba di REPL
 

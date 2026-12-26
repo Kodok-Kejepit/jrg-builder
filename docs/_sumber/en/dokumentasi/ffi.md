@@ -144,5 +144,5 @@ wok(wasm::baca_memori(m, 200, 4))
 ```
 
 WASM features not yet supported (imports, `call_indirect`, SIMD) are refused at load time, naming the feature. This
-is a way to run *someone else's* WebAssembly from JRG; compiling JRG programs *to* WebAssembly is the fifth engine,
-still being built (see [jrgc](jrgc.html)).
+is a way to run *someone else's* WebAssembly from JRG; compiling JRG programs *to* WebAssembly is
+`--emit-wasm` (see [Six engines](mesin.html)).

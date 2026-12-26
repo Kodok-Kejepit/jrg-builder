@@ -501,6 +501,10 @@ impl Codegen {
     pub fn get_place(&mut self, e: &Expr) -> Result<(String, JrgType), String> {
         // Dipasang oleh langkah sesudahnya: `e` adalah langkah ANTARA sebuah jalur tulis.
         let antara = std::mem::take(&mut self.tulis_antara);
+        let gabungan = std::mem::take(&mut self.tulis_gabungan) && !antara;
+        // Cuma sasaran `=` yang boleh menyisipkan kunci dict; tempat yang DIBACA (`d["z"].len()`) wajib sudah ada (#1581).
+        let sisip = std::mem::take(&mut self.tulis_sisip) && !antara;
+        let menulis = antara || gabungan || sisip;
         match e {
             // `const`/`let` modul dilipat di tempat pakai: nilainya diturunkan ke tempat sementara supaya
             // `NAMA[i]` bisa dibaca (menulis lewat konstanta sudah ditolak parser).
@@ -527,7 +531,7 @@ impl Codegen {
                     format!("`{}` bukan variabel yang bisa dialamati", name)
                 }),
             Expr::Field { obj, field, span } => {
-                self.tulis_antara = true;
+                self.tulis_antara = menulis;
                 let (optr, oty) = self.get_place(obj)?;
                 // `d.c = 30` berarti `d["c"] = 30`, termasuk kalau `c` kunci BARU — dan itu
                 // sebabnya ia dialihkan ke lengan `Index` di bawah alih-alih ke …
@@ -539,6 +543,9 @@ impl Codegen {
                         span: *span,
                     };
                     self.tulis_antara = antara;
+                    self.tulis_gabungan = gabungan;
+                    self.tulis_sisip = sisip;
+                    if !antara && !sisip { self.catat_pesan_field_dict(field, *span); }
                     return self.get_place(&kunci);
                 }
                 // Struct hasil `json::merge`: field-nya kunci di dict isinya.
@@ -548,7 +555,7 @@ impl Codegen {
                 self.get_field_place(&optr, &oty, field, *span)
             }
             Expr::Index { obj, idx, span } => {
-                self.tulis_antara = true;
+                self.tulis_antara = menulis;
                 let (optr, oty) = self.get_place(obj)?;
                 // Menulis ke dict bisa MENUMBUHKANNYA (kunci baru), dan buffer barunya harus
                 // disimpan balik ke tempat asalnya — kalau tidak, `d["baru"] = 1` menulis ke …
@@ -556,6 +563,7 @@ impl Codegen {
                     let vty = (**vty).clone();
                     let d = self.load_place(&optr, &oty);
                     let k = self.kunci_dict(idx, *span)?;
+                    if !antara && !sisip { return self.dict_tempat_baca(&d, &k, *span); }
                     if antara { self.wajib_kunci_ada(&d, &k)?; }
                     let (tempat, dbaru) = self.dict_tempat_tulis(&d, &k, *span)?;
                     self.emit(format!("store %JrgDict {}, ptr {}", dbaru.text, optr));
@@ -566,6 +574,7 @@ impl Codegen {
                     let d = self.load_place(&optr, &oty);
                     let d = super::codegen_any::samakan_dict(&d);
                     let k = self.kunci_dict(idx, *span)?;
+                    if !antara && !sisip { return self.dict_tempat_baca(&d, &k, *span); }
                     if antara { self.wajib_kunci_ada(&d, &k)?; }
                     let (tempat, dbaru) = self.dict_tempat_tulis(&d, &k, *span)?;
                     self.emit(format!("store %JrgDict {}, ptr {}", dbaru.text, optr));
@@ -714,6 +723,14 @@ impl Codegen {
     }
 
     /// Alamat sasaran penugasan: menulis ke field sebuah handle pustaka ditolak saat jalan.
+    /// `tempat_tulis` untuk penugasan ber-operator `op`: `d[k] += v` MEMBACA `d[k]`, jadi kuncinya harus ada (#1580).
+    pub(crate) fn tempat_tugas(&mut self, t: &Expr, op: &AssignOp) -> Result<(String, JrgType), String> {
+        self.tulis_gabungan = !matches!(op, AssignOp::Eq);
+        let r = self.tempat_tulis(t);
+        self.tulis_gabungan = false;
+        r
+    }
+
     pub(crate) fn tempat_tulis(&mut self, t: &Expr) -> Result<(String, JrgType), String> {
         match t {
             // `.len`/`.is_empty` cuma field BACA atas teks/larik: menulisnya dulu menimpa panjang internal `%JrgSlice`/
@@ -747,6 +764,7 @@ impl Codegen {
         }
         // Galat di tempat tulis (`a[9] = 5` di luar batas) menunjuk sasarannya seperti acuan, bukan seluruh pernyataan.
         let lama = match t { Expr::Index { span, .. } => Some(self.masuk_span(*span)), _ => None };
+        self.tulis_sisip = !self.tulis_gabungan;
         let r = self.get_place(t);
         if let Some(l) = lama { self.pulih_span(l); }
         r
@@ -1181,8 +1199,8 @@ impl Codegen {
     /// salinan yang dibuang: dulu `dict::get(f(), "a")` menjalankan `f` dua kali, `f()["a"][0]` tiga kali (#1553).
     pub(crate) fn tipe_tanpa_kode(&mut self, e: &Expr) -> Option<JrgType> {
         if let Some(t) = self.peek_expr_type(e) { return Some(t); }
-        if super::codegen_tumbuh::jalur_murni(e) { return self.get_place(e).ok().map(|(_, t)| t); }
-        if self.kedalaman_cabang >= 3 { return None; }
+        if let Some(t) = self.tipe_jalur_dict(e) { return Some(t); }
+        if self.kedalaman_cabang >= 3 && !super::codegen_tumbuh::jalur_murni(e) { return None; }
         let jadi = std::mem::take(&mut self.fn_defs);
         let mut salinan = self.clone();
         self.fn_defs = jadi;
@@ -1211,14 +1229,41 @@ impl Codegen {
             || self.peek_expr_type(o) == Some(JrgType::Any)
     }
 
-    /// `x[i]` atas nilai bertag: teks diindeks sebagai teks (karakter), selain itu sebagai larik bertag; hasilnya bertag.
+    /// `x[i]` atas nilai bertag: teks per karakter, tuple per elemen (#1578), selain itu sebagai larik; hasilnya bertag.
     fn indeks_any_teks_atau_larik(&mut self, kotak: &Val, idx: &Expr, span: Span) -> Result<Val, String> {
         let tag = self.tag_any(kotak);
         let c = self.fresh("ixa.");
         self.emit(format!("{} = icmp eq i32 {}, {}", c, tag.text, super::codegen_any::TAG_STR));
         let (lt, la, lz) = (self.fresh_label("ixa.teks."), self.fresh_label("ixa.larik."), self.fresh_label("ixa.akhir."));
-        self.terminate(format!("br i1 {}, label %{}, label %{}", c, lt, la));
+        let (lb, lu) = (self.fresh_label("ixa.bukan."), self.fresh_label("ixa.tupel."));
+        self.terminate(format!("br i1 {}, label %{}, label %{}", c, lt, lb));
+        self.start_block(lb);
+        let (w, p) = self.bagian_buram(kotak);
+        self.pakai_aritas_buram = true;
+        let (ar, tup) = (self.fresh("ixa."), self.fresh("ixa."));
+        self.emit(format!("{} = call i32 @jrg_buram_aritas(i32 {})", ar, w));
+        self.emit(format!("{} = icmp sgt i32 {}, 0", tup, ar));
+        self.terminate(format!("br i1 {}, label %{}, label %{}", tup, lu, la));
         let mut masuk = Vec::new();
+        self.start_block(lu);
+        self.pakai_tup_larik = true;
+        let isi = self.fresh("ixa.");
+        self.emit(format!("{} = call %JrgAny @jrg_tuple_ke_larik(i32 {}, ptr {})", isi, w, p));
+        let wadah = JrgType::Slice(Box::new(JrgType::Any));
+        let isi = self.buka_any(&Val { text: isi, ty: JrgType::Any }, &wadah, span)?;
+        let tempat = self.spill_to_place(&isi);
+        let iv = self.indeks_bulat(idx, "tuple", span)?;
+        let n = self.fresh("ixa.");
+        self.emit(format!("{} = sext i32 {} to i64", n, ar));
+        let ix = self.emit_bounds_check_dyn(&iv, &n, ("tuple", "elemen"));
+        let (dp, ep) = (self.fresh("ixa."), self.fresh("ixa."));
+        self.emit(format!("{} = load ptr, ptr {}", dp, tempat));
+        self.emit(format!("{} = getelementptr %JrgAny, ptr {}, i64 {}", ep, dp, ix.text));
+        let r = self.load_place(&ep, &JrgType::Any);
+        if !self.terminated {
+            masuk.push((r.text, self.cur_label.clone()));
+            self.terminate(format!("br label %{}", lz));
+        }
         for (lbl, wadah) in [(lt, JrgType::Str), (la, JrgType::Slice(Box::new(JrgType::Any)))] {
             self.start_block(lbl);
             let isi = self.buka_any(kotak, &wadah, span)?;

@@ -1,119 +1,65 @@
-<section class="profil-kepala">
-  <img class="profil-foto" src="aset/profil-meja.svg" alt="Illustration of a desk with a laptop showing JRG code" width="168" height="168">
-  <div>
-    <p class="rel">Creator of JawaRustGo++</p>
-    <h1>Muhamad Surya Widianto</h1>
-    <p class="profil-peran">Student of Telecommunication and Informatics Business Management<br>Faculty of Economics and Business, Telkom University</p>
-    <p class="profil-tempat">Bogor, West Java, Indonesia</p>
-    <div class="baris-tombol">
-      <a class="tombol" href="https://www.linkedin.com/in/muhamad-surya-widianto-3567ab40a">LinkedIn</a>
-      <a class="tombol biasa" href="mailto:muhamadsuryawidianto421@gmail.com">Send an email</a>
-      <a class="tombol biasa" href="{REPO}">GitHub</a>
-      <a class="tombol biasa" href="https://www.credly.com/users/muhamad-surya-widianto">Credly</a>
+<div class="nama">
+  <h1>Muhamad Surya&nbsp;Widianto</h1>
+  <p>Surya means sun. Pick a project, and&nbsp;its light goes&nbsp;there.</p>
+</div>
+<section aria-label="Projects">
+  <div class="langit">
+    <div class="lapis"><canvas aria-hidden="true"></canvas>
+      <template><img src="aset/profil/suasana.webp" alt=""><img src="aset/profil/warna.webp" alt=""><img src="aset/profil/arah.webp" alt=""><img src="aset/profil/arah-kecil.webp" alt=""><img src="aset/profil/sinar-01.webp" alt=""><img src="aset/profil/sinar-02.webp" alt=""><img src="aset/profil/sinar-03.webp" alt=""><img src="aset/profil/sinar-04.webp" alt=""><img src="aset/profil/sinar-05.webp" alt=""><img src="aset/profil/sinar-06.webp" alt=""><img src="aset/profil/sinar-07.webp" alt=""><img src="aset/profil/sinar-08.webp" alt=""><img src="aset/profil/sinar-09.webp" alt=""><img src="aset/profil/sinar-10.webp" alt=""><img src="aset/profil/sinar-11.webp" alt=""><img src="aset/profil/sinar-12.webp" alt=""><img src="aset/profil/sinar-13.webp" alt=""><img src="aset/profil/sinar-14.webp" alt=""><img src="aset/profil/sinar-15.webp" alt=""></template></div>
+    <div class="pilih" role="tablist" aria-label="Pick a project">
+    <button type="button" role="tab" id="t-jrg" aria-controls="p-jrg" aria-selected="true"><span class="panjang">JawaRustGo++</span><span class="pendek">JRG</span></button>
+    <button type="button" role="tab" id="t-aethvirse" aria-controls="p-aethvirse" aria-selected="false" tabindex="-1"><span class="panjang">AETHVIRSE</span><span class="pendek">AETHVIRSE</span></button>
+    <button type="button" role="tab" id="t-music" aria-controls="p-music" aria-selected="false" tabindex="-1"><span class="panjang">Freease Music</span><span class="pendek">Music</span></button>
+    <button type="button" role="tab" id="t-osint" aria-controls="p-osint" aria-selected="false" tabindex="-1"><span class="panjang">Freease OSINT</span><span class="pendek">OSINT</span></button>
     </div>
   </div>
+  <div class="cerita">
+    <article role="tabpanel" id="p-jrg" aria-labelledby="t-jrg" class="ada">
+      <h2>JawaRustGo++ (JRG)</h2>
+      <div>
+        <p>A programming language I write in Rust, with error messages that explain the way out. One program can run on six engines: an interpreter, a virtual machine, a JIT, native code, WebAssembly, and bare metal. The standard library, the project manager, JRG IDE, and the Matematika × JRG course are part of the same work.</p>
+        <p class="tautan"><a href="web_dokumentasi/index.html">Read the docs</a><a href="{REPO}">Source code</a></p>
+      </div>
+    </article>
+    <article role="tabpanel" id="p-aethvirse" aria-labelledby="t-aethvirse">
+      <h2>AETHVIRSE: Unseal the Codex</h2>
+      <div>
+        <p>My first game: an open-world action RPG for Windows and Android, built with Godot 4. The story turns on The Codex, an ancient book whose pages are still sealed. Still in development.</p>
+        <p class="tautan"><a href="https://jrg-lang.org/aethvirse/">See AETHVIRSE</a></p>
+      </div>
+    </article>
+    <article role="tabpanel" id="p-music" aria-labelledby="t-music">
+      <h2>Freease Music</h2>
+      <div>
+        <p>An ad-free music and video player for Android and the web, with scrolling lyrics, karaoke, Indonesian subtitle translation, and a voice assistant. No account; data stays on the device.</p>
+        <p class="tautan"><a href="https://freease.cloud">Open freease.cloud</a><a href="https://github.com/Olsyren/Freease-Music">Source code</a></p>
+      </div>
+    </article>
+    <article role="tabpanel" id="p-osint" aria-labelledby="t-osint">
+      <h2>Freease OSINT Tool</h2>
+      <div>
+        <p>A Python terminal tool for checking an attack surface: domains, ports, WAFs, email security, phishing URLs, and metadata.</p>
+        <p class="tautan"><a href="https://github.com/Olsyren/freease">Source code</a></p>
+      </div>
+    </article>
+  </div>
 </section>
-
-<section class="profil-bagian">
-  <h2>About</h2>
-  <p>I study Telecommunication and Informatics Business Management at Telkom University, and I am from Bogor. I like
-  taking apart how things work, from software to how modern businesses run, and then trying to build them myself.</p>
-  <p>Outside class, most of my time goes into writing code. JawaRustGo++ is the biggest result so far.</p>
+<section class="saya">
+  <h2>About me</h2>
+  <div>
+    <p class="utama">I study Telecommunication and Informatics Business Management at Telkom University, and I am from Bogor, Indonesia. I like taking apart how things work, from software to how modern businesses run, and then trying to build them myself.</p>
+    <p>Outside class, most of my time goes into writing code. JawaRustGo++ is the biggest result so far. I am also interested in digital business, data analysis, and digital marketing.</p>
+  </div>
 </section>
-
-<section class="profil-bagian">
-  <h2>Projects</h2>
-  <a class="kartu profil-proyek" href="web_dokumentasi/index.html">
-    <h3>JawaRustGo++ (JRG)</h3>
-    <p>A programming language written in Rust, with error messages that explain the way out. One program runs through
-    an interpreter, a bytecode virtual machine, a JIT, or compiles to a native program through LLVM; a fifth engine,
-    WebAssembly, is being built. It comes with the <code>jrgm</code> project manager, a standard library, FFI to twelve
-    languages, an Android app packager, JRG IDE, and the Matematika × JRG course.</p>
-    <span class="lanjut">See the docs →</span>
-  </a>
-  <a class="kartu profil-proyek" href="https://jrg-lang.org/aethvirse/">
-    <h3>AETHVIRSE: Unseal the Codex</h3>
-    <p>My first game: an open-world action RPG for Windows and Android, built with Godot 4. The weakest Vanguard is
-    chosen by The Codex, an ancient book whose pages are still sealed. Still in development.</p>
-    <span class="lanjut">See AETHVIRSE →</span>
-  </a>
-  <a class="kartu profil-proyek" href="https://freease.cloud">
-    <h3>Freease Music</h3>
-    <p>An ad-free music and video player for Android and the web: scrolling lyrics, karaoke, Indonesian subtitle
-    translation, and an Indonesian voice assistant. No account; data stays on the device.</p>
-    <span class="lanjut">Open freease.cloud →</span>
-  </a>
-  <a class="kartu profil-proyek" href="https://github.com/Kodok-Kejepit/freease">
-    <h3>Freease OSINT Tool</h3>
-    <p>A Python recon and attack-surface audit tool for the terminal: domains, ports, WAFs, email security, a phishing
-    URL scanner, and metadata analysis.</p>
-    <span class="lanjut">See the code →</span>
-  </a>
-</section>
-
-<section class="profil-bagian">
-  <h2>Follow along</h2>
-  <p>Everything I build is open to look at, use, and criticise.</p>
-  <ul class="profil-kontak">
-    <li>GitHub: <a href="https://github.com/Kodok-Kejepit">github.com/Kodok-Kejepit</a></li>
-    <li>Freease: <a href="https://freease.cloud">freease.cloud</a></li>
-    <li>AETHVIRSE game: <a href="https://jrg-lang.org/aethvirse/">jrg-lang.org/aethvirse</a></li>
-    <li>JRG source: <a href="https://github.com/Kodok-Kejepit/jrg">github.com/Kodok-Kejepit/jrg</a></li>
-    <li>Freease Music source: <a href="https://github.com/Kodok-Kejepit/Freease-Music">github.com/Kodok-Kejepit/Freease-Music</a></li>
-    <li>Freease OSINT source: <a href="https://github.com/Kodok-Kejepit/freease">github.com/Kodok-Kejepit/freease</a></li>
-    <li>LinkedIn: <a href="https://www.linkedin.com/in/muhamad-surya-widianto-3567ab40a">Muhamad Surya Widianto</a></li>
-    <li>Certifications: <a href="https://www.credly.com/users/muhamad-surya-widianto">credly.com/users/muhamad-surya-widianto</a></li>
-  </ul>
-</section>
-
-<section class="profil-bagian">
-  <h2>Interests</h2>
-  <ul class="profil-minat">
-    <li><b>Programming languages and systems</b><span>Designing grammars, compilers, and developer tools.</span></li>
-    <li><b>Business and digital technology</b><span>How technology is used to run and grow a business.</span></li>
-    <li><b>Data analysis</b><span>Reading data to make decisions.</span></li>
-    <li><b>Digital marketing</b><span>Strategies for reaching people through digital channels.</span></li>
-  </ul>
-</section>
-
-<section class="profil-bagian">
-  <h2>Experience</h2>
-  <ul class="profil-garis">
-    <li><b>Designing and building JawaRustGo++</b><span>From the grammar and the parser to the execution engines, the
-    standard library, and the tools.</span></li>
-    <li><b>Planning an investigation strategy</b><span>Helped plan an investigation into suspected fraud in the mining
-    sector, together with several experts.</span></li>
-  </ul>
-</section>
-
-<section class="profil-bagian" id="sertifikat">
-  <h2>Certificates</h2>
-  <figure class="profil-sertifikat">
-    <a class="sertifikat-gambar" href="aset/sertifikat-iq.webp" aria-label="View the full certificate">
-      <img src="aset/sertifikat-iq-kecil.webp" alt="MindOrbit IQ certificate issued to Muhamad Surya Widianto: full-scale IQ score 121, top 8 percent, 21 November 2026" width="760" height="507" loading="lazy" decoding="async">
-    </a>
-    <figcaption class="sertifikat-isi">
-      <p class="rel">MindOrbit · Cognitive assessment</p>
-      <h3>IQ Certificate</h3>
-      <p>Completed the MindOrbit online cognitive test, a verified result protected by a digital signature.</p>
-      <dl class="sertifikat-angka">
-        <div><dt>Full-scale IQ</dt><dd class="sertifikat-skor">121</dd></div>
-        <div><dt>Percentile</dt><dd>Top 8%</dd></div>
-        <div><dt>Issued</dt><dd>21 Nov 2026</dd></div>
-      </dl>
-      <p class="sertifikat-id">Credential ID <code>MO-26325-121-82C17</code></p>
-      <a class="lanjut" href="aset/sertifikat-iq.webp">View the full certificate →</a>
-    </figcaption>
-  </figure>
-</section>
-
-<section class="profil-bagian">
+<section class="saya hubungi">
   <h2>Contact</h2>
-  <p>For questions, collaboration, or reports about JRG:</p>
-  <ul class="profil-kontak">
-    <li>LinkedIn: <a href="https://www.linkedin.com/in/muhamad-surya-widianto-3567ab40a">Muhamad Surya Widianto</a></li>
-    <li>Certifications: <a href="https://www.credly.com/users/muhamad-surya-widianto">credly.com/users/muhamad-surya-widianto</a></li>
-    <li>Email: <a href="mailto:muhamadsuryawidianto421@gmail.com">muhamadsuryawidianto421@gmail.com</a></li>
-    <li>JRG bugs and suggestions: <a href="{REPO}/issues">GitHub Issues</a></li>
-  </ul>
+  <div>
+    <ul>
+      <li><a href="mailto:muhamadsuryawidianto421@gmail.com"><b>Email</b><span>muhamadsuryawidianto421@gmail.com</span></a></li>
+      <li><a href="https://www.linkedin.com/in/muhamad-surya-widianto-3567ab40a"><b>LinkedIn</b><span>Muhamad Surya Widianto</span></a></li>
+      <li><a href="https://github.com/Olsyren"><b>GitHub</b><span>Olsyren</span></a></li>
+      <li><a href="{REPO}/issues"><b>JRG bugs and ideas</b><span>GitHub Issues</span></a></li>
+    </ul>
+    <p class="kecil">My certificates are on <a href="https://www.credly.com/users/muhamad-surya-widianto">Credly</a>. There is also a <a href="aset/sertifikat-iq.webp">MindOrbit IQ test</a>, score 121, November 2026.</p>
+  </div>
 </section>

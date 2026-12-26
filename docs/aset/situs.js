@@ -37,7 +37,7 @@
     if (b) b.setAttribute('aria-expanded', buka ? 'true' : 'false');
   }
   const aktif = document.querySelector('.sisi a.aktif');
-  if (aktif) aktif.scrollIntoView({ block: 'center' });
+  if (aktif && innerWidth > 860) aktif.scrollIntoView({ block: 'center' });
 
   // ── cari ──
   const dialog = document.querySelector('.dialog-cari');
@@ -93,7 +93,7 @@
   });
   dialog.addEventListener('click', function (e) { if (e.target === dialog) tutupCari(); });
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape') { tutupCari(); document.body.classList.remove('sisi-buka'); }
+    if (e.key === 'Escape') { tutupCari(); aturMenu(false); }
     const ketik = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
     if (!ketik && (e.key === '/' || ((e.ctrlKey || e.metaKey) && e.key === 'k'))) { e.preventDefault(); bukaCari(); }
   });

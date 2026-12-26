@@ -10,20 +10,42 @@ Once installed you have two commands:
 ## Ready-made binaries
 
 Releases for Linux (x86_64, aarch64), macOS (Intel, Apple Silicon), Windows, and Termux are on the
-[Releases](https://github.com/Kodok-Kejepit/jrg/releases) page. On Linux, macOS, and Termux, the installer downloads
+[Releases](https://github.com/Olsyren/jrg/releases) page. On Linux, macOS, and Termux, the installer downloads
 the matching file, checks its checksum, and puts `jrgc` and `jrgm` in `~/.local/bin` (on Termux: `$PREFIX/bin`):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Kodok-Kejepit/jrg/main/rilis/pasang.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Olsyren/jrg/main/rilis/pasang.sh | sh
 
 # a specific version, or another folder
 sh pasang.sh --versi 0.6.5 --ke /usr/local/bin
 ```
 
-Make sure `~/.local/bin` is on your `PATH`, then check:
+On Windows, use PowerShell. It checks the checksum too, and adds the folder to your `PATH`:
+
+```sh
+irm https://raw.githubusercontent.com/Olsyren/jrg/main/rilis/pasang.ps1 | iex
+```
+
+On Linux and macOS, make sure `~/.local/bin` is on your `PATH`. Then check:
 
 ```sh
 jrgc --version
+```
+
+### File icons
+
+In releases after 0.6.5 the installer also registers icons, so the `.jrg` files you create show the JRG logo in the file
+manager on Linux, macOS, and Windows. On Linux, `jrgm.toml` has its own icon too; `.toml` files that belong to other
+programs are left alone.
+
+To remove them, run the icon script from inside the release archive:
+
+```sh
+# Linux, macOS
+sh ikon/pasang.sh --copot
+
+# Windows
+powershell -ExecutionPolicy Bypass -File ikon\pasang.ps1 -Copot
 ```
 
 ## From source
@@ -31,7 +53,7 @@ jrgc --version
 All you need is stable [Rust](https://rustup.rs).
 
 ```sh
-git clone https://github.com/Kodok-Kejepit/jrg
+git clone https://github.com/Olsyren/jrg
 cd jrg
 cargo build --release
 ./target/release/jrgc --version
@@ -52,7 +74,7 @@ To build it yourself:
 
 ```sh
 pkg install rust git
-git clone https://github.com/Kodok-Kejepit/jrg
+git clone https://github.com/Olsyren/jrg
 cd jrg
 cargo build --release -j 1
 ```

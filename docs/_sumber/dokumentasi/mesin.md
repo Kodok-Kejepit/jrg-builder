@@ -1,17 +1,21 @@
 ---
-judul: Empat mesin
-ringkas: Interpreter, VM bytecode, JIT, dan backend LLVM, cara keempatnya dijaga tetap sama, dan mesin kelima yang menyusul.
+judul: Enam mesin
+ringkas: Interpreter, VM bytecode, JIT, LLVM native, WebAssembly, dan bare metal, dan cara semuanya dijaga tetap sama.
 ---
-Keempat mesin memakai bagian depan yang sama (pemindai dan pengurai), jadi sintaks dan pesan galat sintaksnya
+Keenam mesin memakai bagian depan yang sama (pemindai dan pengurai), jadi sintaks dan pesan galat sintaksnya
 identik. Bedanya ada di cara program dijalankan.
 
-| | Interpreter | VM | JIT | LLVM native |
-|---|---|---|---|---|
-| perintah | `jrgc f.jrg` | `jrgc f.jrg --vm` | `jrgc f.jrg --jit` | `jrgc f.jrg --emit-llvm` |
-| cara kerja | menjalankan pohon sintaks langsung | menerjemahkan ke bytecode lalu menjalankannya | VM yang mengompilasi bagian panas jadi kode mesin saat jalan | menerjemahkan ke LLVM IR, dikompilasi `clang` jadi kode mesin |
-| bahasa | seluruhnya | seluruhnya | seluruhnya | semua berkas konformans, belum seluruh pustaka |
-| goroutine | thread sistem | thread sistem | thread sistem | korutin di satu thread |
-| cocok untuk | coba-coba, skrip | program yang perlu lebih cepat | perulangan berat tanpa langkah kompilasi | program jadi, biner mandiri, APK kanvas |
+| Perintah | Mesin |
+|---|---|
+| `jrgc f.jrg` | **Interpreter**: menjalankan pohon sintaks langsung. Untuk coba-coba dan skrip. |
+| `jrgc f.jrg --vm` | **VM**: menerjemahkan ke bytecode lalu menjalankannya. Untuk program yang perlu lebih cepat. |
+| `jrgc f.jrg --jit` | **JIT**: VM yang mengompilasi bagian panas jadi kode mesin saat jalan. Untuk perulangan berat. |
+| `jrgc f.jrg --emit-llvm` | **LLVM native**: menerjemahkan ke LLVM IR, dikompilasi `clang` jadi kode mesin. Untuk program jadi, biner mandiri, dan APK kanvas. |
+| `jrgc f.jrg --emit-wasm` | **WebAssembly**: LLVM IR yang sama, dikompilasi jadi modul WASI yang dijalankan Node. |
+| `jrgc f.jrg --bebas` | **Bare metal**: LLVM IR yang sama, disusun jadi kernel x86_64 yang boot sendiri, tanpa sistem operasi. |
+
+Interpreter, VM, dan JIT menjalankan seluruh bahasa, dan goroutine-nya thread sistem. Tiga mesin yang lewat LLVM
+memakai penerjemah yang sama; mereka belum menerima seluruh pustaka, dan goroutine-nya korutin di satu thread.
 
 ## Satu program, satu arti
 
@@ -23,14 +27,16 @@ Ini dijaga dengan tabel program yang dijalankan di beberapa mesin sekaligus lalu
 
 | Tabel | Isi | Jumlah |
 |---|---|---|
-| interpreter = VM | program yang keluarannya harus identik | 617 |
-| ditolak keduanya | program yang harus ditolak dua mesin dengan pesan yang benar | 365 |
-| interpreter = LLVM | program yang keluarannya harus identik | 311 |
-| belum di LLVM | program yang ditolak LLVM dengan alasan yang jelas | 28 |
-| konformans | berkas uji semantik lengkap | 11 dari 11 di ketiga mesin |
+| interpreter = VM | program yang keluarannya harus identik | 705 |
+| ditolak keduanya | program yang harus ditolak dua mesin dengan pesan yang benar | 469 |
+| interpreter = LLVM | program yang keluarannya harus identik | 719 |
+| gagal yang sama | program yang harus gagal saat jalan dengan pesan yang sama di LLVM | 322 |
+| belum di LLVM | program yang ditolak LLVM dengan alasan yang jelas | 36 |
+| interpreter = bare metal | program yang di-boot di QEMU dan harus menjawab sama | 21 |
+| konformans | berkas uji semantik lengkap, di semua mesin selain bare metal | 11 dari 11 |
 
-Angka ini dari versi 0.2.0; seluruh rangkaian ujinya berisi 851 tes. Tidak ada satu pun program yang diketahui
-jalan di dua mesin dan menjawab berbeda.
+Angka ini dari 26 Desember 2026; seluruh rangkaian ujinya berisi 1083 tes. Beda jawaban yang diketahui tinggal
+satu: `arr::sum` atas `[]float` yang kosong menjawab `0` di interpreter dan `0.0` di LLVM.
 
 ## Interpreter
 
@@ -68,17 +74,16 @@ Yang perlu diketahui:
 - Fitur yang belum didukung ditolak saat kompilasi dengan alasannya, tidak pernah menghasilkan program yang salah.
   Daftarnya di [Yang belum jadi](batasan.html#backend-llvm).
 
-## WebAssembly (mesin kelima, sedang dibuat)
+## WebAssembly
 
-Mesin kelima sedang dibuat: ia mengompilasi program JRG jadi modul WebAssembly, jadi program yang sama jalan di
-peramban atau di Node tanpa membawa interpreter. Jalurnya lewat LLVM IR yang sama dengan backend native, dengan
-sasaran `wasm32` (WASI), jadi arti, optimisasi, dan tabel ujinya ikut: tiap program di tabel interpreter = LLVM sekaligus
-jadi pemeriksa paritas WebAssembly. `jrgc --emit-wasm` sudah bisa dipakai; angkanya di [Benchmark](benchmark.html).
+`--emit-wasm` mengompilasi program JRG jadi modul WebAssembly (WASI) lalu menjalankannya dengan Node. Jalurnya lewat
+LLVM IR yang sama dengan backend native, jadi arti dan optimisasinya ikut. Mesin ini masih muda: ia butuh `node`,
+`clang`, dan wasi-sdk, dan `jrgc` menyebut apa yang kurang. Angkanya di [Benchmark](benchmark.html).
 
 Ini berbeda dengan mesin [Praktik](../index.html) di situs ini, yang menjalankan VM bytecode JRG yang dikompilasi ke
 WebAssembly, dan dengan `wasm::`, yang menjalankan modul `.wasm` *buatan orang lain* dari JRG.
 
-## Kernel tanpa sistem operasi (`--bebas`)
+## Bare metal (`--bebas`)
 
 `jrgc f.jrg --bebas` menyusun program JRG jadi kernel x86_64 yang boot tanpa sistem operasi, memakai codegen yang sama
 dengan `--emit-llvm` di atas pustaka C kecil milik JRG. Jalankan di QEMU, atau tulis image UEFI ke flashdisk dengan

@@ -2,16 +2,17 @@
 """Ukur tata letak situs di chromium headless: kepala tidak menimpa isi, tidak ada gulir mendatar
 (juga di lebar HP), dan halaman benar-benar berisi. Pemeriksa statis tidak bisa melihat tumpang-tindih."""
 import json, re, shutil, subprocess, sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 DOCS = Path(__file__).resolve().parent.parent.parent / "docs"
 HALAMAN = ["index.html", "web_dokumentasi/index.html", "web_dokumentasi/tipe.html", "web_dokumentasi/jrgc.html",
-           "matematika_x_jrg/index.html", "matematika_x_jrg/ch1.html", "matematika_x_jrg/jrg12.html"]
+           "matematika_x_jrg/index.html", "matematika_x_jrg/ch1.html", "matematika_x_jrg/jrg12.html", "profil.html"]
 LEBAR = [1280, 390]
 
 SUNTIKAN = """
 <script>
-setTimeout(function(){
+addEventListener('load', function(){ setTimeout(function(){
   var k = document.querySelector('.kepala'), s = document.querySelector('.sisi'), i = document.querySelector('#isi');
   var r = {
     kepala: k ? Math.round(k.getBoundingClientRect().height) : -1,
@@ -24,7 +25,7 @@ setTimeout(function(){
   };
   var d = document.createElement('div'); d.id = 'HASIL-UKUR'; d.textContent = JSON.stringify(r);
   document.body.appendChild(d);
-}, 800);
+}, 300); });
 </script>
 """
 
@@ -34,7 +35,7 @@ def krom():
 
 
 def ukur(path: Path, lebar: int):
-    salinan = path.with_name(f"__ukur__{path.name}")
+    salinan = path.with_name(f"__ukur__{lebar}_{path.name}")
     try:
         salinan.write_text(path.read_text(encoding="utf-8").replace("</body>", SUNTIKAN + "</body>"), encoding="utf-8")
         r = subprocess.run([krom(), "--headless", "--disable-gpu", "--no-sandbox", "--hide-scrollbars",
@@ -51,13 +52,15 @@ def main():
         print("chromium tidak ada: pengukuran tata letak DILEWATI (bukan lulus)")
         return 0
     salah = []
+    with ThreadPoolExecutor(3) as kolam:
+        ukuran = {(h, l): kolam.submit(ukur, DOCS / h, l) for h in HALAMAN for l in LEBAR if (DOCS / h).exists()}
     for h in HALAMAN:
         p = DOCS / h
         if not p.exists():
             salah.append(f"{h}: berkas tidak ada")
             continue
         for lebar in LEBAR:
-            r = ukur(p, lebar)
+            r = ukuran[(h, lebar)].result()
             nama = f"{h} @{lebar}"
             if r is None:
                 salah.append(f"{nama}: pengukuran gagal (skrip tidak jalan?)")

@@ -266,6 +266,7 @@ impl Codegen {
         let kunci = self.lokal_sementara(tk, JrgType::Str, span);
         let isi = self.lokal_sementara(dp, dt, span);
         self.tulis_antara = antara;
+        self.tulis_sisip = !antara;
         self.get_place(&Expr::Index { obj: Box::new(isi), idx: Box::new(kunci), span })
     }
 

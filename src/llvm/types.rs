@@ -610,6 +610,15 @@ impl TypeTable {
 
     /// Returns (total_size, max_align) for a sequence of fields laid out
     /// one after another with natural alignment padding.
+    /// Ofset byte tiap anggota deretan yang tata letaknya `layout_seq`.
+    pub(crate) fn ofset(&self, tys: &[JrgType]) -> Vec<u64> {
+        (0..tys.len()).map(|i| round_up(self.ujung(&tys[..i]), self.alignof(&tys[i]).max(1))).collect()
+    }
+
+    fn ujung(&self, tys: &[JrgType]) -> u64 {
+        tys.iter().fold(0, |o, t| round_up(o, self.alignof(t).max(1)) + self.sizeof(t))
+    }
+
     fn layout_seq(&self, tys: &[JrgType]) -> (u64, u64) {
         let mut offset = 0u64;
         let mut max_align = 1u64;

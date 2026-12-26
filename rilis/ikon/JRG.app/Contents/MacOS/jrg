@@ -1,0 +1,3 @@
+#!/bin/sh
+# Paket ini cuma memperkenalkan berkas .jrg ke macOS. Kalau dibuka, yang muncul situsnya.
+exec open https://jrg-lang.org

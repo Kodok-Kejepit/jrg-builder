@@ -112,6 +112,46 @@ fn bantuan_cli_ikut_bahasa() {
     let _ = std::fs::remove_dir_all(&r);
 }
 
+/// Bantuan tiap perintah tiga alat, panjang dan pendek, tidak menyisakan bahasa Indonesia di mode Inggris: opsi baru
+/// tanpa padanan di `TABEL`, atau contoh yang berubah sebelah, gagal di sini.
+#[test]
+fn bantuan_semua_perintah_berbahasa_inggris() {
+    const KATA: [&str; 18] = ["yang", "dan", "untuk", "dengan", "tanpa", "lalu", "jadi", "atau", "jalankan", "susun",
+        "dari", "bukan", "cuma", "sama", "tiap", "tidak", "bisa", "kernelnya"];
+    let r = rumah_baru("");
+    let (mut sisa, mut halaman) = (Vec::new(), 0);
+    let mut periksa = |alat: &str, bin: &str, sub: &str| -> String {
+        let mut panjang = String::new();
+        for tanda in ["-h", "--help"] {
+            let mut c = perintah(bin, &r);
+            if !sub.is_empty() { c.arg(sub); }
+            let teks = jalan(c.arg(tanda));
+            assert!(teks.contains("Usage:"), "{alat} {sub} {tanda} bukan halaman bantuan:\n{teks}");
+            halaman += 1;
+            // Nama opsi dan perintah memang berbahasa Indonesia, jadi kata berawalan `-` dan isi backtick dilewati.
+            for b in teks.lines() {
+                let luar: String = b.split('`').step_by(2).collect::<Vec<_>>().join(" ");
+                let kena = luar.split_whitespace().filter(|k| !k.starts_with('-'))
+                    .flat_map(|k| k.split(|c: char| !c.is_alphanumeric())).any(|k| KATA.contains(&k.to_lowercase().as_str()));
+                if kena { sisa.push(format!("{alat} {sub} {tanda}: {}", b.trim())); }
+            }
+            panjang = teks;
+        }
+        panjang
+    };
+    periksa("jrgc", jrgc(), "");
+    for (alat, bin) in [("jrgm", jrgm()), ("jrgi", env!("CARGO_BIN_EXE_jrgi"))] {
+        let utama = periksa(alat, bin, "");
+        let daftar: Vec<&str> = utama.lines().skip_while(|b| !b.starts_with("Commands:")).skip(1)
+            .take_while(|b| !b.is_empty()).filter(|b| b.starts_with("  ") && !b.starts_with("   "))
+            .filter_map(|b| b.split_whitespace().next()).filter(|n| *n != "help").collect();
+        assert!(daftar.len() > 2, "daftar perintah {alat} tidak terbaca:\n{utama}");
+        for sub in daftar { periksa(alat, bin, sub); }
+    }
+    let _ = std::fs::remove_dir_all(&r);
+    assert!(sisa.is_empty(), "{} baris bantuan di {halaman} halaman masih Indonesia:\n  {}", sisa.len(), sisa.join("\n  "));
+}
+
 /// Isi literal `const NAMA: &str = "...";` di sumber Rust, dengan sambungan `\` + baris baru dirapatkan.
 fn konstanta_teks(sumber: &str, nama: &str) -> String {
     let awal = sumber.find(&format!("const {nama}: &str = \"")).unwrap_or_else(|| panic!("`{nama}` tidak ada"));

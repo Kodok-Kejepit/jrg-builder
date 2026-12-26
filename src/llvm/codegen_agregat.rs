@@ -243,6 +243,8 @@ impl Codegen {
                 Expr::Literal(LitKind::Int(_, l), _) => JrgType::dari_label(*l),
                 Expr::Literal(LitKind::Float(_, _), _) => JrgType::pecahan_bawaan(),
                 Expr::Literal(LitKind::Bool(_), _) => JrgType::Bool,
+                // Dulu tak dikenal, jadi `['a', 1.5]` dipaksa jadi larik rune (#1608).
+                Expr::Literal(LitKind::Rune(_), _) => JrgType::Rune,
                 Expr::Literal(LitKind::Str(_), _) | Expr::Literal(LitKind::RawStr(_), _) => JrgType::Str,
                 Expr::Literal(LitKind::Nil, _) => JrgType::Nil,
                 Expr::Unary { op: UnaryOp::Neg, expr, .. } => return tipe_literal(expr),
@@ -314,7 +316,7 @@ impl Codegen {
         } else if !campur && matches!(&elem_hint, Some(h) if *h != JrgType::Any) {
             // Literal teks bersama angka/bool (`[2, "b"]`) tidak bisa jadi tipe petunjuknya: bertag.
             let ts: Option<Vec<JrgType>> = elems.iter().map(tipe_literal).collect();
-            ts.filter(|ts| ts.iter().any(|t| *t == JrgType::Str)
+            ts.filter(|ts| ts.iter().any(|t| matches!(t, JrgType::Str | JrgType::Rune))
                 && ts.iter().any(|t| t.is_numeric() || *t == JrgType::Bool)).map(|_| JrgType::Any)
         } else { None };
         // Elemen yang BENTUK sintaksnya beda-beda (`[1, P { .. }, (3, 4)]`) dan bukan semuanya
@@ -363,7 +365,7 @@ impl Codegen {
                 (Some(_), Some(ts)) if ts.iter().filter(|t| buram(t)).count() >= 1
                     && ts.iter().any(|t| *t != ts[0] && (buram(t) || buram(&ts[0]))) => Some(JrgType::Any),
                 // Teks bersama angka/bool tidak pernah bisa jadi tipe petunjuknya: bertag, bukan ditolak.
-                (Some(_), Some(ts)) if ts.iter().any(|t| *t == JrgType::Str)
+                (Some(_), Some(ts)) if ts.iter().any(|t| matches!(t, JrgType::Str | JrgType::Rune))
                     && ts.iter().any(|t| t.is_numeric() || *t == JrgType::Bool) => Some(JrgType::Any),
                 // Array-array berisi jenis lain (`[kol, rupa]`): bertag juga walau petunjuknya array satu jenis.
                 (Some(_), Some(ts)) if ts.iter().all(|t| matches!(t, JrgType::Array(..)))

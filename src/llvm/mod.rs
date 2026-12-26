@@ -62,6 +62,7 @@ pub mod infer_bentrok;
 /// kenapa penandanya diurai alih-alih tipenya diganti.
 pub mod galat;
 pub(crate) mod debug;
+mod debug_jenis;
 pub mod situs;
 mod terjemah;
 mod codegen_bagi;
@@ -132,6 +133,26 @@ pub fn generate_ir_dgn_jalur(
     options: CodegenOptions,
     jalur: &[std::path::PathBuf],
 ) -> Result<String, Vec<String>> {
+    // Dugaan penjaga arena yang meleset: hasilnya dibuang, diulang dengan kotak tangkapan yang diboyong (#1601), lalu dengan
+    // aturan ketat (#1597) kalau itu pun tidak bisa.
+    use codegen_arena_penjaga::Ragam;
+    codegen_arena_penjaga::mulai_penjaga(Ragam::Duga);
+    let r = generate_ir_ragam_jawa(file, options, jalur);
+    if !codegen_arena_penjaga::duga_meleset() { return r; }
+    if codegen_arena_penjaga::sel_bisa() {
+        codegen_arena_penjaga::mulai_penjaga(Ragam::Sel);
+        let r = generate_ir_ragam_jawa(file, options, jalur);
+        if !codegen_arena_penjaga::duga_meleset() { return r; }
+    }
+    codegen_arena_penjaga::mulai_penjaga(Ragam::Ketat);
+    generate_ir_ragam_jawa(file, options, jalur)
+}
+
+fn generate_ir_ragam_jawa(
+    file: &ParsedFile,
+    options: CodegenOptions,
+    jalur: &[std::path::PathBuf],
+) -> Result<String, Vec<String>> {
     // Registri `jawa::` bertag diputuskan per program: putaran bulat yang memintanya diulang sekali (#1384).
     codegen_jawa::mulai_mode(false);
     let r = generate_ir_inti(file, options, jalur);
@@ -180,10 +201,13 @@ fn generate_ir_inti(
     cg.unit_lapis = unit.iter().position(|u| u.nama == modul::NAMA_LAPIS);
     // Dibaca dari bentuk AST unit milik program (bukan lapis): murah, dan cuma menentukan
     // apakah `main` memanggil penunggu goroutine di ujungnya.
+    let mut lindung = false;
     cg.berkonkurensi = unit.iter().filter(|u| u.nama != modul::NAMA_LAPIS).any(|u| {
         let teks = format!("{:?}", u.file.items);
+        lindung |= teks.contains("\"tangkap\"") || teks.contains("\"__uji_jalan\"");
         ["Spawn(", "\"Future\"", "\"Task\""].iter().any(|k| teks.contains(k))
     });
+    codegen_arena_penjaga::pasang_sel_ko(cg.berkonkurensi || lindung);
     cg.register_all_struct_enum_layouts();
     if !cg.errors.is_empty() {
         return Err(cg.errors.clone());
@@ -520,6 +544,9 @@ enum TargetLinkerFlavor {
     Msvc,
 }
 
+/// Benar kalau binernya ELF (Linux, Android).
+pub fn sasaran_elf(target: Option<&str>) -> bool { target_linker_flavor(target) == TargetLinkerFlavor::Elf }
+
 fn target_linker_flavor(target: Option<&str>) -> TargetLinkerFlavor {
     match target {
         Some(triple) if triple.contains("apple-darwin") => TargetLinkerFlavor::Darwin,
@@ -608,7 +635,7 @@ pub fn ensure_runtime(verbose: bool, target: Option<&str>) -> Result<PathBuf, St
         if let Some(triple) = target {
             cmd.arg("--target").arg(triple);
         }
-        let out = crate::putar::jalankan(cmd.current_dir(&dir), "membangun runtime jrgrt (sekali, di-cache)")
+        let out = crate::putar::jalankan(cmd.current_dir(&dir), crate::terjemah::pilih("membangun runtime jrgrt (sekali, di-cache)", "building the jrgrt runtime (once, cached)"))
             .map_err(|e| format!("gagal menjalankan `cargo build` untuk runtime: {}", e))?;
         if !out.status.success() {
             return Err(format!(
@@ -695,7 +722,7 @@ pub fn ensure_jembatan_untuk(verbose: bool, sasaran: Option<(&str, &Path, &Path)
                 .env(format!("CC_{}", t.replace('-', "_")), penaut)
                 .env(format!("AR_{}", t.replace('-', "_")), ar);
         }
-        let out = crate::putar::jalankan(&mut cmd, "membangun jembatan builtin (sekali, di-cache)")
+        let out = crate::putar::jalankan(&mut cmd, crate::terjemah::pilih("membangun jembatan builtin (sekali, di-cache)", "building the builtin bridge (once, cached)"))
             .map_err(|e| format!("gagal menjalankan `cargo build` untuk jembatan: {}", e))?;
         if !out.status.success() {
             return Err(format!("gagal membangun jembatan builtin:\n{}", String::from_utf8_lossy(&out.stderr)));
@@ -716,6 +743,8 @@ pub fn compile_ir_to_native(
 ) -> Result<PathBuf, String> {
     options.validate()?;
     let clang = find_clang()?;
+    let tahap_clang = format!("{} -O{}", crate::terjemah::pilih("optimasi + kode mesin, clang", "optimization + codegen, clang"), options.opt_level);
+    crate::putar::rencana(&tahap_clang);
     let runtime_lib = ensure_runtime(verbose, options.target.as_deref())?;
 
     if let Some(parent) = output.parent() {
@@ -864,6 +893,8 @@ pub fn compile_ir_to_native(
         // tabel situs sendiri, runtime `panic = abort`; simbol tetap ada untuk `perf`/`gdb`.
         cmd.arg("-Wl,--strip-debug");
     }
+    // Sidik isi biner di halaman pertamanya: `jrgi mati` mencocokkan core dengan binernya lewat itu.
+    if options.debug && linker_flavor == TargetLinkerFlavor::Elf { cmd.arg("-Wl,--build-id"); }
     match linker_flavor {
         TargetLinkerFlavor::Elf => {
             cmd.arg("-lm").arg("-pthread").arg("-ldl");
@@ -878,7 +909,7 @@ pub fn compile_ir_to_native(
     if verbose {
         eprintln!("[jrgc] {} {}", clang.display(), format_cmd_args(&cmd));
     }
-    let out = cmd.output().map_err(|e| format!("gagal menjalankan clang ({}): {}", clang.display(), e));
+    let out = crate::putar::jalankan_diam(&mut cmd, &tahap_clang).map_err(|e| format!("gagal menjalankan clang ({}): {}", clang.display(), e));
     if jaga_sementara {
         let _ = std::fs::remove_file(&jaga);
         if let Some(d) = jaga.parent() { let _ = std::fs::remove_dir(d); }

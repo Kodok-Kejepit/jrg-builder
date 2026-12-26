@@ -24,7 +24,7 @@ const DOK_MURNI: &[&str] = &["text", "html", "binary", "json_response", "respons
     "stat_mode", "stat_normal_cdf", "stat_normal_pdf", "stat_percentile", "stat_zscore"];
 /// Method HOF atas wadah bertipe pasti: hasilnya nilai baru, callback-nya diperiksa sebagai argumen (closure lewat
 /// penjaga program). Dulu loop `xs.map(|x| ..)` tak pernah dipulihkan (30 rb → 120 rb putaran: 16 → 60 MB).
-const HOF_WADAH: &[&str] = &["map", "filter", "reduce", "fold", "any", "all", "find", "each", "count_if", "flat_map",
+pub(crate) const HOF_WADAH: &[&str] = &["map", "filter", "reduce", "fold", "any", "all", "find", "each", "count_if", "flat_map",
     "sort_by", "sort_by_key", "zip_with", "find_index", "take_while", "skip_while", "partition", "group_by", "min_by", "max_by"];
 
 /// Bawaan yang MENAMPILKAN argumennya (bisa memanggil `to_string` milik program).
@@ -56,6 +56,8 @@ const HOOK: &[&str] = &["to_string", "add", "sub", "mul", "div", "rem", "pow", "
 // ternyata kotor, yang selesai sesudah ia mulai dibuang dari memo — mereka mungkin bersandar pada anggapan itu.
 thread_local! {
     static URUT_MEMO: std::cell::RefCell<(usize, Vec<String>)> = const { std::cell::RefCell::new((0, Vec::new())) };
+    /// Nilai bawaan field yang sedang diperiksa `bawaan_field_bersih` (letak, unit).
+    static BAWAAN_JALAN: std::cell::RefCell<Vec<(u32, usize)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 // `JRGC_LOG_PULIH=1`: tiap loop yang tidak dipulihkan dicetak ke stderr beserta pernyataan dan fungsi yang menahannya.
@@ -80,7 +82,7 @@ pub(crate) fn catat_pulih(f: impl FnOnce() -> String) {
 }
 
 impl Codegen {
-    fn skalar(t: &JrgType) -> bool {
+    pub(crate) fn skalar(t: &JrgType) -> bool {
         t.is_numeric() || matches!(t, JrgType::Bool | JrgType::Rune | JrgType::Unit)
     }
 
@@ -169,7 +171,9 @@ impl Codegen {
 
     fn stmt_mengalokasi(&self, s: &Stmt) -> bool {
         match s {
-            Stmt::Let(l) => self.expr_mengalokasi(&l.init),
+            // Nama yang tertangkap closure tinggal di kotak arena.
+            Stmt::Let(l) => self.expr_mengalokasi(&l.init)
+                || super::codegen::pattern_simple_name(&l.pattern).is_some_and(|n| self.tangkapan.contains(&n)),
             Stmt::Var(v) => v.init.as_ref().is_some_and(|e| self.expr_mengalokasi(e)),
             Stmt::ShortDecl(d) => d.values.iter().any(|e| self.expr_mengalokasi(e)),
             Stmt::Expr(e) => self.expr_mengalokasi(e),
@@ -198,11 +202,13 @@ impl Codegen {
     /// skalar), 2 menulis `var` modul — jalan di arena bersama, dibereskan pelayanan `dok::serve` (`jrg_layan_akhir`).
     pub(crate) fn fungsi_jembatan_bersih(&mut self, e: &Expr) -> i64 {
         if self.options.ptr32 || self.types.lebar_ptr != 8 || std::env::var_os("JRGC_TANPA_PULIH_ARENA").is_some() { return 0; }
+        super::codegen_arena_penjaga::minta_sel_ko();
         if log_pulih() { LOG_PULIH.with(|l| l.borrow_mut().0.clear()); }
         let pembawa = self.kumpul_pembawa.take();
         let tipe = std::mem::take(&mut self.tipe_lokal_badan);
         let modul = std::mem::take(&mut self.tulis_modul);
         let ko = std::mem::take(&mut self.pakai_ko);
+        let kotak = std::mem::replace(&mut self.tulis_kotak, true);
         let ok = match e {
             Expr::Closure { params, body, .. } => {
                 self.tipe_lokal_badan = self.nama_badan_closure(params, body, false);
@@ -215,6 +221,7 @@ impl Codegen {
             },
             _ => false,
         };
+        self.tulis_kotak = kotak;
         // Goroutine buatannya hidup melewati panggilan ini.
         let ok = !std::mem::replace(&mut self.pakai_ko, ko) && ok;
         let ragam = match (ok, std::mem::replace(&mut self.tulis_modul, modul)) { (false, _) => 0, (_, false) => 1, _ => 2 };
@@ -290,7 +297,12 @@ impl Codegen {
     }
 
     pub(crate) fn blok_bersih(&mut self, b: &Block, luar_terlihat: bool) -> bool {
-        b.stmts.iter().all(|s| self.stmt_bersih(s, luar_terlihat))
+        b.stmts.iter().enumerate().all(|(i, s)| match s {
+            // Closure penulis yang lahir, dipanggil, dan mati di blok ini: seperti argumen HOF (#1596).
+            Stmt::Let(l) if luar_terlihat && self.closure_langsung_di_badan(s, &b.stmts[i + 1..], b.tail.as_deref()) =>
+                self.arg_hof_bersih(&l.init),
+            _ => self.stmt_bersih(s, luar_terlihat),
+        })
             && b.tail.as_ref().map_or(true, |e| self.expr_bersih(e))
     }
 
@@ -310,6 +322,9 @@ impl Codegen {
             Stmt::Assign(a) => {
                 a.targets.iter().all(|t| self.sasaran_bersih(t, luar))
                     && a.values.iter().all(|e| self.expr_bersih(e))
+                    // `a += b` memanggil method operator milik program, seperti `a + b` (#1605).
+                    && (matches!(a.op, AssignOp::Eq) || !self.ada_hook()
+                        || a.targets.iter().chain(&a.values).all(|e| self.tampil_polos(e)))
             }
             Stmt::If(i) => self.if_bersih(i, luar),
             Stmt::For(ForStmt::Classic { init, cond, post, body, .. }) => {
@@ -380,6 +395,10 @@ impl Codegen {
                 }
             }
         }
+        if let Some((p, ty)) = self.lookup_local(&n).filter(|(_, ty)| luar && self.tulis_kotak && !Self::skalar(ty)) {
+            return super::codegen_arena_penjaga::kotak_tercatat(&p) && self.evakuabel(&ty) && self.jalur_bersih(t)
+                && super::codegen_arena_penjaga::boyong_kotak() && { self.tulis_modul = true; true };
+        }
         if let Some(ty) = tipe.as_ref().filter(|_| !luar || self.lookup_local(&n).is_none()) {
             if !Self::skalar(ty) { return self.sasaran_modul_bersih(t, &n, ty); }
         }
@@ -387,7 +406,8 @@ impl Codegen {
             // `var` modul yang belum disiapkan (badan diperiksa selagi initializer modul diturunkan): tipenya belum diketahui.
             None if self.lookup_local(&n).is_none() && self.var_global.len() < self.tables.vars.len()
                 && self.tables.vars.iter().any(|v| v.name == self.k(&n)) => false,
-            None => indeks_bersih,
+            // Tiap indeks di jalurnya, bukan cuma yang terluar: `x[f(i)].y = v` juga menjalankan `f` (#1603).
+            None => self.jalur_bersih(t),
             Some(ty) if matches!(t, Expr::Ident(..)) => Self::skalar(&ty),
             // `luar[i] = skalar` atas larik skalar menulis di tempat tanpa alokasi. Slice yang masih berbagi
             // penyangga (bendera CoW) disalin saat ditulis — salinannya lahir sesudah titik simpan, jadi tidak.
@@ -442,6 +462,8 @@ impl Codegen {
             // Batas rentang bisa memanggil fungsi yang menyimpan ke luar putaran (AGI-20261118-11).
             Expr::Range { lo, hi, .. } => lo.as_ref().map_or(true, |x| self.expr_bersih(x))
                 && hi.as_ref().map_or(true, |x| self.expr_bersih(x)),
+            // `-x`, `!x`, `~x` bisa memanggil method milik program (#1605).
+            Expr::Unary { op: UnaryOp::Neg | UnaryOp::Not | UnaryOp::BitNot, expr, .. } => self.expr_bersih(expr) && self.tampil_polos(expr),
             // `x?` cuma membaca, atau `return` dengan nilai yang dibawa pemanggilnya (aturan `Stmt::Return`).
             Expr::Unary { expr, .. } | Expr::Cast { expr, .. } | Expr::Field { obj: expr, .. } | Expr::Propagate { expr, .. } =>
                 self.expr_bersih(expr),
@@ -489,7 +511,7 @@ impl Codegen {
                     | JrgType::Tuple(_)));
                 if wadah && !self.ada_hook() && (OPERASI_WADAH.contains(&method.as_str()) || METODE_MURNI.contains(&method.as_str())
                     || HOF_WADAH.contains(&method.as_str())) {
-                    return self.expr_bersih(obj) && args.iter().all(|x| self.expr_bersih(x));
+                    return self.expr_bersih(obj) && args.iter().all(|x| self.arg_hof_bersih(x));
                 }
                 // Struct yang tak punya method itu sendiri: warisan, jadi aturan yang sama dengan tipe tak diketahui.
                 let warisan = matches!(&tipe, Some(JrgType::Struct(_)));
@@ -522,13 +544,13 @@ impl Codegen {
                 let wadah = matches!(&tipe, Some(JrgType::Enum(_)));
                 if wadah && !self.ada_hook() && (OPERASI_WADAH.contains(&method.as_str()) || METODE_MURNI.contains(&method.as_str())
                     || HOF_WADAH.contains(&method.as_str())) {
-                    return self.expr_bersih(obj) && args.iter().all(|x| self.expr_bersih(x));
+                    return self.expr_bersih(obj) && args.iter().all(|x| self.arg_hof_bersih(x));
                 }
                 let polos = tipe.is_some_and(|t| Self::skalar(&t) || t == JrgType::Str);
                 polos && self.expr_bersih(obj) && args.iter().all(|x| self.expr_bersih(x) && self.tampil_polos(x))
             }
-            Expr::Struct { fields, spread, .. } => fields.iter().all(|f| self.expr_bersih(&f.value))
-                && spread.as_ref().map_or(true, |s| self.expr_bersih(s)),
+            Expr::Struct { ty, fields, spread, .. } => fields.iter().all(|f| self.expr_bersih(&f.value))
+                && spread.as_ref().map_or(true, |s| self.expr_bersih(s)) && self.bawaan_field_bersih(ty, fields),
             Expr::Call { func, args, .. } => self.panggilan_bersih(func, args),
             // Closure: badan dan tangkapannya diperiksa penjaga tingkat program; lingkungannya yang terbawa ke luar
             // putaran membatalkan evakuasi (`jrg_evak_cek`).
@@ -541,6 +563,29 @@ impl Codegen {
             Expr::MakeChan { cap, .. } => { self.pakai_ko = true; cap.as_ref().map_or(true, |c| self.expr_bersih(c)) }
             _ => false,
         }
+    }
+
+    /// Nilai bawaan field yang tidak ditulis di literalnya juga dijalankan (`a: int = f()`, #1605). Nama yang tidak dikenali
+    /// (`Self`, alias) memeriksa semua struct program; `f` dicari di unit pembuat literal DAN unit pemilik structnya.
+    fn bawaan_field_bersih(&mut self, ty: &TypeExpr, fields: &[FieldInit]) -> bool {
+        let nama = match ty { TypeExpr::Named(nt) => nt.name.as_str(), _ => "" };
+        let cocok = |s: &str| crate::ruang_tipe::bersih(s) == crate::ruang_tipe::bersih(nama);
+        let kenal = self.tables.structs.keys().any(|s| cocok(s));
+        let mut calon: Vec<String> = self.tables.structs.keys().filter(|s| !kenal || cocok(s)).cloned().collect();
+        calon.sort();
+        let bawaan: Vec<(String, Expr)> = calon.iter().flat_map(|s| self.tables.field_rata(s))
+            .filter(|(_, f)| !fields.iter().any(|x| x.name == f.name))
+            .filter_map(|(t, f)| f.default.filter(|d| !matches!(**d, Expr::Literal(..))).map(|d| (t, *d))).collect();
+        bawaan.iter().all(|(t, d)| {
+            let u = self.tables.unit_tipe.get(t).copied().unwrap_or(0);
+            // Bawaan yang memuat literal struct lain bisa kembali ke sini: yang sedang diperiksa tidak diulang.
+            let letak = (d.span().lo.0, u);
+            if BAWAAN_JALAN.with(|b| b.borrow().contains(&letak)) { return true; }
+            BAWAAN_JALAN.with(|b| b.borrow_mut().push(letak));
+            let ok = self.expr_bersih(d) && (u == self.unit_kini || self.dengan_unit(u, |cg| cg.expr_bersih(d)));
+            BAWAAN_JALAN.with(|b| { b.borrow_mut().pop(); });
+            ok
+        })
     }
 
     /// `evakuabel` menolak elemen berisi pegangan (channel lewat channel): channel buatan putaran ini bisa lolos lewat sana.
@@ -570,6 +615,12 @@ impl Codegen {
     }
 
     fn panggilan_bersih(&mut self, func: &Expr, args: &[Expr]) -> bool {
+        // Badan `tangkap` jalan sebagai tugas yang ditunggu di tempat (#1546), jadi closure penulisnya seperti argumen HOF.
+        if matches!(func, Expr::Ident(n, _) if n == "tangkap" && self.cari_fn_bersarang(n).is_none() && self.lookup_local(n).is_none()
+            && !self.tipe_lokal_badan.contains_key(n) && !self.tangkap_milik_program()) {
+            self.pakai_ko = true;
+            return args.iter().all(|a| self.arg_hof_bersih(a)) && self.penjaga_program();
+        }
         if !args.iter().all(|a| self.expr_bersih(a)) { return false; }
         match func {
             Expr::Ident(n, _) => {
@@ -589,8 +640,6 @@ impl Codegen {
                     return matches!(t, JrgType::Fn(..) | JrgType::Any) && self.penjaga_program();
                 }
                 if let Some(f) = self.tables.functions.get(&self.k(n)).cloned() { return self.fungsi_bersih(n, &f); }
-                // Badan `tangkap` jalan sebagai tugas yang ditunggu di tempat (#1546).
-                if n == "tangkap" { self.pakai_ko = true; return self.penjaga_program(); }
                 // Konstruktor cuma membungkus argumennya: `Some(x)`, `Ok(x)`, varian telanjang milik program.
                 if matches!(n.as_str(), "Some" | "Ok" | "Err") || self.enum_punya_varian(n, false).len() == 1 { return true; }
                 if BAWAAN_MURNI.contains(&n.as_str()) {
@@ -801,6 +850,30 @@ impl Codegen {
         self.start_block(usai);
     }
 
+    /// Syarat `while`/`for` yang pasti mengalokasi (`len(str(i)) < 9`): syaratnya masuk badan (`if s { badan } else { break }`)
+    /// supaya sampahnya ikut dipulihkan. `None`: loop biasa, IR-nya tidak berubah.
+    pub(crate) fn badan_bersyarat(&mut self, cond: &Expr, body: &Block) -> Option<Block> {
+        let polos = |tail: Option<Box<Expr>>, stmts: Vec<Stmt>| Block { stmts, tail, span: body.span };
+        if !self.expr_mengalokasi(cond) || self.kondisi_statis_kini(cond).is_some()
+            || !self.pasti_mengalokasi(&polos(Some(Box::new(cond.clone())), Vec::new())) { return None; }
+        let berhenti = polos(None, vec![Stmt::Break(BreakStmt { label: None, span: cond.span() })]);
+        let b = polos(None, vec![Stmt::If(IfStmt { init: None, cond: Box::new(cond.clone()), then: body.clone(),
+            else_ifs: Vec::new(), else_: Some(berhenti), span: body.span })]);
+        (self.badan_bisa_dipulihkan(&b) || self.pembawa_loop(&b).is_some()).then_some(b)
+    }
+
+    /// Langkah `for` yang pasti mengalokasi (`i += len(str(i))`) ditaruh di ujung badan supaya sampahnya ikut dipulihkan.
+    /// `continue` (berlabel juga) menjalankan `LoopCtx::langkah`. `None`: badannya mengikat nama yang dipakai langkahnya, atau tidak bisa dipulihkan.
+    pub(crate) fn badan_berlangkah(&mut self, post: &Stmt, body: &Block) -> Option<Block> {
+        let langkah = Block { stmts: vec![post.clone()], tail: None, span: body.span };
+        if !self.stmt_mengalokasi(post) || !self.pasti_mengalokasi(&langkah) { return None; }
+        let mut nama = std::collections::HashSet::new();
+        crate::interpreter::capture::kumpul_nama_blok(&langkah, &mut nama);
+        if self.nama_badan_blok(body).keys().any(|n| nama.contains(n)) { return None; }
+        let b = Block { stmts: vec![Stmt::Block(body.clone()), post.clone()], tail: None, span: body.span };
+        (self.badan_bisa_dipulihkan(&b) || self.pembawa_loop(&b).is_some()).then_some(b)
+    }
+
     /// Badan loop, dengan pemulihan arena kalau `badan_bisa_dipulihkan`. Dipanggil sesudah `LoopCtx`-nya didorong:
     /// ujung badan dan `continue` lewat satu blok pemulih, yang ditulis terakhir supaya daftar kapasitasnya lengkap.
     pub(crate) fn badan_loop(&mut self, body: &Block) -> Result<(), String> {
@@ -827,6 +900,13 @@ impl Codegen {
     fn badan_loop_putaran(&mut self, body: &Block) -> Result<(), String> {
         let buka = self.buka_wilayah();
         let titik = self.simpan_putaran();
+        let sel = (super::codegen_arena_penjaga::sel_aktif() && !super::codegen_arena_penjaga::sel_ko()).then(|| {
+            self.ensure_extern("@jrg_sel = external global ptr", "jrg_sel");
+            let (s, v) = (self.alloca_raw("sel.", "ptr", Some(8)), self.fresh("selv."));
+            self.emit(format!("{} = load ptr, ptr @jrg_sel", v));
+            self.emit(format!("store ptr {}, ptr {}", v, s));
+            s
+        });
         let pulih = self.fresh_label("arena.pulih.");
         let kap_sebelum: std::collections::HashSet<String> = self.kap_tumbuh.values().cloned().collect();
         let lanjut = match self.loop_stack.last_mut() {
@@ -849,6 +929,12 @@ impl Codegen {
         let kap: Vec<String> = self.kap_tumbuh.values().filter(|k| !k.starts_with('@') && !kap_sebelum.contains(*k)).cloned().collect();
         self.start_block(pulih);
         self.pulihkan_putaran(&titik, &kap);
+        // Kotak yang lahir di putaran ini ikut hilang: rantainya kembali ke awal putaran (berkorutin: `jrg_sel_pulih`).
+        if let Some(s) = sel {
+            let v = self.fresh("selv.");
+            self.emit(format!("{} = load ptr, ptr {}", v, s));
+            self.emit(format!("store ptr {}, ptr @jrg_sel", v));
+        }
         let (v, c, tutup, usai) = (self.fresh("wlv."), self.fresh("wlc."), self.fresh_label("wil.tutup."), self.fresh_label("wil.usai."));
         self.emit(format!("{} = load i8, ptr {}", v, buka));
         self.emit(format!("{} = icmp ne i8 {}, 0", c, v));
@@ -1049,7 +1135,12 @@ impl Codegen {
         self.start_block(evak);
         self.emit(format!("call void @jrg_evak_mulai(ptr {})", titik));
         for (_, slot, ty) in pembawa { self.evak_tempat(slot, ty); }
-        if modul { self.emit("call void @jrgr.modul(i1 false)".to_string()); }
+        if modul { self.emit("call void @jrgr.modul(i1 false)".to_string()); self.pakai_modul = true; }
+        let sel = super::codegen_arena_penjaga::sel_aktif();
+        if sel {
+            self.ensure_extern("declare void @jrg_sel_jelajah(i32)", "jrg_sel_jelajah");
+            self.emit("call void @jrg_sel_jelajah(i32 0)".to_string());
+        }
         self.kuras_evak_kotak();
         let ok = self.fresh("evo.");
         self.emit(format!("{} = call i1 @jrg_evak_tengah()", ok));
@@ -1062,6 +1153,7 @@ impl Codegen {
             }
         }
         if modul { self.emit("call void @jrgr.modul(i1 true)".to_string()); }
+        if sel { self.emit("call void @jrg_sel_jelajah(i32 1)".to_string()); }
         self.kuras_evak_kotak();
         // Alamat lama sudah dilepas: memo teks, kursor UTF-8, dan kapasitas lokal yang menunjuk ke sana dilupakan.
         let (lp, ll, _) = self.memo_lokal();

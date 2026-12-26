@@ -1,6 +1,179 @@
 // Tabel bersama `tests/llvm_parity.rs` dan `tests/jit_parity.rs`; disisipkan lewat `include!`.
 
 const PARITAS_LLVM: &[(&str, &str)] = &[
+    // #1593: closure penulis sebagai argumen HOF, dan syarat `while`/`for` yang mengalokasi, di loop yang dipulihkan.
+    ("arena: argumen each/map yang menulis tangkapan, syarat loop bersampah", r#"package main
+struct K { pub nama: string, pub isi: []string }
+fn panjang(s: string) -> int { return len(s + "-" + str(len(s))) }
+fn tiap(n: int) {
+    let xs = [1, 2, 3]
+    var log: []string = []
+    var teks = ""
+    var jumlah = 0
+    var k = K { nama: "", isi: [] }
+    var peta = {"a": "0"}
+    for i in 0..n {
+        let awalan = "p" + str(i)
+        var dalam = ""
+        xs.each(|x| {
+            dalam = dalam + awalan + str(x)
+            log = log + [awalan + str(x)]
+            if len(log) > 20 { log = log[15:] }
+            teks = awalan + "/" + str(x)
+            jumlah += len(teks)
+            k.nama = "k" + teks
+            k.isi = arr::push(k.isi, teks)
+            if len(k.isi) > 7 { k.isi = [] }
+            peta["q" + str(x)] = teks
+        })
+        if dalam != awalan + "1" + awalan + "2" + awalan + "3" { wok("SALAH", i, dalam) }
+    }
+    wok(jumlah, log, teks, k, peta)
+}
+fn hasil(n: int) {
+    let xs = ["b", "a", "c"]
+    var terakhir = ""
+    var kali = 0
+    for i in 0..n {
+        let ys = xs.map(|x| { terakhir = x + str(i)
+            kali += 1
+            terakhir + "!" })
+        let zs = ys.filter(|y| { terakhir = terakhir + y[0:1]
+            y != "a" + str(i) + "!" })
+        if len(zs) != 2 || zs[1] != "c" + str(i) + "!" { wok("SALAH", i, zs) }
+        let t = xs.fold("", |a, x| { kali += 1
+            terakhir = a + x
+            terakhir })
+        if t != "bac" { wok("SALAH", t) }
+        xs.each(|x| { ys.each(|y| { terakhir = x + y }) })
+    }
+    wok(terakhir, kali)
+}
+fn syarat(n: int) {
+    var i = 0
+    var s = ""
+    while len("a" + str(i)) < 99 && i < n {
+        i += 1
+        if i % 7 == 0 { continue }
+        s = "s" + str(i)
+        if i == n - 3 { break }
+    }
+    wok(i, s)
+    var j = 0
+    'luar: while panjang(str(j)) > 0 {
+        for k := 0; len(str(k)) < 2; k += 1 {
+            j += 1
+            if j % 5 == 0 { continue }
+            if j > n { break 'luar }
+            s = str(j) + str(k)
+        }
+    }
+    wok(j, s)
+    var antre = ["x"]
+    while str(len(antre)) != "9" { antre = antre + ["y" + str(len(antre))] }
+    wok(antre)
+    let i2 = "luar"
+    var m = 0
+    while i2 + str(m) != "luar4" { let i2 = m
+        m = i2 + 1 }
+    wok(m)
+}
+fn cari(n: int) -> string {
+    var i = 0
+    while "z" + str(i) != "z" + str(n) { i += 1
+        let kini = "k" + str(i)
+        if i == n - 2 { return kini } }
+    return "-"
+}
+pub fn main() { let n = 5000
+    tiap(n); hasil(n); syarat(n); wok(cari(n)) }
+"#),
+    // #1579, #1580: indeks/kunci yang ditulis sisi kanan, dan larik di dalam dict yang tumbuh di tempat.
+    ("kunci ditulis sisi kanan, larik di dict tumbuh", r#"package main
+var K = "a"
+var I = 0
+fn ubah() -> int { K = "b"
+ I = 1
+ return 9 }
+fn awal() { K = "a"
+ I = 0 }
+fn kunci(x) { wok("kunci", x)
+ return x }
+fn nilai(x) { wok("nilai", x)
+ return x }
+struct S { pub peta: dict<string, []int> }
+pub fn main() {
+    var xs = [[1], [2]]
+    xs[I] = xs[I] + [ubah()]
+    awal()
+    xs[I] = arr::push(xs[I], ubah())
+    wok(xs)
+    awal()
+    xs[I] += [ubah()]
+    wok(xs)
+    awal()
+    var d = {"a": 1}
+    d = dict::set(d, K, ubah())
+    wok(d)
+    d = dict::set(d, kunci("c"), nilai(3))
+    for i in 0..3 { d = dict::set(d, "k" + str(i), nilai(i)) }
+    wok(d)
+    d["a"] += 5
+    d.c *= 2
+    wok(d)
+    awal()
+    var h = {"a": [1], "b": [2]}
+    h[K] = h[K] + [ubah()]
+    wok(h)
+    let q = "a"
+    let salin = h[q]
+    var lain = h["a"]
+    for i in 0..5 { h[q] = h[q].push(i) }
+    lain = lain.push(70)
+    h.b += [8, 9]
+    h["b"] = arr::push(h["b"], 10)
+    h["a"] = arr::concat(h["a"], [11])
+    wok(salin, lain, h)
+    let h2 = h
+    h["a"] += [12]
+    wok(len(h2["a"]), len(h["a"]))
+    var s = S { peta: {"x": []} }
+    for i in 0..3 { s.peta["x"] = s.peta["x"].push(i) }
+    for k, v in s.peta { s.peta[k] = s.peta[k].push(len(v)) }
+    wok(s)
+    var c = {"n": [1]}
+    c["n"] = c["n"].push("teks")
+    wok(c)
+}
+"#),
+    // #1577, #1578: daftar pasangan yang bukan literal, dan `x[i]` atas tuple di dalam nilai bertag.
+    ("from_pairs dari nilai, indeks tuple bertag", r#"package main
+struct T { pub x: int }
+fn balik(d) { return dict::from_pairs(dict::items(d)) }
+fn ambil(x, i) { return x[i] }
+pub fn main() {
+    let d = {"a": 1, "b": 2}
+    wok(dict::from_pairs(dict::items(d)), balik(d)["b"])
+    let p = [("s", T { x: 4 }), ("t", T { x: 5 })]
+    let q = dict::from_pairs(p)
+    wok(q["t"].x, len(q))
+    var r = [["a", "x"]]
+    r = r + [["b", "y"], ["a", "z"]]
+    wok(dict::from_pairs(r))
+    wok(dict::from_pairs(arr::zip(["x", "y"], [1.5, 2.5])))
+    wok(dict::from_pairs(dict::items(d).filter(|x| x[1] > 1)))
+    let c = [["a", 1], ("b", 2.5), ("c", [1, 2])]
+    let e = dict::from_pairs(c)
+    wok(e, e["c"][1], e["b"])
+    let s = ("k", 7)
+    wok(dict::from_pairs([s, ("m", 8)]))
+    let m = [5, ("b", 2.5, [1, 2]), "teks", [8, 9]]
+    for _, i in [1, 2, 3] { wok(m[i][0], m[i][-1], ambil(m[i], 1)) }
+    let k = m[1]
+    let v = k[2]
+    wok(v, k.0, typeof(k[1]))
+}
+"#),
     // #1541: penjaga mengenali nama yang dibayangi (jenis lain, parameter, `for`, nilai fungsi), dan `?` di fungsi yang dipanggil loop.
     ("lokal badan membayangi lokal luar berjenis lain", "package main\nvar SIMPAN: []string = []\nstruct A { pub n: int }\nstruct B { pub s: string }\nimpl A { pub fn m(self) -> int { return self.n } }\nimpl B { pub fn m(self) -> int { tahan(self.s)\n return 1 } }\nfn tahan(s: string) { let f = |x: string| { SIMPAN = SIMPAN + [x] }\n f(s) }\npub fn main() {\n    let x = A { n: 1 }\n    var t = x.m()\n    for i in 0..400 { let x = B { s: \"teks\" + str(i) }\n        t += x.m() }\n    wok(t, len(SIMPAN), SIMPAN[0], SIMPAN[1], SIMPAN[399])\n}\n"),
     ("parameter senama dengan lokal beranotasi di loop", "package main\nvar SIMPAN: []string = []\nstruct A { pub n: int }\nstruct B { pub s: string }\nimpl A { pub fn m(self) -> int { return self.n } }\nimpl B { pub fn m(self) -> int { tahan(self.s)\n return 1 } }\nfn tahan(s: string) { let f = |x: string| { SIMPAN = SIMPAN + [x] }\n f(s) }\nfn g(q: B) -> int { return q.m() }\npub fn main() {\n    var t = 0\n    for i in 0..400 { let q: A = A { n: 1 }\n        t += q.m() + g(B { s: \"teks\" + str(i) }) }\n    wok(t, len(SIMPAN), SIMPAN[0], SIMPAN[1], SIMPAN[399])\n}\n"),
@@ -9602,4 +9775,147 @@ pub fn main() {
     jalan_b2()
 }
 "#),
+    ("#1569: larik yang ditumbuhkan di badan closure (kosong, arr::push, tangkapan, bersarang, elemen campur, `var` modul)", r#"package main
+var DASAR = [7]
+var G = 5
+pub fn main() {
+    let f = || {
+        var b = [1]
+        for i in 0..3 { b = b + [i] }
+        return len(b)
+    }
+    wok(f(), f())
+    let luar = "x"
+    let g = |n: int, s: string| {
+        var a = [s]
+        var k = []
+        for i in 0..n { a = arr::push(a, luar + str(i)); k = k + [i * G] }
+        a += ["akhir"]
+        return (a, k)
+    }
+    wok(g(3, "p"), g(0, "q"))
+    let sarang = |n: int| {
+        let dalam = |m: int| { var z = [m]; for i in 0..n { z = z + [m + i] }; z }
+        var hasil = [dalam(1)]
+        hasil = hasil + [dalam(n)]
+        hasil
+    }
+    wok(sarang(2), sarang(3))
+    wok([1, 2, 3].map(|x| { var t = [x]; while len(t) < x { t = t + [x * 2] }; len(t) }))
+    let campur = |x: int| { var m = [1]; m = m + ["dua"]; if x > 0 { m = m + [2.5] }; m }
+    wok(campur(0), campur(1))
+    let modul = || { var d = DASAR; d = d + [G]; d }
+    wok(modul(), DASAR)
+    let tetap = || { var q = [4, 5, 6]; q[1] = 50; q }
+    wok(tetap())
+}
+"#),
+    ("#1569: larik yang ditumbuhkan di badan `spawn` dan Future", r#"package main
+pub fn main() {
+    let c = make_chan([]int, 1)
+    spawn {
+        var b = [1, 2]
+        for i in 0..4 { b = b + [i * 10] }
+        c <- b
+    }
+    wok(<-c)
+    let h = Future::new(|| { var b = [0]; for i in 0..3 { b = b + [i] }; b })
+    wok(future::await(h))
+}
+"#),
+    ("#1569: lokal yang berganti jenis dan dict yang ditulisi jenis lain di badan closure", r#"package main
+pub fn main() {
+    let teks = "luar"
+    let s = |x: int| { var s = 1; if x > 0 { s = teks }; wok(s, typeof(s)) }
+    s(1)
+    s(0)
+    let g = || { var d = {"a": 1}; d["b"] = "dua"; wok(d) }
+    g()
+}
+"#),
+    ("#1568: larik + larik yang elemennya beda panjang (potongan, variabel, bersarang, dikembalikan fungsi)", r#"package main
+fn dari_literal() { return [[1, 2], [3, 4]] + [[5]] }
+fn dari_potongan(n: int) { return [[1, 2], [3, 4]][0:n] + [[5]] }
+fn sama() { return [1] + [2, 3] }
+pub fn main() {
+    wok([[1, 2], [3, 4]][0:1] + [[5]])
+    let a = [[1, 2], [3, 4]]
+    wok(a[0:1] + [[5]], a[0:1] + [[5, 6]], a + [[5]], [[1, 2]] + [[5]], [[5]] + a[0:1], a[0:1] + [[]])
+    let b = [5]
+    let c = [[6], [7, 8, 9]]
+    wok(a[0:1] + [b], a[1:2] + c, a[0:1] + c[0:1])
+    let d = [[[1, 2]], [[3, 4]]]
+    wok(d[0:1] + [[[5]]], d[0:1] + [[[5], [6, 7, 8]]])
+    var x = a[0:1]
+    x = x + [[5]]
+    x += [[6, 7, 8]]
+    wok(x, len(x), len(x[1]), x[2][2])
+    let y = dari_potongan(1)
+    wok(dari_literal(), y, len(y[1]), sama(), a)
+}
+"#),
+    ("lokal berganti jenis lalu dikembalikan (#1583)", r#"package main
+struct K { a: int, b: string }
+impl K {
+    fn f(self, x: int) { var s = self.a
+        if x > 0 { s = self.b + str(x) }
+        s }
+}
+fn skalar(x: int) { var s = 1
+    if x > 0 { s = "teks" + str(x) }
+    s }
+fn pulang(x: int) { var s = 1
+    if x > 0 { s = 2.5 }
+    return s }
+fn kamus(x: int) { var d = {"a": 1}
+    if x > 0 { d["b"] = "teks" }
+    d }
+fn larik(x: int) { var a = [1, 2]
+    if x > 0 { a[0] = "teks" }
+    a }
+fn rekursif(x: int) { var s = 0
+    if x > 3 { s = "habis" } else { s = rekursif(x + 1) }
+    s }
+fn ping(x: int) { var s = 0
+    if x > 0 { s = "p" + str(pong(x - 1)) }
+    s }
+fn pong(x: int) { var s = 1
+    if x > 0 { s = "q" + str(ping(x - 1)) }
+    s }
+fn nol() { var s = 7
+    if len("ab") == 2 { s = "nol" }
+    s }
+fn nol_bolak() { var s = 1
+    if len("ab") == 3 { s = [nol_balik()] }
+    s }
+fn nol_balik() { var s = 2
+    if len("ab") == 2 { s = str(nol_bolak()) }
+    s }
+pub fn main() {
+    let k = K { a: 3, b: "t" }
+    wok(k.f(0), k.f(1))
+    wok(skalar(0), skalar(1), typeof(skalar(0)), typeof(skalar(1)))
+    wok(pulang(0), pulang(1), kamus(0), kamus(1), larik(0), larik(1))
+    wok(rekursif(0), rekursif(9), ping(3), pong(2), nol(), nol_bolak(), nol_balik())
+    let g = nol()
+    wok([nol(), "x"], g, typeof(g))
+    let c = |x: int| { var s = 1
+        if x > 0 { s = "teks" }
+        s }
+    let d = |x: int| { var d = {"a": 1}
+        if x > 0 { d["b"] = "teks" }
+        d }
+    wok(c(0), c(1), d(0), d(1))
+}"#),
+    ("larik rune campur angka dan teks (#1608)", r#"package main
+pub fn main() {
+    let c = [['a', 1.5], ['b', 2.5]]
+    wok(c, c[0][1], typeof(c[1][0]))
+    var d = ['x', 2.5]
+    d = d + ['y']
+    wok(d, len(d))
+    let e = [['a', 1], ['b', 2]]
+    let t = ['a', "b", true]
+    wok(e, e[1][0], t, typeof(t[0]), typeof(t[1]))
+}"#),
 ];

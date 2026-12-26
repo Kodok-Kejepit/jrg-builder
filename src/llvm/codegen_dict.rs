@@ -258,14 +258,45 @@ impl Codegen {
         p
     }
 
+    /// `dict::from_pairs(p)` atas daftar yang bukan literal (`dict::items(d)`, `arr::zip(a, b)`): badannya di lapis,
+    /// dipilih dari bentuk elemennya (#1577).
+    fn dict_dari_nilai(&mut self, arg: &Expr, harap: Option<&JrgType>, span: Span) -> Result<Val, String> {
+        const NAMA: &str = "dict::from_pairs";
+        let mut v = self.codegen_expr(arg, None)?;
+        if v.ty == JrgType::Any {
+            let tag = self.tag_any(&v);
+            let bukan = self.fresh("dfp.");
+            self.emit(format!("{} = icmp ne i32 {}, {}", bukan, tag.text, super::codegen_any::TAG_SLICE));
+            let kotak = v.clone();
+            self.gagal_bila(&bukan, |cg| cg.panik_tipe_any(&kotak, |t| crate::interpreter::pesan_arg_harus_array(NAMA, 1, t)));
+            v = self.buka_any(&v, &JrgType::Slice(Box::new(JrgType::Any)), span)?;
+        }
+        let varian = match &v.ty {
+            JrgType::Array(e, _) | JrgType::Slice(e) => match &**e {
+                JrgType::Tuple(ts) if ts.len() == 2 => "tuple",
+                JrgType::Array(..) | JrgType::Slice(_) => "larik",
+                JrgType::Any => "campur",
+                _ => "bukan",
+            },
+            lain => {
+                let pesan = crate::interpreter::pesan_arg_harus_array(NAMA, 1, &lain.nama_typeof());
+                self.gagal_sesudah_argumen(&pesan, &[])?;
+                let t = harap.cloned().unwrap_or(JrgType::Dict(Box::new(JrgType::Any)));
+                return Ok(self.zero_value(&t));
+            }
+        };
+        let u = self.unit_lapis.ok_or("lapis pustaka tidak dimuat")?;
+        let kunci = super::modul::kunci(u, &format!("dict_from_pairs__{}", varian));
+        let ty = v.ty.clone();
+        let tempat = self.spill_to_place(&v);
+        let isi = self.lokal_sementara(tempat, ty, span);
+        self.call_named_function(&kunci, &[isi], harap, span)
+    }
+
     /// `{ "a": 1, "b": 2 }` — diturunkan parser jadi `dict::from_pairs([[k, v],
     /// …])`.
     pub(crate) fn dict_dari_pasangan(&mut self, arg: &Expr, harap: Option<&JrgType>, span: Span) -> Result<Val, String> {
-        let Expr::Array { elems, .. } = arg else {
-            return Err(super::galat::tandai(span,
-                "`dict::from_pairs` butuh daftar pasangan `[[kunci, nilai], …]`"
-                    .to_string()));
-        };
+        let Expr::Array { elems, .. } = arg else { return self.dict_dari_nilai(arg, harap, span) };
 
         // Kumpulkan (kunci, ekspresi nilai) tanpa menurunkan apa pun dulu —
         // tipe nilainya baru bisa disatukan sesudah semuanya terlihat.
@@ -282,8 +313,7 @@ impl Codegen {
                         &crate::interpreter::pesan_bukan_pasangan("dict::from_pairs", i, t), elems)
                     .map(|_| { let t = harap.cloned().unwrap_or(JrgType::Dict(Box::new(JrgType::Any))); self.zero_value(&t) });
                 }
-                _ => return Err(super::galat::tandai(span,
-                    "tiap pasangan dict harus berbentuk `[kunci, nilai]`".to_string())),
+                _ => return self.dict_dari_nilai(arg, harap, span),
             };
             if kv.len() != 2 {
                 return self.gagal_sesudah_argumen(
@@ -432,6 +462,12 @@ impl Codegen {
 
     /// `d["k"]` — nilai untuk sebuah kunci. Kunci yang tidak ada memanikkan.
     pub fn dict_baca(&mut self, d: &Val, k: &Val, span: Span) -> Result<Val, String> {
+        let (p, t) = self.dict_tempat_baca(d, k, span)?;
+        Ok(self.load_place(&p, &t))
+    }
+
+    /// Tempat nilai sebuah kunci yang harus SUDAH ada; yang tidak ada memanikkan, tidak pernah disisipkan.
+    pub(crate) fn dict_tempat_baca(&mut self, d: &Val, k: &Val, span: Span) -> Result<(String, JrgType), String> {
         let JrgType::Dict(vty) = &d.ty else {
             return Err(super::galat::tandai(span, "bukan dict".to_string()));
         };
@@ -468,7 +504,7 @@ impl Codegen {
         self.emit(format!("{} = getelementptr {}, ptr {}, i64 {}", slot, pty, p, idx));
         let vp = self.fresh("dbv.");
         self.emit(format!("{} = getelementptr {}, ptr {}, i32 0, i32 1", vp, pty, slot));
-        Ok(self.load_place(&vp, &vty))
+        Ok((vp, vty))
     }
 
     /// TEMPAT nilai untuk sebuah kunci, menyisipkannya kalau belum ada.
@@ -1000,7 +1036,7 @@ impl Codegen {
                 self.emit(format!("store {} {}, ptr {}", vty.llvm_ty(), vv.text, s));
             }
         }
-        self.push_loop(LoopCtx { label: label.clone(), continue_bb: pasca.clone(), break_bb: usai.clone() });
+        self.push_loop(LoopCtx { label: label.clone(), continue_bb: pasca.clone(), break_bb: usai.clone(), langkah: None });
         self.badan_loop(body)?;
         self.pop_loop();
         self.pop_scope();

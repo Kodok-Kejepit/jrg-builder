@@ -4,12 +4,13 @@
 Blok ```jrg di halaman dokumentasi dan blok kode di kelas matematika harus jalan. Kalau ada blok
 keluaran sesudahnya, isinya harus sama persis dengan yang dicetak jrgc (stdout lalu stderr,
 seperti terlihat di terminal), dan VM harus mencetak hal yang sama. ```jrg-cuplikan tidak dijalankan.
+Peraga di beranda dijalankan dua kali: seperti tertulis, dan dengan indeks salah yang ditayangkannya.
 
   python3 perkakas/cek_contoh_dokumentasi.py             periksa
   python3 perkakas/cek_contoh_dokumentasi.py --perbarui  tulis ulang keluaran dari jrgc
   python3 perkakas/cek_contoh_dokumentasi.py nilai       cuma halaman yang namanya memuat `nilai`
 """
-import json, os, re, subprocess, sys, tempfile
+import html, json, os, re, subprocess, sys, tempfile
 from pathlib import Path
 
 AKAR = Path(__file__).resolve().parent.parent
@@ -27,10 +28,10 @@ def bahasa_dari(p):
     return "en" if (SUMBER / "en") in Path(p).parents or Path(p).parent == SUMBER / "en" else "id"
 
 
-def jalankan(kode, nama, vm, bahasa):
+def jalankan(kode, nama, vm, bahasa, sapa=False):
     with tempfile.TemporaryDirectory() as d:
         (Path(d) / nama).write_text(kode, encoding="utf-8")
-        cmd = [JRGC, nama, "--sopan"] + (["--vm"] if vm else [])
+        cmd = [JRGC, nama] + ([] if sapa else ["--sopan"]) + (["--vm"] if vm else [])
         try:
             r = subprocess.run(cmd, cwd=d, env={**ENV, "JRG_BAHASA": bahasa}, capture_output=True, text=True, timeout=30,
                                stdin=subprocess.DEVNULL)
@@ -54,11 +55,33 @@ def periksa(kode, nama, harapan, asal, bahasa):
     return dapat, len(masalah)
 
 
+def peraga_beranda(p):
+    """Peraga galat di beranda: jawabannya, dan tiap baris galat yang ditayangkan, harus benar dari jrgc."""
+    def teks(pola):
+        m = re.search(pola, isi, re.S)
+        return html.unescape(re.sub(r"<[^>]+>", "", m.group(1))) if m else ""
+    isi = p.read_text(encoding="utf-8")
+    asal, bahasa = str(p.relative_to(AKAR)), bahasa_dari(p)
+    kode, jawab = teks(r'<pre class="sumber"><code>(.*?)</code></pre>'), teks(r'<span class="jawab">(.*?)</span>')
+    nama, galat = teks(r'<figure class="peraga"><figcaption><span>(.*?)</span>'), teks(r'<div class="layar galat".*?<pre><code>(.*?)</code></pre>')
+    if not (kode and jawab and nama and galat) or "[-1]" not in kode:
+        print(f"GAGAL {asal}: peraganya tidak terbaca\n")
+        return 1
+    gagal = periksa(kode, nama, jawab, asal, bahasa)[1]
+    dapat = jalankan(kode.replace("[-1]", "[3]"), nama, False, bahasa, sapa=True)[1]
+    ada = {" ".join(b.split()) for b in dapat.splitlines()}
+    for b in galat.splitlines()[1:]:
+        if b.strip() and " ".join(b.split()) not in ada:
+            print(f"GAGAL {asal}: baris galat ini tidak dicetak jrgc: {b.strip()}\n--- jrgc\n{dapat}\n")
+            gagal += 1
+    return gagal
+
+
 def main():
     jumlah = gagal = 0
     halaman = []
     for akar in (SUMBER, SUMBER / "en"):
-        halaman += sorted((akar / "dokumentasi").glob("*.md")) + [akar / "beranda.html"]
+        halaman += sorted((akar / "dokumentasi").glob("*.md"))
     for p in halaman:
         if SARING and not any(s in str(p.relative_to(SUMBER)) for s in SARING):
             continue
@@ -79,6 +102,10 @@ def main():
         if PERBARUI and baru != teks:
             p.write_text(baru, encoding="utf-8")
             print(f"diperbarui: {p.relative_to(AKAR)}")
+    for p in (SUMBER / "beranda.html", SUMBER / "en" / "beranda.html"):
+        if not SARING or any(s in str(p.relative_to(SUMBER)) for s in SARING):
+            jumlah += 2
+            gagal += peraga_beranda(p)
     for pj in (SUMBER / "matematika.json", SUMBER / "en" / "matematika.json"):
         if SARING and not any(s in str(pj.relative_to(SUMBER)) for s in SARING):
             continue

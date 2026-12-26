@@ -84,7 +84,17 @@ impl Codegen {
             None => subst,
         };
 
-        for (n, t) in self.lokal_yang_tumbuh(decl, subst) {
+        // Closure melihat tangkapan dan `var` modul, sama dengan saat badannya diturunkan (`pancarkan_closure`).
+        let benih = if decl.name == "$closure" { lokal.clone() } else { Lokal::new() };
+        // Yang dikenal penentu lokal berganti sama dengan di `codegen_fungsi`: parameter, dan untuk closure tangkapannya.
+        let mut dikenal = benih.clone();
+        for (i, p) in decl.params.iter().enumerate() {
+            let Some(n) = pola_nama(&p.pattern) else { continue };
+            let t = self.tipe_dari_anotasi(&p.ty, subst).or_else(|| subst.get(&format!("$param{}", i)).cloned());
+            if let Some(t) = t { dikenal.insert(n, t); }
+        }
+        let berganti = self.lokal_berganti_disimpul(body, subst, &dikenal);
+        for (n, t) in self.lokal_yang_tumbuh(decl, subst, benih).into_iter().chain(berganti) {
             lokal.insert(format!("{}{}", AWALAN_TUMBUH, n), t);
         }
         let mut ketemu: Option<JrgType> = None;
@@ -564,6 +574,12 @@ impl Codegen {
                         (Some(a), Some(b)) if *op == BinaryOp::Add && (*a == JrgType::Str || *b == JrgType::Str)
                             && !matches!(a, JrgType::Struct(_) | JrgType::Enum(_) | JrgType::Any)
                             && *b != JrgType::Any => Some(JrgType::Str),
+                        // Larik + larik, sama dengan `gabung_biner_nilai`: panjangnya dijumlah, elemen beda panjang diluruhkan.
+                        (Some(JrgType::Array(a, n)), Some(JrgType::Array(b, m))) if *op == BinaryOp::Add && a == b =>
+                            Some(JrgType::Array(a.clone(), n + m)),
+                        (Some(JrgType::Array(a, _) | JrgType::Slice(a)), Some(JrgType::Array(b, _) | JrgType::Slice(b)))
+                            if *op == BinaryOp::Add && a != b && super::codegen_any::luruh(a) == super::codegen_any::luruh(b) =>
+                            Some(JrgType::Slice(Box::new(super::codegen_any::luruh(a)))),
                         // Vektor SIMD di salah satu sisi: hasilnya vektor itu (`2 * a`).
                         (Some(JrgType::Vektor(n)), _) | (_, Some(JrgType::Vektor(n))) => Some(JrgType::Vektor(n)),
                         // Kiri berupa panggilan yang tak terbaca (`m::dari(1) + 0.5`): hasilnya bisa struct dengan `add`
@@ -610,8 +626,11 @@ impl Codegen {
                     match self.tipe_ekspresi(e, lokal, subst, nama_diri).or_else(|| varian(e)) {
                         Some(t) if t != et && (buram(&t) || buram(&et)) =>
                             return Some(JrgType::Array(Box::new(JrgType::Any), elems.len() as u64)),
-                        // Teks bersama angka/bool (`[2, "b"]`, `[d, i, k]`) juga bertag — sama dengan penurunnya.
-                        Some(t) if t != et && [&t, &et].iter().any(|x| **x == JrgType::Str)
+                        // Teks dan rune (`['a', "b"]`) juga: dua jenis.
+                        Some(t) if matches!((&t, &et), (JrgType::Str, JrgType::Rune) | (JrgType::Rune, JrgType::Str)) =>
+                            return Some(JrgType::Array(Box::new(JrgType::Any), elems.len() as u64)),
+                        // Teks atau rune bersama angka/bool (`[2, "b"]`, `['a', 1.5]`) juga bertag — sama dengan penurunnya.
+                        Some(t) if t != et && [&t, &et].iter().any(|x| matches!(x, JrgType::Str | JrgType::Rune))
                             && [&t, &et].iter().any(|x| x.is_numeric() || **x == JrgType::Bool) =>
                             return Some(JrgType::Array(Box::new(JrgType::Any), elems.len() as u64)),
                         // Bulat bersama pecahan (`[x as float, kini]`): bulatnya tetap bulat, jadi bertag.
@@ -789,7 +808,23 @@ impl Codegen {
                 if matches!(func.as_ref(), Expr::PathExpr { segments, .. }
                     if matches!(tanpa_awalan_bawaan(segments), [a, b] if a == "dict" && b == "from_pairs")) =>
             {
-                let Some(Expr::Array { elems, .. }) = args.first() else { return None };
+                let pasangan = |e: &Expr| matches!(e, Expr::Array { .. } | Expr::Tuple { .. } | Expr::Literal(..));
+                let elems = match args.first()? {
+                    Expr::Array { elems, .. } if elems.iter().all(pasangan) => elems,
+                    // Bukan literal: `Codegen::dict_dari_nilai` memilih tipenya dari bentuk elemen (#1577).
+                    lain => {
+                        let e = match self.tipe_ekspresi(lain, lokal, subst, nama_diri)? {
+                            JrgType::Array(e, _) | JrgType::Slice(e) => *e,
+                            JrgType::Any => JrgType::Any,
+                            _ => return None,
+                        };
+                        return Some(JrgType::Dict(match e {
+                            JrgType::Tuple(ts) if ts.len() == 2 => Box::new(super::codegen_any::luruh(&ts[1])),
+                            JrgType::Array(t, _) | JrgType::Slice(t) => Box::new(super::codegen_any::luruh(&t)),
+                            _ => Box::new(JrgType::Any),
+                        }));
+                    }
+                };
                 let mut vt: Option<JrgType> = None;
                 for pasang in elems {
                     let Expr::Array { elems: kv, .. } = pasang else { return None };
@@ -950,7 +985,9 @@ impl Codegen {
                     if let FnBody::Block(b) = &*f.body {
                         let batas = format!("\u{0}{}", f.name);
                         let mut ketemu: Option<JrgType> = None;
-                        self.telusuri_blok(b, &mut Lokal::new(), &TypeSubst::new(), &mut ketemu, &batas);
+                        let mut dalam: Lokal = self.lokal_berganti_disimpul(b, &TypeSubst::new(), &Lokal::new()).into_iter()
+                            .map(|(n, t)| (format!("{}{}", AWALAN_TUMBUH, n), t)).collect();
+                        self.telusuri_blok(b, &mut dalam, &TypeSubst::new(), &mut ketemu, &batas);
                         return ketemu.filter(|t| *t != JrgType::Never);
                     }
                 }

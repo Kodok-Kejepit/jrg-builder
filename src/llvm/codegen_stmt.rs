@@ -52,7 +52,7 @@ impl Codegen {
             Stmt::If(i) => self.codegen_if(i),
             Stmt::While(w) => self.codegen_while(w),
             Stmt::Loop(l) => self.codegen_loop(l),
-            Stmt::For(f) => self.codegen_for(f),
+            Stmt::For(f) => { self.catat_blok(f.span()); self.codegen_for(f) }
             Stmt::Match(m) => { self.codegen_match_stmt(m)?; Ok(()) }
             Stmt::Return(r) => self.codegen_return(r),
             Stmt::Break(b) => self.codegen_break(b),
@@ -68,6 +68,7 @@ impl Codegen {
     }
 
     pub fn codegen_stmt_block(&mut self, block: &Block) -> Result<(), String> {
+        self.catat_blok(block.span);
         self.hoist_fn_bersarang(block);
         let r = (|cg: &mut Self| {
             let mut lepas = Vec::new();
@@ -642,7 +643,7 @@ impl Codegen {
         for (t, tunda_t) in a.targets.iter().zip(&tunda_per) {
             // `_` membuang nilainya: tidak ada tempat untuk ditulis (membacanya ditolak parser).
             let buang = matches!(t, Expr::Ident(n, _) if n == "_");
-            place_ptrs.push(if buang || tunda_ya || tunda_t.is_some() { None } else { Some(self.tempat_tulis(t)?) });
+            place_ptrs.push(if buang || tunda_ya || tunda_t.is_some() { None } else { Some(self.tempat_tugas(t, &a.op)?) });
         }
         let mut new_vals = Vec::with_capacity(a.values.len());
         for (i, val_expr) in a.values.iter().enumerate() {
@@ -678,10 +679,10 @@ impl Codegen {
                 else { self.milik_sebagai(val_expr, v, expected.as_ref().filter(|_| matches!(a.op, AssignOp::Eq)))? };
             new_vals.push(v);
         }
-        if tunda_ya { place_ptrs[0] = Some(self.tempat_tulis(&a.targets[0])?); }
+        if tunda_ya { place_ptrs[0] = Some(self.tempat_tugas(&a.targets[0], &a.op)?); }
         for (i, (tempat, rhs)) in place_ptrs.into_iter().zip(new_vals.into_iter()).enumerate() {
             let tempat = match tempat {
-                None if tunda_per.get(i).is_some_and(|x| x.is_some()) => Some(self.tempat_tulis(&a.targets[i])?),
+                None if tunda_per.get(i).is_some_and(|x| x.is_some()) => Some(self.tempat_tugas(&a.targets[i], &a.op)?),
                 t => t,
             };
             let Some((ptr, ty)) = tempat else { continue };
@@ -985,6 +986,9 @@ impl Codegen {
     }
 
     pub(crate) fn codegen_while(&mut self, w: &WhileStmt) -> Result<(), String> {
+        if let Some(body) = self.badan_bersyarat(&w.cond, &w.body) {
+            return self.codegen_loop(&LoopStmt { body, label: w.label.clone(), span: w.span });
+        }
         let cond_lbl = self.fresh_label("while.cond.");
         let body_lbl = self.fresh_label("while.body.");
         let end_lbl = self.fresh_label("while.end.");
@@ -996,7 +1000,7 @@ impl Codegen {
         self.terminate(format!("br i1 {}, label %{}, label %{}", ci1, body_lbl, end_lbl));
 
         self.start_block(body_lbl);
-        self.loop_stack.push(LoopCtx { label: w.label.clone(), continue_bb: cond_lbl.clone(), break_bb: end_lbl.clone() });
+        self.loop_stack.push(LoopCtx { label: w.label.clone(), continue_bb: cond_lbl.clone(), break_bb: end_lbl.clone(), langkah: None });
         self.push_scope();
         self.badan_loop(&w.body)?;
         self.pop_scope();
@@ -1020,7 +1024,7 @@ impl Codegen {
         self.terminate(format!("br label %{}", body_lbl));
 
         self.start_block(body_lbl.clone());
-        self.loop_stack.push(LoopCtx { label: l.label.clone(), continue_bb: body_lbl.clone(), break_bb: end_lbl.clone() });
+        self.loop_stack.push(LoopCtx { label: l.label.clone(), continue_bb: body_lbl.clone(), break_bb: end_lbl.clone(), langkah: None });
         self.push_scope();
         self.badan_loop(&l.body)?;
         self.pop_scope();
@@ -1037,6 +1041,11 @@ impl Codegen {
             ForStmt::Classic { init, cond, post, body, label, .. } => {
                 self.push_scope();
                 if let Some(i) = init { self.codegen_stmt(i)?; }
+                let berlangkah = post.as_ref().and_then(|p| self.badan_berlangkah(p, body));
+                let langkah = berlangkah.as_ref().and(post.as_deref().cloned());
+                let (post, body) = match &berlangkah { Some(b) => (&None, b), None => (post, body) };
+                let gabung = cond.as_ref().and_then(|c| self.badan_bersyarat(c, body));
+                let (cond, body) = match &gabung { Some(b) => (&None, b), None => (cond, body) };
                 let cond_lbl = self.fresh_label("for.cond.");
                 let body_lbl = self.fresh_label("for.body.");
                 let post_lbl = self.fresh_label("for.post.");
@@ -1053,7 +1062,7 @@ impl Codegen {
                 }
 
                 self.start_block(body_lbl);
-                self.loop_stack.push(LoopCtx { label: label.clone(), continue_bb: post_lbl.clone(), break_bb: end_lbl.clone() });
+                self.loop_stack.push(LoopCtx { label: label.clone(), continue_bb: post_lbl.clone(), break_bb: end_lbl.clone(), langkah });
                 self.push_scope();
                 self.badan_loop(body)?;
                 self.pop_scope();
@@ -1142,7 +1151,12 @@ impl Codegen {
     }
 
     pub(crate) fn codegen_continue(&mut self, c: &ContinueStmt) -> Result<(), String> {
+        // Wilayah loop dalam yang dilompati ditutup DULU, supaya hasil langkah `for` luar tidak lahir di sana (#1604).
         self.reset_pembawa_dilompati(&c.label);
+        if let Some(p) = self.find_loop(&c.label).and_then(|ctx| ctx.langkah.clone()) {
+            self.codegen_stmt(&p)?;
+            if self.terminated { return Ok(()); }
+        }
         let target = self.find_loop(&c.label).map(|ctx| ctx.continue_bb.clone());
         match target {
             Some(bb) => { self.terminate(format!("br label %{}", bb)); Ok(()) }

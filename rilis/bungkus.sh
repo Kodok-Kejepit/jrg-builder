@@ -38,6 +38,7 @@ cp LICENSE "$keluar/$nama/" 2>/dev/null || true
 # Ryu (BSL-1.0) ikut tiap biner lewat runtime C tertanam sejak P4.2.
 cp src/llvm/LISENSI-ryu.txt "$keluar/$nama/"
 cp README.md "$keluar/$nama/" 2>/dev/null || true
+cp -R rilis/ikon "$keluar/$nama/"
 
 cd "$keluar"
 tar czf "$nama.tar.gz" "$nama"

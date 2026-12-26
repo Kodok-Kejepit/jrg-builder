@@ -43,15 +43,15 @@ Canvas programs packaged as APKs use this backend, so the same limits apply ther
 - **The canvas window** needs a build with `--features canvas`; by default it draws to a file or to the browser.
 - **No central package registry yet.** Dependencies come from local folders or git repositories.
 - **Java/Kotlin FFI is not available inside an APK yet.**
-- **Callbacks from C into JRG functions** (a function as an `extern "C"` argument) do not exist yet; all three engines
-  answer `Err`.
+- **Callbacks from C into JRG functions** (a function as an `extern "C"` argument) do not exist yet; the
+  interpreter, the VM, and LLVM answer `Err`.
 
 ## Tools and platforms
 
 - **Windows**: binaries are built and tested in CI, but the terminal editor and REPL line editing on Windows have not
   been tried on a real machine.
-- **WebAssembly output** (`--emit-wasm`, the fifth engine) works but is still young; figures in
+- **WebAssembly output** (`--emit-wasm`) works but is still young; figures in
   [Benchmark](benchmark.html).
 
 If you find a wrong result with no error message, that counts as a serious bug. Report it on
-[GitHub](https://github.com/Kodok-Kejepit/jrg/issues) with the program.
+[GitHub](https://github.com/Olsyren/jrg/issues) with the program.

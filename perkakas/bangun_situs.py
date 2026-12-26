@@ -6,8 +6,9 @@
   beranda.html         isi halaman depan
   kelas-pembuka.html   pembuka di halaman pertama kelas
 
-Aset tulisan tangan (situs.css, situs.js, kelas.js, praktik.js) tinggal di docs/aset/ dan
-tidak disentuh; yang ditulis ulang cuma halaman HTML, aset/cari.js dan aset/kelas-data.js.
+Aset tulisan tangan (situs.css, beranda.css, situs.js, beranda.js, kelas.js, praktik.js) tinggal di
+docs/aset/ dan tidak disentuh; yang ditulis ulang cuma halaman HTML, aset/cari.js, aset/fungsi.js dan
+aset/kelas-data.js.
 
 Dua bahasa: sumber Inggris di _sumber/en/ jadi akar situs (bawaan), sumber Indonesia di _sumber/ jadi /id/.
 Kelas Matematika cuma berbahasa Indonesia dan dibangun sekali di akar.
@@ -28,7 +29,7 @@ SUMBER = AKAR / "docs" / "_sumber"
 DOCS = AKAR / "docs"
 
 VERSI = "0.6.5"
-REPO = "https://github.com/Kodok-Kejepit/jrg"
+REPO = "https://github.com/Olsyren/jrg"
 SITUS = "https://jrg-lang.org"
 SALURAN_WA = "https://whatsapp.com/channel/0029Vb8hf0IJP218v3nO263U"
 
@@ -47,7 +48,7 @@ KAMUS = {
     "jalankan dengan jrgc": "run with jrgc", "terminal": "terminal", "Situs": "Site",
     "Butuh thread, berkas, jaringan, atau pustaka sistem yang tidak ada di peramban":
         "Needs threads, files, the network, or a system library the browser does not have",
-    "Bahasa Indonesia": "Bahasa Indonesia", "Profil pembuat": "About the author",
+    "JRG++ beranda": "JRG++ home", "Bahasa Indonesia": "Bahasa Indonesia", "Profil pembuat": "About the author",
     "Saluran WhatsApp JRG": "JRG WhatsApp channel", "Saluran WhatsApp": "WhatsApp channel",
     "Matematika × JRG": "Math × JRG", "Konsep": "Concept", "Kode JRG": "JRG code", "Tips": "Tip",
     "Catatan": "Note", "Hati-hati": "Careful", "Jebakan": "Trap", "Tahukah kamu": "Did you know",
@@ -78,14 +79,16 @@ URUTAN_DOK = [
 esc = html.escape
 
 
-def jumlah_builtin() -> str:
-    """Jumlah builtin dari `jrgc` yang terbangun — angka di situs diturunkan, tidak diketik."""
-    jrgc = AKAR / "target" / "release" / "jrgc"
-    o = subprocess.run([str(jrgc), "--daftar-builtin"], capture_output=True, text=True, check=True)
-    return str(len([b for b in o.stdout.splitlines() if b.strip()]))
+def daftar_builtin() -> list:
+    """Nama builtin dari `jrgc` yang terbangun — daftar dan angkanya di situs diturunkan, tidak diketik."""
+    if not BUILTIN:
+        jrgc = AKAR / "target" / "release" / "jrgc"
+        o = subprocess.run([str(jrgc), "--daftar-builtin"], capture_output=True, text=True, check=True)
+        BUILTIN.extend(b.split()[0] for b in o.stdout.splitlines() if b.strip())
+    return BUILTIN
 
 
-ANGKA = {}
+BUILTIN = []
 KELUAR = DOCS
 HALAMAN = []
 
@@ -98,8 +101,7 @@ def alamat(p: Path) -> str:
 
 def tulis(p: Path, isi: str):
     if "{BUILTIN}" in isi:
-        ANGKA.setdefault("builtin", jumlah_builtin())
-        isi = isi.replace("{BUILTIN}", ANGKA["builtin"])
+        isi = isi.replace("{BUILTIN}", str(len(daftar_builtin())))
     if "{KANONIK}" in isi:
         isi = isi.replace("{KANONIK}", alamat(p))
         HALAMAN.append(alamat(p))
@@ -364,12 +366,16 @@ def polos(t: str) -> str:
     return re.sub(r"<[^>]+>|`", "", t)
 
 
+def polos_html(t: str) -> str:
+    """Teks polos dari potongan HTML: tag dibuang, entitasnya (`&mdash;`) dijadikan aksaranya."""
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", t))).strip()
+
+
 # ── kerangka halaman ────────────────────────────────────────────────────
 
 IKON = {
     "cari": '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
     "tema": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>',
-    "menu": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>',
     "wa": ('<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 20.5l1.2-4.3A8.5 8.5 0 1 1 8 19.4z"/>'
            '<path d="M9 8.5c0 3.3 3 6.5 6.5 6.5l1-1.6-2-1-1 .9c-1-.4-2.2-1.6-2.6-2.6l.9-1-1-2z"/></svg>'),
     "git": ('<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 19c-4 1.3-4-2-6-2.5m12 4.5v-3.5c0-1 '
@@ -379,17 +385,38 @@ IKON = {
 }
 
 
-def kepala(aktif: str, naik: str) -> str:
+def logo(lebar: int, tinggi: int, label: str = "") -> str:
+    """Tulisan JRG++ sebagai SVG di tempat: huruf ikut warna teks, tanda tambahnya selalu warna tanda."""
+    aria = f'role="img" aria-label="{label}"' if label else 'aria-hidden="true"'
+    return (f'<svg class="logo-jrg" viewBox="12 6 406 116" width="{lebar}" height="{tinggi}" {aria}><g fill="currentColor">'
+            '<path d="M46 6H114V36H28Z M80 47H114V72A50 50 0 0 1 64 122H12L30 90H62A18 18 0 0 0 80 72Z"/>'
+            '<path d="M144 6H190A36 36 0 0 1 200.500 76.400L228 122H190L160 72V122H126V47H190A5.500 5.500 0 0 0 190 36H126Z"/>'
+            '<path d="M340 6L322 36H288A17 17 0 0 0 271 53V75A17 17 0 0 0 288 92H306V80H282L297.600 54H340V122H288A51 51 0 0 1 '
+            '237 71V57A51 51 0 0 1 288 6Z"/></g><path d="M362 6h10v10h10v10h-10v10h-10v-10h-10v-10h10ZM398 6h10v10h10v10h-10v10h'
+            '-10v-10h-10v-10h10Z" fill="var(--tanda)"/></svg>')
+
+
+def nav_situs(aktif: str, naik: str) -> str:
     def tab(kunci, label, href):
         kelas = ' class="aktif" aria-current="page"' if kunci == aktif else ""
         return f'<a{kelas} href="{naik}{href}">{label}</a>'
+    return (tab("dok", t("Dokumentasi"), "web_dokumentasi/index.html") + tab("mtk", t("Matematika × JRG"), "matematika_x_jrg/index.html")
+            + tab("profil", t("Profil"), "profil.html"))
+
+
+def nav_laci(naik: str) -> str:
+    """Tautan antar-bagian di atas panel samping; cuma tampil di layar sempit, tempat bilah kepalanya disembunyikan."""
+    return f'<nav class="sisi-situs" aria-label="{t("Situs")}">{nav_situs("", naik)}</nav>'
+
+
+def kepala(aktif: str, naik: str) -> str:
     # Tiga garis bertingkat yang berubah jadi silang saat panel terbuka (`body.sisi-buka`), di pojok kanan atas.
     menu = (f'<button class="tombol-ikon tombol-menu" type="button" aria-label="{t("Buka navigasi")}" '
             f'aria-expanded="false" data-aksi="menu"><span></span><span></span><span></span></button>'
             ) if aktif in ("dok", "mtk") else ""
     return f"""<header class="kepala">
-  <a class="merek" href="{naik}index.html" aria-label="JRG++ beranda"><img class="terang-saja" src="{naik}aset/logo.webp" alt="JRG++" width="131" height="34"><img class="gelap-saja" src="{naik}aset/logo-gelap.webp" alt="JRG++" width="131" height="34"></a>
-  <nav class="situs" aria-label="{t("Situs")}">{tab("dok", t("Dokumentasi"), "web_dokumentasi/index.html")}{tab("mtk", t("Matematika × JRG"), "matematika_x_jrg/index.html")}{tab("profil", t("Profil"), "profil.html")}</nav>
+  <a class="merek" href="{naik}index.html" aria-label="{t("JRG++ beranda")}">{logo(84, 24)}</a>
+  <nav class="situs" aria-label="{t("Situs")}">{nav_situs(aktif, naik)}</nav>
   <span class="versi">v{VERSI}</span>
   <div class="kepala-kanan">
     <button class="tombol-cari" type="button" data-aksi="cari" aria-label="{t("Cari")}">{IKON["cari"]}<span>{t("Cari")}</span><kbd>/</kbd></button>
@@ -402,10 +429,14 @@ def kepala(aktif: str, naik: str) -> str:
 </header>"""
 
 
-def gaya(naik: str) -> str:
-    """`situs.css` disisipkan ke tiap halaman (tanpa permintaan yang menahan tampilan); `url()`-nya ditulis ulang."""
-    css = (DOCS / "aset" / "situs.css").read_text(encoding="utf-8")
-    return re.sub(r'url\("([^"/:]+)"\)', lambda m: f'url("{naik}aset/{m.group(1)}")', css)
+def gaya(naik: str, berkas=("situs.css",)) -> str:
+    """Lembar gaya disisipkan ke tiap halaman (tanpa permintaan yang menahan tampilan); `url()`-nya ditulis ulang."""
+    css = "".join((DOCS / "aset" / b).read_text(encoding="utf-8") for b in berkas)
+    return re.sub(r'url\("([^":]+)"\)', lambda m: f'url("{naik}aset/{m.group(1)}")', css)
+
+
+# Tempat sebuah halaman merujuk `aset/`: atribut HTML dan `url()` di gayanya.
+RUJUK_ASET = r'((?:src|href|srcset|poster|data-besar|data-kecil)="|url\(")'
 
 
 def versikan(keluar: Path):
@@ -425,10 +456,10 @@ def versikan(keluar: Path):
         f = keluar / (u[len(SITUS) + 1:] or "index.html")
         f = f / "index.html" if f.is_dir() else f
         isi = f.read_text(encoding="utf-8")
-        f.write_text(re.sub(r'((?:src|href)="|url\(")((?:\.\./)*aset/[^"?#]+)(")', v, isi), encoding="utf-8")
+        f.write_text(re.sub(RUJUK_ASET + r'((?:\.\./)*aset/[^"?#]+)(")', v, isi), encoding="utf-8")
 
 
-def halaman(judul, deskripsi, aktif, naik, isi, skrip=(), ekstra=""):
+def halaman(judul, deskripsi, aktif, naik, isi, skrip=(), ekstra="", css=("situs.css",)):
     cari = "cari.js" if BAHASA == "en" else "cari-id.js"
     js = "".join(f'\n<script defer src="{naik}aset/{s}"></script>' for s in (cari, "situs.js") + tuple(skrip))
     return f"""<!DOCTYPE html>
@@ -446,12 +477,13 @@ def halaman(judul, deskripsi, aktif, naik, isi, skrip=(), ekstra=""):
 <meta property="og:description" content="{esc(deskripsi)}">
 <meta property="og:url" content="{{KANONIK}}">
 <meta name="twitter:card" content="summary_large_image">{ekstra}
+<link rel="icon" type="image/svg+xml" href="{naik}aset/favicon.svg">
 <link rel="icon" type="image/png" sizes="96x96" href="{naik}aset/favicon-96.png">
-<link rel="icon" type="image/png" sizes="128x128" href="{naik}aset/favicon.png">
-<link rel="apple-touch-icon" href="{naik}aset/favicon.png">
-<meta property="og:image" content="https://jrg-lang.org/aset/banner.jpg">
-<style>{gaya(naik)}</style>
-<script>try{{var t=localStorage.getItem('jrg-tema');if(t)document.documentElement.dataset.tema=t}}catch(e){{}}</script>
+<link rel="apple-touch-icon" href="{naik}aset/apple-touch-icon.png">
+<link rel="preload" href="{naik}aset/huruf/hanken-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<meta property="og:image" content="{SITUS}/aset/banner.jpg">
+<script>try{{var t=localStorage.getItem('jrg-tema')}}catch(e){{}}document.documentElement.dataset.tema=t||(matchMedia('(prefers-color-scheme: dark)').matches?'gelap':'terang')</script>
+<style>{gaya(naik, css)}</style>
 </head>
 <body data-situs="{aktif}">
 <a class="lewati" href="#isi">{t("Lewati ke isi")}</a>
@@ -467,9 +499,7 @@ def halaman(judul, deskripsi, aktif, naik, isi, skrip=(), ekstra=""):
 
 
 def kaki(naik: str) -> str:
-    return (f'<footer class="kaki"><span class="kaki-merek"><img class="terang-saja" src="{naik}aset/logo-kaki.webp" alt="JRG++" '
-            f'width="155" height="40"><img class="gelap-saja" src="{naik}aset/logo-kaki-gelap.webp" alt="JRG++" width="155" '
-            f'height="40"><span>{t("versi")} {VERSI}</span></span>'
+    return (f'<footer class="kaki"><span class="kaki-merek">{logo(98, 28, "JRG++")}<span>{t("versi")} {VERSI}</span></span>'
             f'<span><a href="{naik}web_dokumentasi/pasang.html">{t("Pasang")}</a> · '
             f'<a href="{naik}web_dokumentasi/rilis.html">{t("Catatan rilis")}</a> · '
             f'<a href="{naik}profil.html">{t("Profil")}</a> · '
@@ -522,7 +552,7 @@ def bangun_dokumentasi(keluar: Path, cari: list):
             kelas = ' class="aktif" aria-current="page"' if n == aktif else ""
             k.append(f'<li><a{kelas} href="{n}.html">{esc(menu(meta))}</a></li>')
         k.append("</ul>")
-        return f'<aside class="sisi" aria-label="{t("Navigasi dokumentasi")}"><nav>' + "".join(k) + "</nav></aside>"
+        return f'<aside class="sisi" aria-label="{t("Navigasi dokumentasi")}">{nav_laci("../")}<nav>' + "".join(k) + "</nav></aside>"
 
     for i, (grup, n, meta, md) in enumerate(hal):
         isi_html, judul, teks = markdown(md)
@@ -642,7 +672,7 @@ def bangun_matematika(keluar: Path, cari: list):
                 kelas = ' class="aktif" aria-current="page"' if i == aktif else ""
                 k.append(f'<li><a{kelas} href="{berkas[i]}" data-bab="{i}">{esc(label(per_id[i]))}</a></li>')
             k.append("</ul>")
-        return f'<aside class="sisi" aria-label="{t("Daftar bab")}"><nav>' + "".join(k) + "</nav></aside>"
+        return f'<aside class="sisi" aria-label="{t("Daftar bab")}">{nav_laci("../")}<nav>' + "".join(k) + "</nav></aside>"
 
     for idx, c in enumerate(bab):
         nomor = [0]
@@ -681,12 +711,11 @@ def bangun_matematika(keluar: Path, cari: list):
 </main>
 </div>"""
         jdl = t("Matematika × JRG — belajar dari nol") if idx == 0 else f'{c.get("title")} — {t("Matematika × JRG")}'
-        desk = re.sub(r"<[^>]+>", "", sub or c.get("title", ""))[:180]
+        desk = polos_html(sub or c.get("title", ""))[:180]
         tulis(keluar / "matematika_x_jrg" / berkas[c["id"]],
               halaman(jdl, desk, "mtk", "../", badan, ("kelas-data.js", "kelas.js")))
         cari.append({"j": c.get("title", ""), "u": f"matematika_x_jrg/{berkas[c['id']]}", "g": t("Matematika × JRG"),
-                     "k": re.sub(r"<[^>]+>", "", sub or ""),
-                     "t": re.sub(r"\s+", " ", " ".join(teks))[:1500]})
+                     "k": polos_html(sub or ""), "t": polos_html(" ".join(teks))[:1500]})
     tulis(KELUAR / "aset" / "kelas-data.js",
           "// Dibangun perkakas/bangun_situs.py.\nwindow.JRG_KELAS = "
           + json.dumps({"bab": dilacak, "soal": {i: soal[i] for i in dilacak},
@@ -699,18 +728,24 @@ def bangun_matematika(keluar: Path, cari: list):
 
 def bangun_beranda(keluar: Path):
     isi = (sumber_bahasa() / "beranda.html").read_text(encoding="utf-8")
-    isi = isi.replace("{VERSI}", VERSI).replace("{REPO}", REPO)
-    isi = re.sub(r"^```.*?^```$(?:\s*^```keluaran.*?^```$)?", lambda m: markdown(m.group(0))[0],
-                 isi, flags=re.S | re.M)
+    isi = isi.replace("{REPO}", REPO).replace("{WA}", SALURAN_WA)
     badan = f'<main id="isi" class="beranda">\n{isi}\n{kaki("")}\n</main>'
     judul, desk = (("JawaRustGo++ (JRG) — a programming language",
-                    "JawaRustGo++ (JRG): a programming language with four execution engines (a fifth, WebAssembly, "
-                    "is being built), diagnostics that teach, and a math course from zero.")
+                    "JawaRustGo++ (JRG): a programming language with six execution engines, diagnostics that teach, "
+                    "and a math course from zero.")
                    if BAHASA == "en" else
                    ("JawaRustGo++ (JRG) — bahasa pemrograman",
                     "JawaRustGo++ (JRG): bahasa pemrograman dengan pesan galat berbahasa Indonesia, "
-                    "empat mesin eksekusi (mesin kelima, WebAssembly, sedang dibuat), dan kelas matematika dari nol."))
-    tulis(keluar / "index.html", halaman(judul, desk, "beranda", "", badan, ekstra=data_terstruktur()))
+                    "enam mesin eksekusi, dan kelas matematika dari nol."))
+    tulis(keluar / "index.html", halaman(judul, desk, "beranda", "", badan, ("fungsi.js", "beranda.js"),
+                                          data_terstruktur(), ("situs.css", "beranda.css")))
+
+
+def bangun_fungsi(keluar: Path):
+    """`aset/fungsi.js` untuk kotak cari di beranda: bernamespace diacak tetap (sidik nama), lalu yang telanjang."""
+    nama = sorted(daftar_builtin(), key=lambda f: ("::" not in f, hashlib.sha256(f.encode()).digest() if "::" in f else f.encode()))
+    tulis(keluar / "aset" / "fungsi.js",
+          f'// Dibangun perkakas/bangun_situs.py.\nwindow.JRG_FUNGSI = "{" ".join(nama)}";\n')
 
 
 def data_terstruktur() -> str:
@@ -722,7 +757,7 @@ def data_terstruktur() -> str:
         {"@context": "https://schema.org", "@type": "ComputerLanguage", "name": "JawaRustGo++",
          "alternateName": "JRG", "url": f"{SITUS}/", "sameAs": [REPO, SALURAN_WA],
          "creator": {"@type": "Person", "name": "Muhamad Surya Widianto", "url": f"{SITUS}/profil.html",
-                     "sameAs": ["https://github.com/Kodok-Kejepit", "https://freease.cloud",
+                     "sameAs": ["https://github.com/Olsyren", "https://freease.cloud",
                                 "https://www.linkedin.com/in/muhamad-surya-widianto-3567ab40a"]}},
     ]
     return "".join(f'\n<script type="application/ld+json">{json.dumps(d, ensure_ascii=False)}</script>'
@@ -731,13 +766,13 @@ def data_terstruktur() -> str:
 
 def bangun_profil(keluar: Path, cari: list):
     isi = (sumber_bahasa() / "profil.html").read_text(encoding="utf-8").replace("{REPO}", REPO)
-    badan = f'<main id="isi" class="profil">\n{isi}\n{kaki("")}\n</main>'
+    badan = f'<main id="isi" class="surya">\n{isi}\n{kaki("")}\n</main>'
     en = BAHASA == "en"
     tulis(keluar / "profil.html", halaman(
         "Muhamad Surya Widianto — " + ("creator of JawaRustGo++" if en else "pembuat JawaRustGo++"),
         ("Profile of Muhamad Surya Widianto, creator of the JawaRustGo++ (JRG) programming language." if en else
          "Profil Muhamad Surya Widianto, pembuat bahasa pemrograman JawaRustGo++ (JRG)."),
-        "profil", "", badan))
+        "profil", "", badan, ("profil.js",), css=("situs.css", "profil.css")))
     cari.append({"j": t("Profil pembuat"), "u": "profil.html", "g": t("Profil"),
                  "k": "Muhamad Surya Widianto, " + ("creator of JawaRustGo++" if en else "pembuat JawaRustGo++"),
                  "t": re.sub(r"<[^>]+>", " ", isi)[:800]})
@@ -761,7 +796,7 @@ def pohon_id(keluar: Path):
     """Halaman `/id/` merujuk aset yang ada di akar: satu `../` lagi."""
     for f in (keluar / "id").rglob("*.html"):
         isi = f.read_text(encoding="utf-8")
-        isi = re.sub(r'((?:src|href)="|url\(")((?:\.\./)*)(aset/)', r"\1../\2\3", isi)
+        isi = re.sub(RUJUK_ASET + r"((?:\.\./)*)(aset/)", r"\1../\2\3", isi)
         f.write_text(isi, encoding="utf-8")
 
 
@@ -787,6 +822,7 @@ def main():
         isi = [dict(c, u=awalan + c["u"]) for c in cari]
         tulis(keluar / "aset" / nama,
               "// Dibangun perkakas/bangun_situs.py.\nwindow.JRG_CARI = " + json.dumps(isi, ensure_ascii=False) + ";\n")
+    bangun_fungsi(keluar)
     peta_situs(keluar)
     versikan(keluar)
     print(f"dokumentasi {n_dok} halaman x 2 bahasa, matematika {n_mtk} halaman, {len(cari_en)}+{len(cari_id)} entri cari")

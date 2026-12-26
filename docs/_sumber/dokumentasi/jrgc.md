@@ -10,7 +10,7 @@ jrgc program.jrg --vm         # VM bytecode
 jrgc program.jrg --jit        # VM plus kode mesin untuk bagian yang panas
 jrgc program.jrg --emit-llvm  # native, lewat clang
 jrgc program.jrg --emit-wasm  # modul WebAssembly (WASI), dijalankan Node
-jrgc program.jrg --bebas      # kernel x86_64 tanpa sistem operasi, boot di QEMU
+jrgc program.jrg --bebas      # bare metal: kernel x86_64 tanpa sistem operasi, boot di QEMU
 jrgc program.jrg -- a b c     # argumen untuk programnya, dibaca lewat env::args()
 jrgc program.jrg --watch      # jalankan ulang tiap berkasnya berubah
 jrgc                          # REPL
@@ -69,7 +69,7 @@ jrgc program.jrg --apk app.apk                     # APK Android dari satu berka
 | `--strip`, `--no-gc-sections` | ukuran biner |
 
 Backend native belum menerima seluruh bahasa; yang belum ada ditolak dengan alasannya. Lihat
-[Empat mesin](mesin.html).
+[Enam mesin](mesin.html).
 
 ## Pesan galat
 

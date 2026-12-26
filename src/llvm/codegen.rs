@@ -33,6 +33,8 @@ pub struct LoopCtx {
     pub label: Option<String>,
     pub continue_bb: String,
     pub break_bb: String,
+    /// Langkah `for` yang dipindah ke ujung badan (`badan_berlangkah`): `continue` menjalankannya dulu sebelum melompat.
+    pub langkah: Option<Stmt>,
 }
 
 /// Result accumulator threaded through an `if`/`else if`/`else` chain that is
@@ -184,16 +186,32 @@ pub struct Codegen {
     pub(crate) kumpul_pembawa: Option<Vec<String>>,
     /// Penjaga pemulihan: badan yang sedang diperiksa menulis `var` modul berpenyangga, langsung atau lewat fungsi.
     pub(crate) tulis_modul: bool,
+    /// Badan fungsi jembatan sedang diperiksa: tulisan ke kotak tangkapan bukan skalar diboyong seperti `var` modul (#1607).
+    pub(crate) tulis_kotak: bool,
     pub(crate) fungsi_tulis_modul: std::collections::HashSet<String>,
     /// Penjaga pemulihan: badannya membuat goroutine atau channel — cuma dipulihkan di putaran yang ujungnya sepi.
     pub(crate) pakai_ko: bool,
     pub(crate) fungsi_pakai_ko: std::collections::HashSet<String>,
     /// `var` modul yang diboyong `@jrgr.modul`, dan jumlahnya saat terakhir dipancarkan.
     pub(crate) modul_dibawa: std::collections::BTreeSet<String>,
+    /// `@jrgr.modul` dipanggil: tanpa `var` modul yang diboyong ia tetap butuh badan (kosong).
+    pub(crate) pakai_modul: bool,
+    /// Tipe isi kotak tangkapan yang diboyong `@evak.sel.N` (#1601), dan jumlah yang sudah dipancarkan.
+    pub(crate) evak_sel: Vec<JrgType>,
+    pub(crate) evak_sel_terpancar: usize,
     pub(crate) modul_terpancar: usize,
     pub(crate) cur_label: String,
     pub(crate) cur_lines: Vec<String>,
     pub(crate) entry_allocas: Vec<String>,
+    /// `-g`: baris variabel untuk kepala fungsi yang sedang diturunkan, dan nomor parameter pengikatan berikutnya.
+    pub(crate) debug_kepala: String,
+    /// `-g`: jenis tiap variabel, urut nomornya di penanda, dan kebalikannya.
+    debug_jenis: Vec<JrgType>,
+    debug_nomor: HashMap<JrgType, usize>,
+    /// `-g`: rentang sumber tiap blok (berkas, awal, akhir), dan lengan yang namanya sedang diikat.
+    debug_blok: std::collections::BTreeSet<(u32, u32, u32)>,
+    pub(crate) debug_lengan: Option<Span>,
+    pub(crate) debug_arg: Option<usize>,
     /// Memo jumlah karakter per fungsi (`jumlah_karakter`): tempat ptr, panjang, jumlah di blok masuk.
     pub(crate) memo_teks_lokal: Option<(String, String, String)>,
     pub(crate) kursor_teks_lokal: Option<String>,
@@ -274,6 +292,10 @@ pub struct Codegen {
     pub(crate) span_panggil: Option<Span>,
     /// Lihat `get_place`: langkah antara jalur tulis tidak boleh menumbuhkan dict.
     pub tulis_antara: bool,
+    /// Tempat berikutnya milik `op=`: dibaca dulu, jadi kunci dict yang belum ada gagal (#1580).
+    pub(crate) tulis_gabungan: bool,
+    /// Tempat berikutnya sasaran `=`: kunci dict yang belum ada disisipkan (#1581).
+    pub(crate) tulis_sisip: bool,
     /// Rantai tipe argumen untuk closure yang dikembalikan dari badan yang
     /// sedang diturunkan. Diisi `pancarkan_closure` dari titipan antrean,
     /// dibaca `closure_dgn` sebagai sumber KEEMPAT tipe parameter.
@@ -502,10 +524,14 @@ impl Codegen {
             wilayah_aktif: HashMap::new(),
             kumpul_pembawa: None,
             tulis_modul: false,
+            tulis_kotak: false,
             fungsi_tulis_modul: std::collections::HashSet::new(),
             pakai_ko: false,
             fungsi_pakai_ko: std::collections::HashSet::new(),
             modul_dibawa: std::collections::BTreeSet::new(),
+            pakai_modul: false,
+            evak_sel: Vec::new(),
+            evak_sel_terpancar: 0,
             modul_terpancar: 0,
             cur_label: String::new(),
             tunda: None,
@@ -519,6 +545,8 @@ impl Codegen {
             typeof_lokal: HashMap::new(),
             span_panggil: None,
             tulis_antara: false,
+            tulis_gabungan: false,
+            tulis_sisip: false,
             rantai_hasil: Vec::new(),
             catatan_koersi: None,
             catatan_bayang: None,
@@ -533,6 +561,12 @@ impl Codegen {
             var_global_baris: Vec::new(),
             cur_lines: Vec::new(),
             entry_allocas: Vec::new(),
+            debug_kepala: String::new(),
+            debug_jenis: Vec::new(),
+            debug_nomor: HashMap::new(),
+            debug_blok: Default::default(),
+            debug_lengan: None,
+            debug_arg: None,
             memo_teks_lokal: None,
             kursor_teks_lokal: None,
             pop_pindah: None,
@@ -758,11 +792,52 @@ impl Codegen {
     }
 
     /// `-g`: komentar kepala fungsi untuk `debug::isi_debug`; kosong tanpa `-g`.
-    pub(crate) fn kepala_debug(&self, nama: &str, sp: Option<Span>) -> String {
+    pub(crate) fn kepala_debug(&mut self, nama: &str, sp: Option<Span>) -> String {
         if !self.options.debug { return String::new(); }
+        let var = std::mem::take(&mut self.debug_kepala);
         let sp = sp.filter(|s| Some(self.unit_kini) != self.unit_lapis && s.hi.0 > s.lo.0);
         super::debug::kepala(&crate::ruang_tipe::bersih(nama),
-            sp.map(|s| (s.lo.0, self.unit_berkas.get(self.unit_kini).copied().unwrap_or(0))))
+            self.unit_berkas.get(self.unit_kini).copied().unwrap_or(0), sp.map(|s| s.lo.0)) + &var
+    }
+
+    /// `-g`: penanda variabel `nama` untuk ditempel di baris yang melahirkan tempatnya. Kosong tanpa `-g`, di lapis,
+    /// dan untuk nama buatan kompilator. `arg`: `Some(n)` parameter ke-n, `Some(0)` tangkapan closure, `None` lokal.
+    pub(crate) fn tanda_var(&mut self, nama: &str, ty: &JrgType, arg: Option<usize>) -> String {
+        self.isi_var(nama, ty, arg).map_or(String::new(), |v| super::debug::var(&v))
+    }
+
+    /// `-g`: nama yang lahir di `sp` cuma terlihat di sana. Benar kalau dicatat; blok buatan parser yang mulai di awal
+    /// pernyataannya sendiri dilewati, supaya nama yang diikat pernyataan itu tidak ikut terkurung.
+    pub(crate) fn catat_blok(&mut self, sp: Span) -> bool {
+        if !self.options.debug || Some(self.unit_kini) == self.unit_lapis || sp.hi.0 <= sp.lo.0 { return false; }
+        self.debug_blok.insert((self.unit_berkas.get(self.unit_kini).copied().unwrap_or(0), sp.lo.0, sp.hi.0));
+        true
+    }
+
+    /// `-g`: seperti `catat_blok` untuk lengan `match`/`select`; hasilnya tempat nama-nama yang diikat polanya.
+    pub(crate) fn catat_lengan(&mut self, sp: Span) -> Option<Span> {
+        let dalam = self.span_kini.is_some_and(|s| s.lo.0 < sp.lo.0 && sp.hi.0 <= s.hi.0);
+        (dalam && self.catat_blok(sp)).then_some(sp)
+    }
+
+    fn isi_var<'a>(&mut self, nama: &'a str, ty: &JrgType, arg: Option<usize>) -> Option<super::debug::Var<'a>> {
+        if !self.options.debug || Some(self.unit_kini) == self.unit_lapis || nama == "_"
+            || nama.starts_with('$') || nama.starts_with("__") || nama.starts_with("_arg") { return None; }
+        if self.types.sizeof(ty) == 0 { return None; }
+        // Parameter dan tangkapan diikat sebelum badannya diturunkan: tempatnya kepala fungsi, bukan `span_kini`.
+        let tempat = self.debug_lengan.or(self.span_kini).filter(|s| arg.is_none() && s.hi.0 > s.lo.0)
+            .map(|s| (s.lo.0, self.unit_berkas.get(self.unit_kini).copied().unwrap_or(0)));
+        let jenis = match self.debug_nomor.get(ty) {
+            Some(n) => *n,
+            None => { self.debug_jenis.push(ty.clone()); self.debug_nomor.insert(ty.clone(), self.debug_jenis.len() - 1); self.debug_jenis.len() - 1 }
+        };
+        Some(super::debug::Var { nama, jenis, tempat, arg: arg.unwrap_or(0) })
+    }
+
+    /// `-g`: variabel yang tempatnya register masuk fungsi (`self` yang cuma dibaca), ditulis di kepala fungsinya.
+    pub(crate) fn var_di_kepala(&mut self, reg: &str, nama: &str, ty: &JrgType, arg: usize) {
+        let baris = self.isi_var(nama, ty, Some(arg)).map(|v| super::debug::var_kepala(reg, &v));
+        if let Some(b) = baris { self.debug_kepala.push_str(&b); }
     }
 
     pub fn emit(&mut self, line: impl Into<String>) {
@@ -952,7 +1027,10 @@ impl Codegen {
         if self.tangkapan.contains(name) {
             return self.kotak_lokal(name, &ty);
         }
+        let arg = std::mem::take(&mut self.debug_arg);
         let reg = self.alloca_typed("local.", &ty);
+        let tanda = self.tanda_var(name, &ty, arg);
+        if let Some(l) = self.entry_allocas.last_mut() { l.push_str(&tanda); }
         self.pasang_bendera_milik(name, &reg, &ty);
         self.define_local(name, reg.clone(), ty);
         reg
@@ -1293,6 +1371,7 @@ impl Codegen {
         self.finished_blocks.clear();
         self.cur_lines.clear();
         self.entry_allocas.clear();
+        self.debug_kepala.clear();
         self.memo_teks_lokal = None;
         self.kursor_teks_lokal = None;
         self.cur_label = "entry".to_string();
@@ -1385,6 +1464,11 @@ impl Codegen {
                     if let Err(e) = self.pancarkan_metode_dinamis() { self.errors.push(e); }
                 }
                 None if self.modul_terpancar < self.modul_dibawa.len() => self.pancarkan_modul_dibawa(),
+                None if self.evak_sel_terpancar < self.evak_sel.len() => {
+                    let no = self.evak_sel_terpancar;
+                    self.evak_sel_terpancar += 1;
+                    self.pancarkan_evak_sel(no);
+                }
                 None if self.pakai_evak_buram && self.evak_terpancar < self.tipe_buram.len() => {
                     let no = self.evak_terpancar;
                     self.evak_terpancar += 1;
@@ -1453,6 +1537,8 @@ impl Codegen {
                 out.push('\n');
             }
         }
+        if !self.debug_jenis.is_empty() { out.push_str(&super::debug_jenis::tabel(&self.types, &self.debug_jenis)); }
+        for (berkas, lo, hi) in &self.debug_blok { out.push_str(&super::debug::blok(*berkas, *lo, *hi)); }
         // `var` tingkat modul SESUDAH definisi tipe: `@gv.G = global %"V" …` butuh `%"V"` sudah dikenal.
         for b in &self.var_global_baris {
             out.push_str(b);
@@ -1492,6 +1578,7 @@ impl Codegen {
             out.push_str(&self.definisi_evak_buram());
         }
         if self.modul_terpancar > 0 { out.push_str(&self.definisi_modul_dibawa()); }
+        else if self.pakai_modul { out.push_str("define internal void @jrgr.modul(i1 %masuk) nounwind {\n  ret void\n}\n"); }
         if self.pakai_sama_buram {
             out.push_str(&self.definisi_sama_buram());
         }

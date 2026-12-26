@@ -783,6 +783,43 @@ void jrg_evak_kuras(void) {
     }
 }
 
+// Kotak tangkapan closure yang bisa ditulis lewat nilai fungsi (#1601): rantai di arena, terbaru di depan, jadi yang lahir
+// sesudah titik selalu bersambung di kepala. Isinya diboyong bersama pembawa; kotaknya sendiri tidak pernah pindah.
+typedef struct JrgSel { struct JrgSel *lalu; void (*boyong)(void *); void *kotak; } JrgSel;
+JrgSel *jrg_sel;
+static JrgSel *jrg_sel_dasar;
+void jrg_sel_catat(void *kotak, void (*boyong)(void *)) {
+    JrgSel *s = jrg_alloc((int64_t)sizeof *s, 8);
+    s->lalu = jrg_sel;
+    s->boyong = boyong;
+    s->kotak = kotak;
+    jrg_sel = s;
+}
+// Program berkorutin: rantai dipangkas `jrg_arena_pulih_ke`, jadi jalur pemulihan sebaris di IR dimatikan (#1606).
+extern uint8_t jrg_arena_lantai_ada;
+void jrg_sel_catat_ko(void *kotak, void (*boyong)(void *)) {
+    jrg_arena_lantai_ada = 1;
+    jrg_sel_catat(kotak, boyong);
+}
+void jrg_sel_pulih(uintptr_t kursor, uintptr_t chunk) {
+    while (jrg_sel != 0 && jrg_arena_di_atas((uintptr_t)jrg_sel, kursor, chunk)) jrg_sel = jrg_sel->lalu;
+}
+// Wilayah diadopsi arena bersama: rantainya disambung di depan rantai bersama.
+void jrg_sel_sambung(JrgSel *ekor) {
+    JrgSel **p = &jrg_sel;
+    while (*p != 0) p = &(*p)->lalu;
+    *p = ekor;
+}
+_Bool jrg_evak_dibuang(const void *p);
+void jrg_sel_jelajah(int32_t masuk) {
+    if (masuk) jrg_sel = jrg_sel_dasar;
+    else for (jrg_sel_dasar = jrg_sel; jrg_evak_dibuang(jrg_sel_dasar);) jrg_sel_dasar = jrg_sel_dasar->lalu;
+    for (JrgSel *s = jrg_sel_dasar; s != 0; s = s->lalu) {
+        jrg_evak_catat((int64_t)sizeof *s);
+        s->boyong(s->kotak);
+    }
+}
+
 // Daftar kerja salin-dalam tipe rekursif (#1389): `@salin.tipe.T` menunda kotak di dalamnya alih-alih memanggil
 // dirinya; pintu masuknya menguras. Terpisah dari daftar evakuasi: salinan bisa lahir di mana saja, evakuasi tidak.
 static JrgEvakTunda *jrg_salin_tunda_isi;
@@ -1487,6 +1524,11 @@ static int32_t jembatan_pustaka(const char *nama, int64_t nl, const JrgAny *args
 #if defined(__APPLE__) || defined(__ANDROID__)
 #include <sys/random.h>
 #endif
+#if defined(__ANDROID__) && __ANDROID_API__ < 28
+// bionic baru punya `getentropy` sejak API 28; Termux menyasar 24 dan APK 26. Runtime Rust memakai yang ini juga.
+// Harus `hidden`: `arc4random_buf` milik bionic memanggil `getentropy`, jadi kalau diekspor keduanya berputar selamanya.
+__attribute__((visibility("hidden"))) int getentropy(void *b, size_t n) { arc4random_buf(b, n); return 0; }
+#endif
 
 int64_t jrg_lebar_kode(uint32_t cp);   // `lebar.c`
 
@@ -1866,9 +1908,13 @@ int64_t jrg_os(int32_t op, const char *ap, int64_t an, const char *bp, int64_t b
             unsigned char *b = malloc(i > 0 ? (size_t)i : 1);
             char *h = jrg_alloc(i * 2 + 1, 1);
             if (!b) return -ENOMEM;
+#if defined(__ANDROID__)
+            arc4random_buf(b, (size_t)i);   // header Android baru punya `getentropy` di API 28; clang Termux menyasar 24
+#else
             for (int64_t k = 0; k < i; k += 256) {
                 if (getentropy(b + k, (size_t)(i - k < 256 ? i - k : 256)) != 0) { int e = errno; free(b); return -e; }
             }
+#endif
             for (int64_t k = 0; k < i; k++) { h[2 * k] = "0123456789abcdef"[b[k] >> 4]; h[2 * k + 1] = "0123456789abcdef"[b[k] & 15]; }
             free(b);
             jrg_os_teks(out, h, i * 2);

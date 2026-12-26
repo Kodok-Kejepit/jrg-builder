@@ -24,7 +24,7 @@ Contoh:
   jrgm lint                  periksa tanpa menjalankan (galat + peringatan)
   jrgm publish               tag v<versi> lalu dorong ke repositori git
   jrgm new gameku --android  proyek aplikasi Android
-  jrgm new osku --bebas      kernel tanpa sistem operasi (jrgm run --bebas)
+  jrgm new osku --bebas      bare metal: kernel tanpa sistem operasi (jrgm run --bebas)
   jrgm apk                   bungkus jadi target/<nama>.apk
   jrgm siapkan android       pasang SDK/NDK/build-tools (ditawarkan otomatis oleh jrgm apk)
   jrgm run --android         pasang ke HP, buka, tampilkan keluarannya
@@ -70,7 +70,7 @@ pub(crate) enum JrgmCommand {
         /// Sama dengan `--kind android`: proyek aplikasi Android (kanvas + sentuhan)
         #[arg(long)]
         android: bool,
-        /// Sama dengan `--kind bebas`: kernel tanpa sistem operasi (`jrgm run --bebas`)
+        /// Sama dengan `--kind bebas`: bare metal, kernel tanpa sistem operasi (`jrgm run --bebas`)
         #[arg(long)]
         bebas: bool,
         /// Proyek bahasa lain: python, javascript, c, cpp, rust, go, java, php, lua, ruby, sh
@@ -154,7 +154,7 @@ pub(crate) enum JrgmCommand {
         /// Gunakan JRGJIT: VM yang mengompilasi bagian panas jadi kode mesin saat jalan
         #[arg(long = "jit")]
         use_jit: bool,
-        /// Susun jadi kernel tanpa sistem operasi lalu boot di QEMU (`jrgc --bebas`)
+        /// Bare metal: susun jadi kernel tanpa sistem operasi lalu boot di QEMU (`jrgc --bebas`)
         #[arg(long = "bebas", conflicts_with_all = ["use_vm", "use_jit", "watch"])]
         bebas: bool,
         /// Susun jadi biner native lewat backend LLVM (`jrgc --emit-llvm`) di `target/<nama>`, lalu jalankan

@@ -10,7 +10,7 @@ jrgc program.jrg --vm         # VM bytecode
 jrgc program.jrg --jit        # VM plus machine code for the hot parts
 jrgc program.jrg --emit-llvm  # native, through clang
 jrgc program.jrg --emit-wasm  # a WebAssembly (WASI) module, run by Node
-jrgc program.jrg --bebas      # an x86_64 kernel with no operating system, boots in QEMU
+jrgc program.jrg --bebas      # bare metal: an x86_64 kernel with no operating system, boots in QEMU
 jrgc program.jrg -- a b c     # arguments for the program, read through env::args()
 jrgc program.jrg --watch      # rerun every time the file changes
 jrgc                          # REPL
@@ -69,13 +69,7 @@ jrgc program.jrg --apk app.apk                     # an Android APK from one fil
 | `--strip`, `--no-gc-sections` | binary size |
 
 The native backend does not accept the whole language yet; what is missing is refused with its reason. See
-[The engines](mesin.html).
-
-## WebAssembly (in progress)
-
-A fifth engine is being built: it compiles a JRG program to a WebAssembly module, through the same LLVM IR as
-`--emit-llvm`, so the program can run in a browser or under Node. It is not released yet; the
-[engines page](mesin.html) is where it will be announced.
+[Six engines](mesin.html).
 
 ## Error messages
 

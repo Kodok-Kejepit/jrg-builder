@@ -68,8 +68,16 @@ jobs:
 
       # Kernel `--bebas` (tanpa sistem operasi) boot di QEMU: `tests/bebas.rs`. Indeks paket diperbarui dulu: indeks
       # bawaan runner bisa menunjuk versi yang sudah ditarik mirror (404, Des 2026).
-      - name: QEMU (--bebas)
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends qemu-system-x86 ovmf grub-efi-amd64-bin grub-common
+      # `gdb` untuk `info_debug_nilainya_dibaca_gdb`: tanpa dia tesnya melewati diri.
+      - name: QEMU (--bebas) dan gdb (-g)
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends qemu-system-x86 ovmf grub-efi-amd64-bin grub-common gdb
+
+      # `perf` untuk `profil_menunjuk_yang_terpanas`. Image runner biasanya sudah membawanya.
+      - name: perf (jrgi profil)
+        run: |
+          perf --version || sudo apt-get install -y --no-install-recommends linux-perf
+          sudo sysctl -w kernel.perf_event_paranoid=1
+          perf --version
 
       # `JRG_SOPAN` sengaja tidak diset: `tests/nada.rs` menguji sapaan yang
       # variabel itu matikan.
@@ -86,6 +94,7 @@ jobs:
           JRG_WASI_WAJIB: "1"
           JRG_QEMU_WAJIB: "1"
           JRG_IMG_WAJIB: "1"
+          JRG_PERF_WAJIB: "1"
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           ( while true; do echo "[mem $(date +%T)] $(free -m | awk '/Mem/ {print "pakai", $3, "sedia", $7}') | $(ps -eo rss=,comm= --sort=-rss | head -3 | awk '{printf "%s:%dM ", $2, $1/1024}')"; sleep 20; done ) &

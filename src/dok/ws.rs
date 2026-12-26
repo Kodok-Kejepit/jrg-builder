@@ -120,8 +120,9 @@ pub fn origin_sah(headers: &[(String, String)]) -> bool {
     }
 }
 
-/// Jawab jabat tangannya di atas `stream`, lalu daftarkan koneksinya.
-pub fn terima(mut stream: TcpStream, kunci: &str) -> Result<u64, String> {
+/// Jawab jabat tangannya, lalu daftarkan koneksinya. `stream` dan `tulis` dua salinan soket yang sama, dibuat pemanggil
+/// supaya kehabisan fd ketahuan sebelum 101 terkirim.
+pub fn terima(stream: TcpStream, mut tulis: TcpStream, kunci: &str) -> Result<u64, String> {
     // Klien yang berhenti membaca tidak boleh menahan `ws_send` selamanya: tiap tulisan bertenggat 30 detik.
     stream.set_write_timeout(Some(std::time::Duration::from_secs(30))).ok();
     let jawab = format!(
@@ -130,10 +131,9 @@ pub fn terima(mut stream: TcpStream, kunci: &str) -> Result<u64, String> {
          Connection: Upgrade\r\n\
          Sec-WebSocket-Accept: {}\r\n\r\n",
         kunci_jawaban(kunci));
-    stream.write_all(jawab.as_bytes()).map_err(|e| format!("ws: gagal jabat tangan: {}", crate::host::galat_io(&e)))?;
-    stream.flush().map_err(|e| format!("ws: gagal jabat tangan: {}", crate::host::galat_io(&e)))?;
+    tulis.write_all(jawab.as_bytes()).map_err(|e| format!("ws: gagal jabat tangan: {}", crate::host::galat_io(&e)))?;
+    tulis.flush().map_err(|e| format!("ws: gagal jabat tangan: {}", crate::host::galat_io(&e)))?;
     let id = URUT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    let tulis = stream.try_clone().map_err(|e| format!("ws: gagal menyiapkan koneksi: {}", crate::host::galat_io(&e)))?;
     koneksi().lock().unwrap_or_else(|p| p.into_inner()).insert(id, std::sync::Arc::new(Koneksi {
         baca: Mutex::new(Baca { aliran: stream, sisa: Vec::new(),
             pesanan: super::http::Pesanan::baru(&super::http::BADAN_TERPAKAI) }), tulis: Mutex::new(tulis), tutup: Default::default() }));
@@ -504,7 +504,8 @@ mod tes {
         use std::io::Read;
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let mut klien = TcpStream::connect(l.local_addr().unwrap()).unwrap();
-        let id = terima(l.accept().unwrap().0, "dGhlIHNhbXBsZSBub25jZQ==").unwrap();
+        let s = l.accept().unwrap().0;
+        let id = terima(s.try_clone().unwrap(), s, "dGhlIHNhbXBsZSBub25jZQ==").unwrap();
         let mut kepala = Vec::new();
         let mut satu = [0u8; 1];
         while !kepala.ends_with(b"\r\n\r\n") { klien.read_exact(&mut satu).unwrap(); kepala.push(satu[0]); }

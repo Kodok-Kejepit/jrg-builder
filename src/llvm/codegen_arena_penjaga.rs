@@ -13,6 +13,68 @@ use super::types::JrgType;
 /// Kunci memo penjaga di `fungsi_bersih_memo` (`\0` tidak bisa ditulis di nama JRG).
 const KUNCI: &str = "\u{0}penjaga-program";
 
+type Letak = (usize, u32, u32);
+
+thread_local! {
+    static RAGAM: std::cell::Cell<Ragam> = const { std::cell::Cell::new(Ragam::Duga) };
+    /// Ragam `Sel` tidak bisa dipakai: ada tangkapan yang tidak bisa diboyong.
+    static TAK_SEL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Program memakai korutin (goroutine, `tangkap`, `--uji`): rantai kotaknya dipangkas runtime, bukan IR (#1606).
+    static SEL_KO: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Ada fungsi untuk builtin jembatan (jalan sebagai korutin); baru ketahuan saat diturunkan, jadi dibawa ke putaran berikutnya.
+    static JEMBATAN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Closure penulis bukan skalar dari putaran dugaan: tulisannya diboyong seperti `var` modul.
+    static SEL: std::cell::RefCell<HashSet<Letak>> = std::cell::RefCell::new(Default::default());
+    /// Penjaga menganggap tulisan sebuah closure skalar tanpa mengetahui tipenya.
+    static DUGA: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Closure yang ternyata menulis tangkapan bukan skalar, dan yang tulisannya sudah diperiksa di loop pemanggilnya.
+    static TULIS: std::cell::RefCell<(HashSet<Letak>, HashSet<Letak>)> = std::cell::RefCell::new(Default::default());
+}
+
+/// Putaran kompilasi: `Duga` menganggap tulisan closure skalar, `Sel` memboyong kotak tangkapan yang ternyata bukan skalar
+/// (#1601), `Ketat` menolak semua closure penulis.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Ragam { Duga, Sel, Ketat }
+
+pub(crate) fn mulai_penjaga(ragam: Ragam) {
+    RAGAM.with(|k| k.set(ragam));
+    TAK_SEL.with(|k| k.set(false));
+    if ragam == Ragam::Duga { JEMBATAN.with(|k| k.set(false)); }
+    let tulis = TULIS.with(|t| std::mem::take(&mut t.borrow_mut().0));
+    SEL.with(|s| *s.borrow_mut() = if ragam == Ragam::Sel { tulis } else { Default::default() });
+    DUGA.with(|d| d.set(false));
+    TULIS.with(|t| *t.borrow_mut() = Default::default());
+}
+
+/// Dugaan skalar penjaga meleset di kompilasi ini: hasilnya tidak boleh dipakai, ulangi dengan mode ketat.
+pub(crate) fn duga_meleset() -> bool {
+    if RAGAM.with(|k| k.get()) == Ragam::Ketat || !DUGA.with(|d| d.get()) { return false; }
+    sel_aktif() && TAK_SEL.with(|t| t.get()) || SEL.with(|s| { let s = s.borrow(); TULIS.with(|t| { let t = t.borrow();
+        t.0.iter().any(|x| !t.1.contains(x) && !s.contains(x)) }) })
+}
+
+/// Kotak tangkapan dicatat di rantai `jrg_sel` dan diboyong di putaran kompilasi ini?
+pub(crate) fn sel_aktif() -> bool { RAGAM.with(|k| k.get()) == Ragam::Sel }
+
+pub(crate) fn sel_bisa() -> bool { !TAK_SEL.with(|t| t.get()) && std::env::var_os("JRGC_TANPA_BOYONG_SEL").is_none() }
+
+pub(crate) fn sel_ko() -> bool { SEL_KO.with(|t| t.get()) }
+
+pub(crate) fn pasang_sel_ko(ya: bool) { SEL_KO.with(|t| t.set(ya || JEMBATAN.with(|j| j.get()))) }
+
+pub(crate) fn minta_sel_ko() { JEMBATAN.with(|t| t.set(true)) }
+
+/// Cuma kotak di arena yang tercatat di `jrg_sel`; `%cbox.` tangkapan yang diwarisi, tercatat di fungsi asalnya.
+pub(crate) fn kotak_tercatat(slot: &str) -> bool { ["%kotak.", "%cbox."].iter().any(|a| slot.starts_with(a)) }
+
+/// Tulisan ke kotak tangkapan diboyong di putaran ini? Di putaran dugaan: belum, minta ragam `Sel`.
+pub(crate) fn boyong_kotak() -> bool {
+    if !sel_aktif() && sel_bisa() { DUGA.with(|d| d.set(true)); }
+    sel_aktif()
+}
+
+pub(crate) fn tandai_tak_sel() { TAK_SEL.with(|t| t.set(true)) }
+
 fn bawaan() -> &'static HashSet<String> {
     static B: OnceLock<HashSet<String>> = OnceLock::new();
     B.get_or_init(|| crate::vm::daftar_builtin().into_iter().collect())
@@ -33,6 +95,9 @@ struct Pindai {
     /// Closure `let f = |..| ..` yang menulis lokal pembungkusnya dan cuma pernah DIPANGGIL langsung dengan namanya (`f(..)`):
     /// ia tidak pernah jadi nilai, jadi tulisannya diperiksa di tiap loop yang memanggilnya (`panggilan_langsung_bersih`).
     langsung: Vec<(Vec<FnParam>, Expr)>,
+    /// Closure penulis yang ditulis langsung sebagai argumen method HOF (`xs.each(|x| { total = .. })`) atau `tangkap(|| ..)`,
+    /// dengan nama pemanggilnya.
+    hof: Vec<(String, Vec<FnParam>, Expr)>,
     /// Nama yang disebut di badan `spawn` dan `defer`: jalannya bukan di tempat ia ditulis.
     tertunda: HashSet<String>,
     /// Nama yang diikat (parameter, `let`/`var`, variabel `for`, pola) per lingkup leksikal, urut tulis: nama di posisi
@@ -101,7 +166,27 @@ impl Pindai {
         for s in sisa { p.stmt(s); }
         if let Some(x) = ekor { p.expr(x, false); }
         !p.terlarang && !p.nilai.contains(&n) && !p.semua.contains(&n) && !p.tertunda.contains(&n)
-            && p.closure.iter().chain(&p.langsung).all(|(_, b)| !crate::interpreter::capture::names_mentioned(b).contains(&n))
+            && p.closure.iter().chain(&p.langsung).map(|(_, b)| b).chain(p.hof.iter().map(|(_, _, b)| b))
+                .all(|b| !crate::interpreter::capture::names_mentioned(b).contains(&n))
+    }
+
+    /// Argumen closure method HOF yang menulis lokal pembungkusnya saja: selesai dipakai sebelum method-nya kembali.
+    fn penulis_hof(&self, method: &str, params: &[FnParam], body: &Expr) -> bool {
+        super::codegen_arena::HOF_WADAH.contains(&method) && self.penulis_lokal(params, body)
+    }
+
+    fn penulis_lokal(&self, params: &[FnParam], body: &Expr) -> bool {
+        let mut t = Tulisan::baru(params);
+        t.expr(body);
+        !t.luar && !t.nama.is_empty() && t.nama.iter().all(|x| self.lokal(x))
+    }
+
+    fn isi_closure(&mut self, params: &[FnParam], body: &Expr) {
+        self.dalam(|t| {
+            for p in params { if let Some(d) = &p.default { t.expr(d, false); } }
+            for p in params { t.ikat(&p.pattern); }
+            t.expr(body, false);
+        });
     }
 
     fn stmt(&mut self, s: &Stmt) {
@@ -191,7 +276,15 @@ impl Pindai {
                 self.alok |= METODE_ALOK.contains(&method.as_str());
                 self.metode.push(method.clone());
                 self.expr(obj, false);
-                for a in args { self.expr(a, false); }
+                for a in args {
+                    match a {
+                        Expr::Closure { params, body, is_move: false, .. } if self.penulis_hof(method, params, body) => {
+                            self.hof.push((method.clone(), params.clone(), (**body).clone()));
+                            self.isi_closure(params, body);
+                        }
+                        _ => self.expr(a, false),
+                    }
+                }
             }
             Expr::Index { obj, idx, .. } => { self.expr(obj, false); self.expr(idx, false); }
             Expr::Slice { obj, lo, hi, .. } => {
@@ -199,14 +292,21 @@ impl Pindai {
                 if let Some(x) = lo { self.expr(x, false); }
                 if let Some(x) = hi { self.expr(x, false); }
             }
-            Expr::Call { func, args, .. } => { self.expr(func, true); for a in args { self.expr(a, false); } }
+            Expr::Call { func, args, .. } => {
+                self.expr(func, true);
+                match (&**func, &args[..]) {
+                    // `tangkap` menunggu badannya selesai di tempat: closure-nya mati di pernyataan ini, seperti argumen HOF.
+                    (Expr::Ident(n, _), [Expr::Closure { params, body, is_move: false, .. }]) if n == "tangkap" && !self.lokal(n)
+                        && self.penulis_lokal(params, body) => {
+                        self.hof.push((n.clone(), params.clone(), (**body).clone()));
+                        self.isi_closure(params, body);
+                    }
+                    _ => for a in args { self.expr(a, false); },
+                }
+            }
             Expr::Closure { params, body, .. } => {
                 self.closure.push((params.clone(), (**body).clone()));
-                self.dalam(|t| {
-                    for p in params { if let Some(d) = &p.default { t.expr(d, false); } }
-                    for p in params { t.ikat(&p.pattern); }
-                    t.expr(body, false);
-                });
+                self.isi_closure(params, body);
             }
             Expr::Block(b) => self.blok(b),
             Expr::Struct { fields, spread, .. } => {
@@ -568,11 +668,50 @@ impl Codegen {
         r
     }
 
-    /// Closure yang DIBUAT di badan yang diperiksa: tulisannya tidak boleh mengenai lokal di luar badan itu.
+    /// Closure yang DIBUAT di badan yang diperiksa: tulisannya ke lokal di luar badan itu cuma boleh skalar.
     pub(crate) fn closure_di_badan_bersih(&mut self, params: &[FnParam], body: &Expr) -> bool {
         let mut t = Tulisan::baru(params);
         t.expr(body);
-        t.nama.iter().all(|n| self.lookup_local(n).is_none()) && self.penjaga_program()
+        let berat: Vec<JrgType> = t.nama.iter().filter_map(|n| self.lookup_local(n)).map(|(_, ty)| ty).filter(|ty| !Self::skalar(ty)).collect();
+        if !berat.is_empty() {
+            if !sel_aktif() || !berat.iter().all(|ty| self.evakuabel(ty)) { DUGA.with(|d| d.set(true)); return false; }
+            self.tulis_modul = true;
+        }
+        self.penjaga_program()
+    }
+
+    /// `tangkap` di unit ini fungsi atau `var` milik program, bukan bawaan.
+    pub(crate) fn tangkap_milik_program(&self) -> bool {
+        let k = self.k("tangkap");
+        self.tables.functions.contains_key(&k) || self.tables.vars.iter().any(|v| v.name == k) || self.tables.consts.contains_key(&k)
+    }
+
+    /// `let f = |..| ..` di badan yang diperiksa, menulis lokal di luarnya, dan cuma dipanggil `f(..)` sesudahnya di blok yang sama.
+    pub(crate) fn closure_langsung_di_badan(&self, s: &Stmt, sisa: &[Stmt], ekor: Option<&Expr>) -> bool {
+        let Some((_, params, body)) = let_closure(s) else { return false };
+        let mut t = Tulisan::baru(params);
+        t.expr(body);
+        let p = Pindai { lingkup: vec![t.nama], ..Default::default() };
+        p.closure_langsung(s, sisa, ekor)
+    }
+
+    /// Argumen method HOF bawaan. Closure yang menulis lokal di luar badan ini diperiksa seperti ditulis di tempat: ia dibuat,
+    /// dipanggil dan mati di pernyataan ini, jadi lokal yang ditulisnya ikut dibawa loop ini.
+    pub(crate) fn arg_hof_bersih(&mut self, a: &Expr) -> bool {
+        let Expr::Closure { params, body, is_move: false, .. } = a else { return self.expr_bersih(a) };
+        let mut t = Tulisan::baru(params);
+        t.expr(body);
+        if t.nama.iter().all(|n| self.lookup_local(n).is_none()) { return self.expr_bersih(a); }
+        if t.luar || !self.penjaga_program() { return false; }
+        let mut nama = self.tipe_lokal_badan.clone();
+        for (n, ty) in self.nama_badan_closure(params, body, false) {
+            let ty = if nama.get(&n).is_some_and(|l| *l != ty) { None } else { ty };
+            nama.insert(n, ty);
+        }
+        let lama = std::mem::replace(&mut self.tipe_lokal_badan, nama);
+        let r = self.expr_bersih(body);
+        self.tipe_lokal_badan = lama;
+        r
     }
 
     fn hitung_penjaga(&mut self) -> bool {
@@ -620,10 +759,17 @@ impl Codegen {
             if Some(u) == lapis { continue; }
             if p.terlarang { super::codegen_arena::catat_pulih(|| format!("penjaga: konstruksi terlarang di unit {}", u)); return false; }
             let ok = self.dengan_unit(u, |cg| {
+                for b in p.langsung.iter().map(|(_, b)| b).chain(p.hof.iter().map(|(_, _, b)| b)) {
+                    let l = cg.letak(b);
+                    TULIS.with(|t| t.borrow_mut().1.insert(l));
+                }
                 p.nilai.iter().all(|n| { let b = cg.nilai_nama_aman(n); if !b { super::codegen_arena::catat_pulih(|| format!("penjaga: nilai `{}` (unit {})", n, u)); } b })
                     && p.jalur.iter().all(|j| { let b = cg.nilai_jalur_aman(j); if !b { super::codegen_arena::catat_pulih(|| format!("penjaga: jalur {:?} (unit {})", j, u)); } b })
                     && p.closure.iter().all(|(ps, b)| { let k = cg.closure_aman(ps, b); if !k { super::codegen_arena::catat_pulih(|| format!("penjaga: closure (unit {})", u)); } k })
                     && p.langsung.iter().all(|(ps, b)| cg.badan_closure_bersih(ps, b))
+                    // Method atau `fn tangkap` program yang senama bisa MENYIMPAN closure-nya: di program itu ia nilai biasa.
+                    && p.hof.iter().all(|(m, ps, b)| !cg.tables.impls.values().any(|t| t.contains_key(m))
+                        && !(m == "tangkap" && cg.tangkap_milik_program()) && cg.badan_closure_bersih(ps, b))
             });
             if !ok { return false; }
         }
@@ -679,8 +825,54 @@ impl Codegen {
     fn closure_aman(&mut self, params: &[FnParam], body: &Expr) -> bool {
         let mut t = Tulisan::baru(params);
         t.expr(body);
-        if t.luar || !t.nama.is_empty() { return false; }
+        if t.luar { return false; }
+        // Tulisan skalar tidak menitipkan penunjuk arena, siapa pun pemanggilnya (#1597). Tipenya dibuktikan `tandai_tulis_closure`.
+        if !t.nama.is_empty() {
+            if RAGAM.with(|k| k.get()) == Ragam::Ketat { return false; }
+            DUGA.with(|d| d.set(true));
+            let l = self.letak(body);
+            if SEL.with(|s| s.borrow().contains(&l)) { self.tulis_modul = true; }
+        }
         self.badan_closure_bersih(params, body)
+    }
+
+    fn letak(&self, body: &Expr) -> Letak { let s = body.span(); (self.unit_kini, s.lo.0, s.hi.0) }
+
+    /// Closure yang sedang diturunkan: catat kalau ada tangkapan bukan skalar yang ditulisnya.
+    pub(crate) fn tandai_tulis_closure(&self, params: &[FnParam], body: &Expr) {
+        let mut t = Tulisan::baru(params);
+        t.expr(body);
+        let berat: Vec<(String, JrgType)> = t.nama.iter().filter_map(|n| self.lookup_local(n)).filter(|(_, ty)| !Self::skalar(ty)).collect();
+        if berat.is_empty() { return; }
+        if !berat.iter().all(|(p, ty)| kotak_tercatat(p) && self.evakuabel(ty)) { tandai_tak_sel(); }
+        let l = self.letak(body);
+        TULIS.with(|t| t.borrow_mut().0.insert(l));
+    }
+
+    /// Kotak tangkapan baru dicatat di rantai `jrg_sel` bersama pemboyongnya (`@evak.sel.N`). Dinolkan dulu: pemboyongan bisa
+    /// terjadi sebelum nilai awalnya ditulis.
+    pub(crate) fn catat_sel(&mut self, kotak: &str, ty: &JrgType) {
+        if !sel_aktif() || self.options.ptr32 || !self.perlu_jelajah(ty) || !self.evakuabel(ty) { return; }
+        let no = match self.evak_sel.iter().position(|t| t == ty) {
+            Some(i) => i,
+            None => { self.evak_sel.push(ty.clone()); self.evak_sel.len() - 1 }
+        };
+        let catat = if sel_ko() { "jrg_sel_catat_ko" } else { "jrg_sel_catat" };
+        self.ensure_extern(&format!("declare void @{}(ptr, ptr)", catat), catat);
+        self.emit(format!("store {} zeroinitializer, ptr {}", ty.llvm_ty(), kotak));
+        self.emit(format!("call void @{}(ptr {}, ptr @evak.sel.{})", catat, kotak, no + 1));
+    }
+
+    /// Badan `@evak.sel.N(ptr kotak)`: isi kotak tangkapan diboyong di tempat.
+    pub(crate) fn pancarkan_evak_sel(&mut self, no: usize) {
+        let t = self.evak_sel[no].clone();
+        self.mulai_fungsi_kosong(JrgType::Unit);
+        self.ensure_extern("declare ptr @jrg_evak_salin(ptr, i64)", "jrg_evak_salin");
+        self.evak_tempat("%s", &t);
+        self.terminate("ret void".to_string());
+        let badan = self.take_function_body();
+        self.tambah_definisi(format!("define internal void @evak.sel.{}(ptr %s) nounwind {{\n{}}}\n", no + 1, badan));
+        self.selesai_fungsi_kosong();
     }
 
     /// Badan closure yang nama bebasnya milik fungsi yang tidak sedang diturunkan.

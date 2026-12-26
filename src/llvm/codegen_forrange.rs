@@ -182,7 +182,7 @@ impl Codegen {
             let s = self.alloca_local(nama, JrgType::Any);
             self.emit(format!("store %JrgAny {}, ptr {}", v.text, s));
         }
-        self.push_loop(LoopCtx { label: label.clone(), continue_bb: pasca.clone(), break_bb: usai.clone() });
+        self.push_loop(LoopCtx { label: label.clone(), continue_bb: pasca.clone(), break_bb: usai.clone(), langkah: None });
         self.badan_loop(body)?;
         self.pop_loop();
         self.pop_scope();
@@ -243,6 +243,18 @@ impl Codegen {
         }
     }
 
+    /// Tempat nama loop rentang. Yang tertangkap closure tinggal di kotak arena, yang harus lahir DI DALAM badan supaya ikut
+    /// dipulihkan (#1596): slotnya bernama tersembunyi, dan `let` di kepala badan yang membuat kotaknya.
+    fn nama_rentang(&mut self, nama: &str, ty: &JrgType, body: &Block, kotak: &mut Vec<Stmt>) -> String {
+        if *ty != JrgType::int_bawaan() || !self.tangkapan.contains(nama) { return self.alloca_local(nama, ty.clone()); }
+        let (asal, span) = (format!("{}%", nama), body.span);
+        let s = self.alloca_typed("local.", ty);
+        self.define_local(&asal, s.clone(), ty.clone());
+        kotak.push(Stmt::Let(LetStmt { is_mut: true, ownership: None, pattern: Pattern::Ident { name: nama.to_string(), is_mut: true, span },
+            ty: Some(TypeExpr::Primitive(PrimTy::Int)), init: Box::new(Expr::Ident(asal, span)), lifetime: None, span }));
+        s
+    }
+
     pub(crate) fn codegen_counting_loop(&mut self, vars: &[Ident], lo: Val, hi: Val, inclusive: bool,
                              body: &Block, label: &Option<String>) -> Result<(), String> {
         let ity = lo.ty.clone();
@@ -266,6 +278,7 @@ impl Codegen {
 
         self.start_block(body_lbl);
         self.push_scope();
+        let mut kotak: Vec<Stmt> = Vec::new();
         let curv2 = self.load_place(&idx_slot, &ity);
         // Nama pertama INDEKS (`cur - lo`, `for i in 5..8` → 0 1 2), nama kedua nilainya. Indeksnya `int` (i64), bukan
         // tipe rentangnya: `(-100 as i8)..(100 as i8)` dulu memberi indeks i8 yang meluap jadi negatif (AGI-20261119-47).
@@ -293,15 +306,18 @@ impl Codegen {
                 d
             };
             let idx_ty = if ity == JrgType::U64 { ity.clone() } else { JrgType::I64 };
-            let s = self.alloca_local(&vars[0], idx_ty.clone());
+            let s = self.nama_rentang(&vars[0], &idx_ty, body, &mut kotak);
             self.emit(format!("store {} {}, ptr {}", idx_ty.llvm_ty(), idx, s));
         }
         if vars.len() == 2 && vars[1] != "_" {
-            let s = self.alloca_local(&vars[1], ity.clone());
+            let s = self.nama_rentang(&vars[1], &ity, body, &mut kotak);
             self.emit(format!("store {} {}, ptr {}", ity.llvm_ty(), curv2.text, s));
         }
-        self.push_loop(LoopCtx { label: label.clone(), continue_bb: post_lbl.clone(), break_bb: end_lbl.clone() });
-        self.badan_loop(body)?;
+        self.push_loop(LoopCtx { label: label.clone(), continue_bb: post_lbl.clone(), break_bb: end_lbl.clone(), langkah: None });
+        if kotak.is_empty() { self.badan_loop(body)?; } else {
+            kotak.extend(body.stmts.iter().cloned());
+            self.badan_loop(&Block { stmts: kotak, tail: body.tail.clone(), span: body.span })?;
+        }
         self.pop_loop();
         self.pop_scope();
         if !self.is_terminated() { self.terminate(format!("br label %{}", post_lbl)); }
@@ -368,7 +384,7 @@ impl Codegen {
                 if *elem != JrgType::Unit { self.emit(format!("store {} {}, ptr {}", elem.llvm_ty(), ev.text, s)); }
             }
         }
-        self.push_loop(LoopCtx { label: label.clone(), continue_bb: post_lbl.clone(), break_bb: end_lbl.clone() });
+        self.push_loop(LoopCtx { label: label.clone(), continue_bb: post_lbl.clone(), break_bb: end_lbl.clone(), langkah: None });
         self.badan_loop(body)?;
         self.pop_loop();
         self.pop_scope();
@@ -449,7 +465,7 @@ impl Codegen {
                 self.emit(format!("store i32 {}, ptr {}", cpv.text, s));
             }
         }
-        self.push_loop(LoopCtx { label: label.clone(), continue_bb: post_lbl.clone(), break_bb: end_lbl.clone() });
+        self.push_loop(LoopCtx { label: label.clone(), continue_bb: post_lbl.clone(), break_bb: end_lbl.clone(), langkah: None });
         self.badan_loop(body)?;
         self.pop_loop();
         self.pop_scope();

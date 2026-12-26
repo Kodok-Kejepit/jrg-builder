@@ -1,7 +1,7 @@
 ---
 judul: JawaRustGo++
 menu: Introduction
-ringkas: A programming language with four execution engines, diagnostics that explain the way out, and a library big enough for real applications.
+ringkas: A programming language with six execution engines, diagnostics that explain the way out, and a library big enough for real applications.
 ---
 JawaRustGo++, JRG for short, is a programming language written in Rust. Its code looks like Rust and Go, it is
 dynamically typed, and its messages explain what went wrong and where. These docs are for version **0.6.5**.
@@ -21,9 +21,9 @@ makes it editable.
 
 ## What is inside
 
-- **Four engines.** The interpreter (the default), a bytecode VM (`--vm`), a JIT that compiles hot code while it runs
-  (`--jit`), and native compilation through LLVM (`--emit-llvm`). The same program prints the same output on all four.
-  A fifth engine, WebAssembly, is being built so JRG programs run on the web.
+- **Six engines.** The interpreter (the default), a bytecode VM (`--vm`), a JIT that compiles hot code while it runs
+  (`--jit`), native compilation through LLVM (`--emit-llvm`), WebAssembly (`--emit-wasm`), and bare metal with no
+  operating system (`--bebas`). The same program prints the same output; [Six engines](mesin.html) explains the differences.
 - **Values never share.** Copying, passing, and returning a value always yields a copy, so there is no garbage
   collector and no surprising change from a distance.
 - **Errors you can read.** Every error names the file, line, column, the piece of code, and usually the way out.

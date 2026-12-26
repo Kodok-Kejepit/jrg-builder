@@ -9,7 +9,8 @@ Folder ini berisi perkakas untuk membuat rilis. Rilisnya sendiri dibuat lewat ta
 | `uji_asap.sh` | uji cepat atas biner jadi: versi, uji konformans di dua mesin, satu proyek `jrgm`, `--emit-llvm` |
 | `susun_manifes.py` | susun `manifes.json` dari berkas-berkas bungkusan |
 | `periksa_manifes.py` | pastikan manifes cocok dengan berkasnya |
-| `pasang.sh` | pemasang untuk pemakai, tanpa toolchain Rust |
+| `pasang.sh`, `pasang.ps1` | pemasang untuk pemakai, tanpa toolchain Rust; yang kedua untuk Windows |
+| `ikon/` | ikon berkas `.jrg` dan `jrgm.toml` beserta pemasangnya; ikut di tiap arsip |
 | `manifes.contoh.json` | bentuk manifesnya |
 | `../.github/workflows/rilis.yml` | membangun semua platform saat tag didorong |
 | `../.github/workflows/uji.yml` | tes tiap ada dorongan |

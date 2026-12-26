@@ -1,0 +1,58 @@
+# Pemasang rilis dan ikon berkas `.jrg` di tiga sistem operasi, terhadap rilis palsu (tanpa membangun JRG).
+name: pasang
+on:
+  workflow_dispatch:
+  push:
+    paths: ['rilis/**', 'perkakas/uji_pasang.*', 'perkakas/uji_ikon_*', '.github/workflows/pasang.yml']
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Alat
+        run: sudo apt-get update -q && sudo apt-get install -qy shared-mime-info libglib2.0-bin librsvg2-common adwaita-icon-theme python3-gi gir1.2-gtk-3.0 xvfb > /dev/null
+      - name: Pemasang
+        run: |
+          mkdir -p target/release && cp /bin/true target/release/jrgc && cp /bin/true target/release/jrgm
+          sh perkakas/uji_pasang.sh
+      - name: Ikon yang dipilih GTK
+        run: |
+          sh rilis/ikon/pasang.sh
+          mkdir -p uji && for f in halo.jrg jrgm.toml Cargo.toml; do echo x > uji/$f; done
+          : > uji/kosong.jrg && gio info -a standard::content-type uji/kosong.jrg
+          xvfb-run -a /usr/bin/python3 perkakas/uji_ikon_gtk.py uji/halo.jrg uji/jrgm.toml uji/Cargo.toml | tee hasil.txt
+          grep -q '^halo.jrg .*/text-x-jrg.svg$' hasil.txt
+          grep -q '^jrgm.toml .*/text-x-jrgm-toml.svg$' hasil.txt
+          if grep '^Cargo.toml' hasil.txt | grep -q jrg; then exit 1; fi
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ikon yang diberikan macOS
+        run: |
+          mkdir -p uji && touch uji/sebelum.jrg
+          plutil -lint rilis/ikon/JRG.app/Contents/Info.plist
+          swiftc -o periksa perkakas/uji_ikon_macos.swift
+          ./periksa uji/sebelum.jrg
+          sh rilis/ikon/pasang.sh "$HOME/.local/lib/jrg"
+          for f in halo.jrg Cargo.toml; do echo 'fn main() {}' > uji/$f; done
+          for i in 1 2 3 4 5; do ./periksa uji/halo.jrg uji/Cargo.toml | tee hasil.txt; grep -q '^halo.jrg org.jrg-lang.jrg' hasil.txt && break; sleep 3; done
+          awk '$1 == "halo.jrg" && $2 == "org.jrg-lang.jrg" && $3 > 0.8 && $4 == "logo" && $5 == "TextEdit" { a = 1 } $1 == "Cargo.toml" && $3 < 0.2 { b = 1 } END { exit !(a && b) }' hasil.txt
+          open uji && sleep 6 && screencapture -x uji/finder.png || true
+          sh rilis/ikon/pasang.sh --copot "$HOME/.local/lib/jrg" && test ! -e "$HOME/.local/lib/jrg/JRG.app"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: ikon-macos, path: uji/*.png }
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pemasang dan ikon
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File perkakas\uji_pasang.ps1 gambar
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: ikon-windows, path: gambar }

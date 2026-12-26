@@ -757,6 +757,11 @@ const BIAYA_LLVM: &[(&str, &str, &str, usize, f64)] = &[
     ("str(larik) yang tumbuh", "fn b(n: int) -> []int { var a: []int = []\n for i in 0..n { a = a.push(i * 7919) }\n return a }\n",
      "for _, k in [N, N] { let a = b(k)\n let s = str(a)\n if len(s) < k { wok(k) } }", 4000, 24.0),
     ("a = a + [x]", "", "var a: []int = []\n var i = 0\n while i < N { a = a + [i]\n i += 1 }\n wok(len(a))", 200_000, 24.0),
+    // #1579: larik di dalam dict; `dict::set` berkunci dan bernilai panggilan tetap di tempat.
+    ("h[k] = h[k].push(x)", "", "var h = {\"q\": [0]}\n for i in 0..N { h[\"q\"] = h[\"q\"].push(i) }\n wok(len(h[\"q\"]))", 50_000, 24.0),
+    ("h[k] = h[k] + [x]", "", "var h = {\"q\": [0]}\n for i in 0..N { h[\"q\"] = h[\"q\"] + [i] }\n wok(len(h[\"q\"]))", 50_000, 24.0),
+    ("d = dict::set(d, str(i), f(i))", "fn f(i: int) -> int { return i * 2 }\n",
+     "var d = {\"0\": 0}\n for i in 0..N { d = dict::set(d, str(i), f(i)) }\n wok(len(d))", 20_000, 24.0),
     ("a = a + [[x, x]]", "", "var a: [][]int = []\n var i = 0\n while i < N { a = a + [[i, i]]\n i += 1 }\n wok(len(a))", 100_000, 24.0),
     ("var modul dibaca bersama fungsi yang menulis var LAIN", "var G: []int = []\nvar B = 7\nfn acak(n: int) -> int { B = (B * 1103 + 12345) % 1048576\n return B % n }\nfn ambil(a: []int, i: int) -> int { return a[i] }\n",
         "for i in 0..N { G += [i] }\n var s = 0\n for i in 0..N { s += arr::get_or(G, acak(N), 0) + G[acak(N)] + ambil(G, acak(N)) }\n wok(s)", 20_000, 24.0),
@@ -906,10 +911,49 @@ fn ir_sama_tiap_kompilasi() {
     assert!(temuan.is_empty(), "IR backend LLVM tidak tetap:\n{}", temuan.join("\n"));
 }
 
+/// `d[k] op= v` MEMBACA dulu: kunci yang belum ada gagal seperti `--vm`, sesudah `v` dihitung (#1580). Interpreter juga
+/// menolak dengan kalimat lain, jadi pembandingnya di sini `--vm`.
+#[test]
+fn gabungan_atas_kunci_hilang_ditolak_di_llvm() {
+    if !ada_clang() { eprintln!("lewati: clang tidak ada"); return; }
+    for badan in ["var h = {\"q\": 1}\n h[\"z\"] += f(2)", "var h = {\"q\": 1}\n h.z -= f(2)", "var h = {\"q\": \"a\"}\n h[\"z\"] += f(\"b\")",
+                  "var h = {\"q\": [1]}\n h[\"z\"] += [f(2)]", "var h = {\"a\": {\"q\": 1}}\n h[\"a\"][\"z\"] *= f(2)",
+                  "var h = {\"q\": 1, \"s\": \"a\"}\n h[\"z\"] += f(2)"] {
+        let src = format!("package main\nfn f(x) {{ wok(\"nilai\")\n return x }}\npub fn main() {{\n {}\n wok(\"lewat\", h)\n}}\n", badan);
+        let (vm, llvm) = (jalankan_vm(&src), jalankan_llvm(&src));
+        let kalimat = |h: &Hasil| h.galat.lines().find(|l| l.contains("error")).unwrap_or("").to_string();
+        assert!(!vm.sukses && !llvm.sukses, "{}: harus gagal di dua mesin\n{}\n{}", badan, vm.keluaran, llvm.keluaran);
+        assert_eq!((vm.keluaran.as_str(), kalimat(&vm)), (llvm.keluaran.as_str(), kalimat(&llvm)), "{}", badan);
+        assert!(kalimat(&llvm).contains("`z`"), "{}: {}", badan, kalimat(&llvm));
+    }
+}
+
+/// Tempat yang cuma DIBACA lewat kunci dict yang belum ada gagal seperti acuan, bukan menyisipkan kuncinya (#1581).
+#[test]
+fn membaca_kunci_hilang_tidak_menyisipkannya_di_llvm() {
+    if !ada_clang() { eprintln!("lewati: clang tidak ada"); return; }
+    for (isi, badan) in [
+        ("{\"a\": [1]}", "wok(d[\"z\"].len())"), ("{\"a\": [1]}", "wok(d.z.first())"), ("{\"a\": [1]}", "wok(d[\"z\"][0:0])"),
+        ("{\"a\": {\"b\": 1}}", "wok(dict::get(d[\"z\"], \"b\"))"), ("{\"a\": {\"b\": 1}}", "wok(d[\"z\"].has(\"b\"), d[\"z\"].keys())"),
+        ("{\"a\": S { n: 1 }}", "wok(d[\"z\"].ambil())"), ("{\"a\": S { n: 1 }}", "wok(S::ambil(d[\"z\"]))"),
+        ("{\"a\": S { n: 1 }}", "wok(S { ...d[\"z\"] })"), ("{\"a\": {\"b\": {\"c\": 1}}}", "wok(d[\"z\"][\"b\"][\"c\"])"),
+        ("{\"a\": {\"b\": {\"c\": 1}}}", "d[\"z\"][\"b\"][\"c\"] = 1"), ("{\"a\": {\"b\": {\"c\": 1}}}", "d[\"z\"][\"b\"][\"c\"] += 1"),
+        ("{\"a\": [1], \"s\": \"x\"}", "wok(d[\"z\"].len())"), ("{\"a\": [1]}", "d[\"a\"] = d[\"a\"] + d[\"z\"]"),
+    ] {
+        let src = format!("package main\nstruct S {{ pub n: int }}\nimpl S {{ fn ambil(self) {{ return self.n }} }}\n\
+            pub fn main() {{\n var d = {}\n wok(\"dulu\")\n {}\n wok(\"lewat\", d)\n}}\n", isi, badan);
+        let (acuan, vm, llvm) = (jalankan_interp(&src), jalankan_vm(&src), jalankan_llvm(&src));
+        let ringkas = |h: &Hasil| (h.sukses, h.keluaran.clone(), h.galat.lines().find(|l| l.contains("error")).unwrap_or("").to_string());
+        assert!(!acuan.sukses && acuan.keluaran == "dulu", "{}: {:?}", badan, ringkas(&acuan));
+        assert_eq!(ringkas(&vm), ringkas(&acuan), "{} (vm)", badan);
+        assert_eq!(ringkas(&llvm), ringkas(&acuan), "{} (llvm)", badan);
+    }
+}
+
 /// IR `-g` tanpa penanda dan metadata debugnya: harus persis IR tanpa `-g`.
 fn buang_debug(ir: &str) -> String {
     let badan = ir.split("\n!llvm.dbg.cu").next().unwrap_or(ir);
-    badan.lines().map(|l| match l.split_once(" !dbg !").filter(|(_, x)| x.trim_end_matches(" {").bytes().all(|b| b.is_ascii_digit())) {
+    badan.lines().filter(|l| !l.starts_with("  call void @llvm.dbg.declare(") && !l.contains("%jrg.dbg.")).map(|l| match l.split_once(" !dbg !").filter(|(_, x)| x.trim_end_matches(" {").bytes().all(|b| b.is_ascii_digit())) {
         Some((k, x)) => format!("{}{}", k.trim_end_matches(','), if x.ends_with('{') { " {" } else { "" }),
         None => l.to_string(),
     }).collect::<Vec<_>>().join("\n").trim_end().to_string()
@@ -947,6 +991,143 @@ fn info_debug_tidak_mengubah_kode() {
     let temuan = temuan.into_inner().unwrap();
     assert!(temuan.is_empty(), "{} program:\n{}", temuan.len(), temuan.join("\n"));
 }
+
+/// Nama variabel JRG (parameter, `self`, lokal, tangkapan closure) dan jenisnya ada di info debug biner `-g`.
+#[test]
+fn info_debug_memuat_variabel() {
+    if !ada_clang() || !Command::new("readelf").arg("--version").output().is_ok_and(|o| o.status.success()) {
+        eprintln!("lewati: clang/readelf tidak ada"); return;
+    }
+    let dir = dir_uji("debug-var");
+    let file = dir.join("p.jrg");
+    std::fs::write(&file, "package main\nstruct Titik { pub x: int }\nimpl Titik {\n    fn dua(self) -> int { return self.x * 2 }\n}\n\
+        fn hitung(panjang: int, lebar: float) -> float {\n    let luas = lebar * 2.0\n    var teks = \"a\"\n    teks = teks + str(panjang)\n    \
+        wok(teks)\n    return luas\n}\n\
+        pub fn main() {\n    var jumlah = 0\n    let tambah = |besar: int| { jumlah = jumlah + besar }\n    tambah(3)\n    \
+        wok(hitung(2, 1.5), Titik { x: 4 }.dua(), jumlah)\n}\n").expect("tulis sumber");
+    let bin = dir.join("p.bin");
+    let o = Command::new(jrgc()).arg(&file).args(["--emit-llvm", "-g", "-o"]).arg(&bin).output().expect("jrgc");
+    assert!(String::from_utf8_lossy(&o.stdout).contains("a2\n3.0 8 3"), "{:?}", o);
+    let re = Command::new("readelf").arg("--debug-dump=info").arg(&bin).env("LC_ALL", "C").output().expect("readelf");
+    let info = String::from_utf8_lossy(&re.stdout).into_owned();
+    // Tiap entri: golongannya di baris `Abbrev Number`, namanya di baris `DW_AT_name` sesudahnya.
+    let mut golongan = "";
+    let mut ada = Vec::new();
+    for l in info.lines() {
+        if let Some((_, g)) = l.split_once("(DW_TAG_") { golongan = g.trim_end_matches(')'); }
+        else if l.contains("DW_AT_name") { ada.push((golongan, l.rsplit(": ").next().unwrap_or("").trim())); }
+    }
+    for cari in [("formal_parameter", "panjang"), ("formal_parameter", "lebar"), ("formal_parameter", "besar"), ("formal_parameter", "self"),
+                 ("variable", "luas"), ("variable", "teks"), ("variable", "jumlah"), ("variable", "tambah"), ("structure_type", "Titik")] {
+        assert!(ada.contains(&cari), "{:?} tidak ada di info debug", cari);
+    }
+    // `jumlah` dua kali: di `main` (kotak heap) dan sebagai tangkapan di closure-nya.
+    assert!(ada.iter().filter(|x| **x == ("variable", "jumlah")).count() >= 2, "`jumlah` milik `main` hilang");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// gdb sungguhan membaca NILAI tiap jenis dari biner `-g`: ofset, tag varian, dan isi kotak heap, bukan cuma namanya.
+#[test]
+fn info_debug_nilainya_dibaca_gdb() {
+    if !ada_clang() || !Command::new("gdb").arg("--version").output().is_ok_and(|o| o.status.success()) {
+        eprintln!("lewati: clang/gdb tidak ada"); return;
+    }
+    let dir = dir_uji("debug-gdb");
+    let file = dir.join("p.jrg");
+    std::fs::write(&file, SUMBER_GDB).expect("tulis sumber");
+    let bin = dir.join("p.bin");
+    let o = Command::new(jrgc()).arg(&file).args(["--emit-llvm", "-g", "-o"]).arg(&bin).output().expect("jrgc");
+    assert!(String::from_utf8_lossy(&o.stdout).contains("selesai 15"), "{:?}", o);
+    let baris = SUMBER_GDB.lines().position(|l| l.contains("selesai")).unwrap() + 1;
+    let harap = [("titik", "{aktif = true, x = 3, y = 1.5}"), ("bentuk.varian", "Kotak"), ("bentuk.isi.Kotak.lebar", "7"),
+        ("lingkar.varian", "Lingkar"), ("lingkar.isi.Lingkar._0", "9"), ("larik", "{1, 2, 3}"), ("daftar.len", "2"),
+        ("*daftar.ptr@daftar.len", "{40, 50}"), ("peta.len", "1"), ("peta.ptr[0].nilai", "5"), ("pasang._0", "4"),
+        ("/s *nama.ptr@nama.len", "\"Budi\""), ("campur.golongan", "string"),
+        ("/s *campur.isi.teks.ptr@campur.isi.teks.len", "\"ab\""), ("jumlah", "15"), ("huruf", "65 U'A'")];
+    let mut c = Command::new("gdb");
+    c.args(["-nx", "-batch", "-ex", "set pagination off", "-ex", &format!("break p.jrg:{}", baris), "-ex", "run"]);
+    for (i, (e, _)) in harap.iter().enumerate() {
+        let (f, e) = e.strip_prefix("/s ").map_or(("", *e), |e| ("/s", e));
+        c.args(["-ex", &format!("echo \\n#{}=", i), "-ex", &format!("output{} {}", f, e)]);
+    }
+    let o = c.arg(&bin).env("DEBUGINFOD_URLS", "").env("LC_ALL", "C.UTF-8").output().expect("gdb");
+    let teks = String::from_utf8_lossy(&o.stdout).into_owned();
+    let beda: Vec<String> = harap.iter().enumerate().filter_map(|(i, (e, h))| {
+        let awal = format!("#{}=", i);
+        let d = teks.lines().find_map(|l| l.strip_prefix(awal.as_str())).unwrap_or("<tidak ada>");
+        (d != *h).then(|| format!("{}: {} (harusnya {})", e, d, h))
+    }).collect();
+    assert!(beda.is_empty(), "{:#?}\n{}\n{}", beda, teks, String::from_utf8_lossy(&o.stderr));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Nama yang lahir di sebuah blok, kepala `for`, atau lengan `match` cuma terlihat gdb di dalamnya, dan yang membayangi menang.
+#[test]
+fn info_debug_mengenal_cakupan_blok() {
+    if !ada_clang() || !Command::new("gdb").arg("--version").output().is_ok_and(|o| o.status.success()) {
+        eprintln!("lewati: clang/gdb tidak ada"); return;
+    }
+    let dir = dir_uji("debug-blok");
+    let file = dir.join("p.jrg");
+    let sumber = "package main\nenum E { A(int), B }\nfn coba(n: int, e: E) -> int {\n    let x = 1\n    if n > 0 {\n        let x = 2.5\n        \
+        wok(\"satu\", x)\n    }\n    for i in 0..1 {\n        let y = i + 40\n        wok(\"dua\", y)\n    }\n    match e {\n        \
+        E::A(z) => {\n            wok(\"tiga\", z)\n        }\n        E::B => wok(\"b\")\n    }\n    wok(\"empat\", x)\n    return x\n}\n\
+        pub fn main() { wok(coba(3, E::A(9))) }\n";
+    std::fs::write(&file, sumber).expect("tulis sumber");
+    let bin = dir.join("p.bin");
+    let o = Command::new(jrgc()).arg(&file).args(["--emit-llvm", "-g", "-o"]).arg(&bin).output().expect("jrgc");
+    assert!(String::from_utf8_lossy(&o.stdout).contains("satu 2.5\ndua 40\ntiga 9\nempat 1\n1"), "{:?}", o);
+    // Kosong = gdb tidak mengenal namanya di sana.
+    let harap = [("satu", ["2.5", "", "", "", "3"]), ("dua", ["1", "0", "40", "", "3"]), ("tiga", ["1", "", "", "9", "3"]), ("empat", ["1", "", "", "", "3"])];
+    let mut c = Command::new("gdb");
+    c.args(["-nx", "-batch", "-ex", "set pagination off"]);
+    for (kata, _) in &harap {
+        let b = sumber.lines().position(|l| l.contains(&format!("\"{}\"", kata))).unwrap() + 1;
+        c.args(["-ex", &format!("break p.jrg:{}", b)]);
+    }
+    c.args(["-ex", "run"]);
+    for (kata, _) in &harap {
+        for nama in ["x", "i", "y", "z", "n"] { c.args(["-ex", &format!("echo \\n#{}.{}=", kata, nama), "-ex", &format!("output {}", nama)]); }
+        c.args(["-ex", "echo \\n", "-ex", "continue"]);
+    }
+    let o = c.arg(&bin).env("DEBUGINFOD_URLS", "").env("LC_ALL", "C.UTF-8").output().expect("gdb");
+    let teks = String::from_utf8_lossy(&o.stdout).into_owned();
+    let mut beda = Vec::new();
+    for (kata, isi) in &harap {
+        for (nama, h) in ["x", "i", "y", "z", "n"].iter().zip(isi) {
+            let awal = format!("#{}.{}=", kata, nama);
+            let d = teks.lines().find_map(|l| l.strip_prefix(awal.as_str())).unwrap_or("<tidak ada>");
+            if d != *h { beda.push(format!("{}{} (harusnya `{}`)", awal, d, h)); }
+        }
+    }
+    assert!(beda.is_empty(), "{:#?}\n{}\n{}", beda, teks, String::from_utf8_lossy(&o.stderr));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+const SUMBER_GDB: &str = r#"package main
+struct Titik { pub aktif: bool, pub x: int, pub y: float }
+enum Bentuk { Kosong, Lingkar(int), Kotak { lebar: int } }
+pub fn main() {
+    let titik = Titik { aktif: true, x: 3, y: 1.5 }
+    let bentuk = Bentuk::Kotak { lebar: 7 }
+    let lingkar = Bentuk::Lingkar(9)
+    let larik = [1, 2, 3]
+    var daftar: []int = []
+    daftar = daftar + [40]
+    daftar = daftar + [50]
+    let peta = {"satu": 5}
+    let pasang = (4, "x")
+    let nama = "Budi"
+    let huruf = 'A'
+    var campur = 1
+    campur = "ab"
+    var jumlah = 0
+    let tambah = |besar: int| { jumlah = jumlah + besar }
+    tambah(15)
+    wok("selesai", jumlah)
+    wok(titik, bentuk, lingkar, larik, daftar, peta, pasang, nama, huruf, campur)
+}
+"#;
 
 /// Nama fungsi dan baris JRG terbaca dari biner `-g` lewat `addr2line`; tanpa `-g` tidak ada.
 #[test]
@@ -3076,6 +3257,416 @@ fn loop_closure_penulis_dipulihkan() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// #1593: `xs.each(|x| { total = .. })` dan syarat `while len(str(i) + ..) < 9` dulu menumpuk sampah tiap putaran.
+#[test]
+fn loop_argumen_penulis_dan_syarat_dipulihkan() {
+    if lewati_tanpa_clang("loop_argumen_penulis_dan_syarat_dipulihkan") { return; }
+    if std::env::var("JRGC_BATAS_MEMORI").is_ok_and(|v| v.trim().is_empty()) {
+        eprintln!("lewati: tanpa batas memori (sapuan sanitizer)");
+        return;
+    }
+    let dir = dir_uji("argumen_penulis_arena");
+    for (nama, badan) in [
+        ("each", "let xs = [1, 2, 3, 4]\n var total = 0\n var teks = \"\"\n for i in 0..400000 { xs.each(|x| {\n teks = str::repeat(\"z\", 40) + str(x + i)\n total += len(teks) }) }\n wok(total, teks)"),
+        ("while", "var i = 0\n while len(str::repeat(\"z\", 60) + str(i)) < 99 && i < 1500000 { i += 1 }\n wok(i)"),
+        ("for", "var n = 0\n for i := 0; len(str::repeat(\"z\", 60) + str(i)) < 67; i += 1 { n += 1 }\n wok(n)"),
+    ] {
+        let file = dir.join(format!("{}.jrg", nama));
+        std::fs::write(&file, format!("package main\npub fn main() {{\n {}\n}}\n", badan)).unwrap();
+        let jalan = |tanpa: bool| {
+            let mut c = Command::new(jrgc());
+            c.arg(&file).arg("--emit-llvm").arg("-o").arg(dir.join(format!("{}{}.bin", nama, tanpa)))
+                .env("JRG_SOPAN", "1").env("JRGC_BATAS_MEMORI", "64").env("JRG_ARENA_RACUN", "1");
+            if tanpa { c.env("JRGC_TANPA_PULIH_ARENA", "1"); }
+            c.output().unwrap()
+        };
+        let baru = jalan(false);
+        assert!(baru.status.success(), "{}: harus muat 64 MiB:\n{}", nama, String::from_utf8_lossy(&baru.stderr));
+        let vm = Command::new(jrgc()).arg(&file).arg("--vm").env("JRG_SOPAN", "1").output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&baru.stdout), String::from_utf8_lossy(&vm.stdout), "{}", nama);
+        let mati = jalan(true);
+        assert!(!mati.status.success() && String::from_utf8_lossy(&mati.stderr).contains("memori habis"),
+            "{}: tanpa pemulihan seharusnya melewati 64 MiB:\n{}", nama, String::from_utf8_lossy(&mati.stderr));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// #1596: closure penulis di `tangkap` atau yang dibuat di badan loop, langkah `for` yang membuat teks, dan kotak `i` yang
+/// tertangkap closure dulu menumpuk tiap putaran.
+#[test]
+fn loop_tangkap_penulis_dan_langkah_dipulihkan() {
+    if lewati_tanpa_clang("loop_tangkap_penulis_dan_langkah_dipulihkan") { return; }
+    if std::env::var("JRGC_BATAS_MEMORI").is_ok_and(|v| v.trim().is_empty()) {
+        eprintln!("lewati: tanpa batas memori (sapuan sanitizer)");
+        return;
+    }
+    let dir = dir_uji("tangkap_penulis_arena");
+    for (nama, badan) in [
+        ("tangkap", "var total = 0\n var teks = \"\"\n var gagal = 0\n for i in 0..400000 {\n match tangkap(|| {\n for j in 0..3 { teks = str::repeat(\"z\", 30) + str(i + j)\n if i % 5 == 0 && j == 1 { panik(\"rusak \" + teks) } }\n total += len(teks) }) { Ok(_) => {} Err(g) => { gagal += len(g.pesan) } } }\n wok(total, teks, gagal)"),
+        ("closure_di_loop", "var total = 0\n var teks = \"\"\n for i in 0..800000 {\n let catat = |x: int| { teks = str::repeat(\"z\", 40) + str(x + i)\n total += len(teks) }\n catat(i)\n catat(1) }\n wok(total, teks)"),
+        ("langkah", "var n = 0\n var s = \"\"\n for i := 0; i < 1500000; i += len(str::repeat(\"z\", 60) + str(i)) - len(str(i)) - 59 { n += 1 }\n for j := 0; j < 700000; s = str::repeat(\"y\", 60) + str(j) { j += 1 }\n wok(n, s)"),
+        // #1599: `continue` menjalankan langkahnya dulu; dulu badan begini tidak dipulihkan.
+        ("langkah_lanjut", "var n = 0\n var s = \"\"\n for i := 0; i < 1500000; i += len(str::repeat(\"z\", 60) + str(i)) - len(str(i)) - 59 {\n if i % 3 == 0 { continue }\n match i % 7 { 1 => { continue } _ => {} }\n for k := 0; k < 3; k += 1 { if k == 1 { continue }\n n += k }\n n += 1 }\n for j := 0; j < 700000; s = str::repeat(\"y\", 60) + str(j) { j += 1\n if j % 2 == 0 { continue }\n n += len(s) }\n wok(n, s)"),
+        // #1604: `continue` berlabel dari loop dalam menjalankan langkah loop luar; `_ko`: selagi ada goroutine (wilayah pribadi).
+        ("langkah_label", "var n = 0\n var s = \"\"\n 'luar: for i := 0; i < 1800000; s = str::repeat(\"y\", 60) + str(i) { i += 1\n for k in 0..3 { let t = str(k) + s\n n += len(t)\n if k == 1 && i % 4 != 0 { continue 'luar }\n while true { n += len(str(i))\n if i % 8 == 0 { continue 'luar }\n break } }\n n += len(s) }\n wok(n, s)"),
+        ("langkah_label_ko", "var n = 0\n var s = \"\"\n let c = make_chan(int, 1)\n let d = make_chan(int, 1)\n spawn { let v = <- c\n d <- (v + 1) }\n 'luar: for i := 0; i < 1800000; s = str::repeat(\"y\", 60) + str(i) { i += 1\n for k in 0..3 { let t = str(k) + s\n n += len(t)\n if k == 1 && i % 4 != 0 { continue 'luar }\n while true { n += len(str(i))\n if i % 8 == 0 { continue 'luar }\n break } }\n n += len(s) }\n c <- n\n let z = <- d\n wok(z, n, s)"),
+        ("kotak_i", "var t = 0\n for i in 0..9000000 { let f = |x: int| x + i\n t += f(1) }\n for i in 0..9000000 { t += i }\n wok(t)"),
+        // #1597: closure yang jadi nilai (dioper, `move`, di larik) dan cuma menulis angka.
+        ("dioper", "var t = 0\n let f = |x: int| { t = t + len(str::repeat(\"z\", 60) + str(x)) }\n for i in 0..1200000 { panggil(f, i) }\n wok(t)"),
+        ("pindah", "var t = 0\n var s = 0\n let f = move |x: int| { t = t + len(str::repeat(\"z\", 60) + str(x))\n t }\n for i in 0..1200000 { s = f(i) }\n wok(s, t)"),
+        ("dibuat_di_loop", "var t = 0\n var ada = false\n for i in 0..1200000 { panggil(|x: int| { t += len(str::repeat(\"z\", 60) + str(x))\n ada = !ada }, i) }\n wok(t, ada)"),
+    ] {
+        let file = dir.join(format!("{}.jrg", nama));
+        std::fs::write(&file, format!("package main\nfn panggil(f: fn(int), x: int) {{ f(x) }}\npub fn main() {{\n {}\n}}\n", badan)).unwrap();
+        let jalan = |tanpa: bool| {
+            let mut c = Command::new(jrgc());
+            c.arg(&file).arg("--emit-llvm").arg("-o").arg(dir.join(format!("{}{}.bin", nama, tanpa)))
+                .env("JRG_SOPAN", "1").env("JRGC_BATAS_MEMORI", "64").env("JRG_ARENA_RACUN", "1");
+            if tanpa { c.env("JRGC_TANPA_PULIH_ARENA", "1"); }
+            c.output().unwrap()
+        };
+        let baru = jalan(false);
+        assert!(baru.status.success(), "{}: harus muat 64 MiB:\n{}", nama, String::from_utf8_lossy(&baru.stderr));
+        let vm = Command::new(jrgc()).arg(&file).arg("--vm").env("JRG_SOPAN", "1").output().unwrap();
+        assert!(vm.status.success(), "{}", nama);
+        assert_eq!(String::from_utf8_lossy(&baru.stdout), String::from_utf8_lossy(&vm.stdout), "{}", nama);
+        let mati = jalan(true);
+        assert!(!mati.status.success() && String::from_utf8_lossy(&mati.stderr).contains("memori habis"),
+            "{}: tanpa pemulihan seharusnya melewati 64 MiB:\n{}", nama, String::from_utf8_lossy(&mati.stderr));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// #1602: closure baru yang disimpan membatalkan evakuasi. Salinan fase pertamanya dulu dilepas padahal pembawa sudah menunjuk ke sana,
+/// dan loopnya tidak pernah dipulihkan lagi. `log` membesar supaya salinan berikutnya menimpa yang lama. Racun arena, 64 MiB.
+#[test]
+fn evakuasi_yang_batal_tidak_melepas_salinannya() {
+    if lewati_tanpa_clang("evakuasi_yang_batal_tidak_melepas_salinannya") { return; }
+    let src = "package main\npub fn main() {\n    var fs: []fn(int) -> string = []\n    var log: []string = []\n    var salah = 0\n    for i in 0..800000 {\n        log = log + [str::repeat(\"z\", 80) + str(i)]\n        if len(log) > 20 + i / 2000 { log = log[10:] }\n        if i % 100000 == 5 { let k = \"k\" + str(i)\n            fs = fs + [|x: int| k + str(x)] }\n        if len(log[0]) < 81 || len(log[0]) > 86 { salah += 1 }\n    }\n    wok(salah, len(fs), log)\n    for j, f in fs { wok(f(j)) }\n}\n";
+    let dir = dir_uji("evak_batal");
+    let file = dir.join("uji.jrg");
+    std::fs::write(&file, src).unwrap();
+    let vm = Command::new(jrgc()).arg(&file).arg("--vm").env("JRG_SOPAN", "1").output().unwrap();
+    assert!(vm.status.success(), "{}", String::from_utf8_lossy(&vm.stderr));
+    let mut c = Command::new(jrgc());
+    c.arg(&file).arg("--emit-llvm").arg("-o").arg(dir.join("uji.bin")).env("JRG_SOPAN", "1").env("JRG_ARENA_RACUN", "1");
+    if !std::env::var("JRGC_BATAS_MEMORI").is_ok_and(|v| v.trim().is_empty()) { c.env("JRGC_BATAS_MEMORI", "64"); }
+    let llvm = c.output().unwrap();
+    assert!(llvm.status.success(), "{}", String::from_utf8_lossy(&llvm.stderr));
+    assert_eq!(String::from_utf8_lossy(&llvm.stdout), String::from_utf8_lossy(&vm.stdout));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Yang ikut dijalankan sebuah putaran tapi tidak tertulis sebagai panggilan biasa: indeks di TENGAH jalur tulisan (#1603), nilai
+/// bawaan field, operator lewat `+=` dan prefix (#1605). Dulu teks `var` modul yang ditulisnya menunjuk arena yang sudah dipulihkan.
+#[test]
+fn panggilan_tersirat_di_loop_diperiksa() {
+    if lewati_tanpa_clang("panggilan_tersirat_di_loop_diperiksa") { return; }
+    let dir = dir_uji("panggilan_tersirat");
+    let mut salah = Vec::new();
+    for (nama, src) in [
+        ("indeks_tengah", r#"package main
+struct P { pub y: string }
+var S: string = "awal"
+var N = 0
+fn catat(i: int) -> int { S = str::repeat("q", 60) + str(i)
+    return i % 2 }
+fn lewat_fungsi(i: int) -> int {
+    var x = [P { y: "a" }, P { y: "b" }]
+    x[catat(i)].y = "w" + str(i)
+    return len(x[0].y) + len(x[1].y)
+}
+pub fn main() {
+    var salah = 0
+    for i in 0..3000 {
+        if i > 0 && S != str::repeat("q", 60) + str(i - 1) { salah += 1 }
+        var x = [P { y: "a" }, P { y: "b" }]
+        x[catat(i)].y = str::repeat("v", 30) + str(i)
+        N += len(x[i % 2].y)
+    }
+    wok(salah, N, S)
+    for i in 0..3000 {
+        if i > 0 && S != str::repeat("q", 60) + str(i - 1) { salah += 1 }
+        N += lewat_fungsi(i)
+    }
+    wok(salah, N, S)
+}
+"#),
+        ("bawaan_field", r#"package main
+var S: string = "awal"
+fn catat(i: int) -> int { S = str::repeat("q", 60) + str(i)
+    return i }
+struct P { pub a: int = catat(7), pub b: int }
+pub fn main() {
+    var salah = 0
+    var n = 0
+
+    for i in 0..3000 {
+        if i > 0 && len(S) != 61 { salah += 1 }
+        let t = str::repeat("v", 40) + str(i)
+        n += len(t)
+        let p = P { b: i }
+ n += p.a + p.b
+    }
+    wok(salah, n, S)
+}
+"#),
+        ("op_tugas", r#"package main
+var S: string = "awal"
+fn catat(i: int) -> int { S = str::repeat("q", 60) + str(i)
+    return i }
+struct P { pub a: int }
+impl P { fn add(self, o: P) -> P { catat(7)
+ return P { a: self.a + o.a } } }
+pub fn main() {
+    var n = 0
+    var k = P { a: 0 }
+    for i in 0..3000 {
+        let t = str::repeat("v", 40)
+        n += len(t)
+        k += P { a: i }
+        n += k.a
+    }
+    wok(n, S)
+}
+"#),
+        ("prefix", r#"package main
+var S: string = "awal"
+fn catat(i: int) -> int { S = str::repeat("q", 60) + str(i)
+    return i }
+struct P { pub a: int }
+impl P { fn neg(self) -> P { catat(7)
+ return P { a: 0 - self.a } } }
+pub fn main() {
+    var n = 0
+
+    for i in 0..3000 {
+        let t = str::repeat("v", 40)
+        n += len(t)
+        let p = P { a: i }
+        let q = -p
+        n += q.a
+    }
+    wok(n, S)
+}
+"#),
+        ("bawaan_bersarang", r#"package main
+struct X { pub d: dict<string, int> = dict { a: 1 }, pub t: string = str(len("abc")), pub y: Y = Y { } }
+struct Y { pub n: int = len(str(12)), pub z: []Y = [] }
+pub fn main() {
+    var n = 0
+    for i in 0..3000 {
+        let x = X { t: str::repeat("v", 40) + str(i) }
+        n += len(x.t) + x.y.n + len(x.d)
+        let y = X { }
+        n += len(y.t)
+    }
+    wok(n)
+}
+"#),
+    ] {
+        let file = dir.join(format!("{}.jrg", nama));
+        std::fs::write(&file, src).unwrap();
+        let vm = Command::new(jrgc()).arg(&file).arg("--vm").env("JRG_SOPAN", "1").output().unwrap();
+        assert!(vm.status.success(), "{}: {}", nama, String::from_utf8_lossy(&vm.stderr));
+        let llvm = Command::new(jrgc()).arg(&file).arg("--emit-llvm").arg("-o").arg(dir.join(format!("{}.bin", nama)))
+            .env("JRG_SOPAN", "1").env("JRG_ARENA_RACUN", "1").output().unwrap();
+        if llvm.stdout != vm.stdout {
+            salah.push(format!("{}: LLVM {:?} VM {:?}\n{}", nama, String::from_utf8_lossy(&llvm.stdout),
+                String::from_utf8_lossy(&vm.stdout), String::from_utf8_lossy(&llvm.stderr)));
+        }
+    }
+    assert!(salah.is_empty(), "{}", salah.join("\n"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// #1601: closure yang jadi nilai dan menulis tangkapan berpenyangga: kotaknya diboyong seperti `var` modul. Muat 64 MiB di bawah
+/// racun arena; dengan `JRGC_TANPA_BOYONG_SEL=1` harus kehabisan, supaya tiap kasus bisa gagal.
+#[test]
+fn loop_closure_penulis_berpenyangga_diboyong() {
+    if lewati_tanpa_clang("loop_closure_penulis_berpenyangga_diboyong") { return; }
+    if std::env::var("JRGC_BATAS_MEMORI").is_ok_and(|v| v.trim().is_empty()) {
+        eprintln!("lewati: tanpa batas memori (sapuan sanitizer)");
+        return;
+    }
+    let dir = dir_uji("sel_arena");
+    let z = "str::repeat(\"z\", 60)";
+    for (nama, badan) in [
+        ("teks", "var s = \"\"\n let f = |x: int| { s = Z + str(x) }\n for i in 0..1200000 { panggil(f, i) }\n wok(s)"),
+        ("larik", "var xs: []string = []\n let f = |x: int| { xs = xs + [Z + str(x)]\n if len(xs) > 50 { xs = xs[40:] } }\n for i in 0..1000000 { panggil(f, i) }\n wok(xs)"),
+        ("struct_dict", "var r = Rekam { nama: \"\", isi: {\"a\": \"0\"}, n: 0 }\n let f = |x: int| { r.nama = Z + str(x)\n r.isi[\"k\" + str(x % 9)] = str(x)\n r.n += 1 }\n for i in 0..1000000 { panggil(f, i) }\n wok(r.nama, r.n, r.isi)"),
+        ("pindah", "var s = \"\"\n var akhir = \"\"\n let f = move |x: int| { s = Z + str(x)\n s }\n for i in 0..1200000 { akhir = f(i) }\n wok(s, akhir)"),
+        ("dibuat_di_loop", "var s = \"\"\n for i in 0..1200000 { panggil(|x: int| { s = Z + str(x + i) }, i) }\n wok(s)"),
+        ("ganti_jenis", "var s = 0\n let f = |x: int| { if x % 3 == 0 { s = x } else { s = Z + str(x) } }\n for i in 0..1200000 { panggil(f, i) }\n wok(s)"),
+        ("loop_di_penerima", "var s = \"\"\n var n = 0\n ulang(1200000, |x: int| { s = Z + str(x)\n n += len(s) })\n wok(s, n)"),
+        // Kotak lahir di putaran loop dalam dan di fungsi yang dipanggil: rantainya harus ikut dipotong.
+        ("bersarang", "var s = \"\"\n let f = |x: int| { s = Z + str(x) }\n for i in 0..400 { ulang(3000, f)\n for j in 0..5 { let t = kotak_sendiri(j)\n if len(t) != 61 { wok(\"salah\", t) } }\n s = s + str(i) }\n wok(s)"),
+        ("kotak_di_putaran", "var s = \"awal\"\n let f = |x: int| { s = kotak_sendiri(x % 10) + str(x) }\n for i in 0..600000 { panggil(f, i) }\n wok(s)"),
+        ("langsung_dan_nilai", "var xs: []int = []\n var n = 0\n let f = |x: int| { xs = xs + [x] }\n for i in 0..600000 { f(i)\n xs = xs + [i]\n panggil(f, i)\n if len(xs) > 90 { n += len(xs)\n xs = xs[80:] }\n let t = Z + str(i)\n n += len(t) }\n wok(xs, n)"),
+    ] {
+        let file = dir.join(format!("{}.jrg", nama));
+        std::fs::write(&file, format!("package main\nstruct Rekam {{ pub nama: string, pub isi: dict<string, string>, pub n: int }}\n\
+            fn panggil(f: fn(int), x: int) {{ f(x) }}\nfn ulang(n: int, f: fn(int)) {{ for i in 0..n {{ f(i) }} }}\n\
+            fn kotak_sendiri(x: int) -> string {{ var t = \"\"\n let g = |y: int| {{ t = {} + str(y) }}\n panggil(g, x)\n return t }}\n\
+            pub fn main() {{\n {}\n}}\n", z, badan.replace('Z', z))).unwrap();
+        let jalan = |tanpa: bool| {
+            let mut c = Command::new(jrgc());
+            c.arg(&file).arg("--emit-llvm").arg("-o").arg(dir.join(format!("{}{}.bin", nama, tanpa)))
+                .env("JRG_SOPAN", "1").env("JRGC_BATAS_MEMORI", "64").env("JRG_ARENA_RACUN", "1");
+            if tanpa { c.env("JRGC_TANPA_BOYONG_SEL", "1"); }
+            c.output().unwrap()
+        };
+        let baru = jalan(false);
+        assert!(baru.status.success(), "{}: harus muat 64 MiB:\n{}", nama, String::from_utf8_lossy(&baru.stderr));
+        let vm = Command::new(jrgc()).arg(&file).arg("--vm").env("JRG_SOPAN", "1").output().unwrap();
+        assert!(vm.status.success(), "{}:\n{}", nama, String::from_utf8_lossy(&vm.stderr));
+        assert_eq!(String::from_utf8_lossy(&baru.stdout), String::from_utf8_lossy(&vm.stdout), "{}", nama);
+        let mati = jalan(true);
+        assert!(!mati.status.success() && String::from_utf8_lossy(&mati.stderr).contains("memori habis"),
+            "{}: tanpa pemboyongan seharusnya melewati 64 MiB:\n{}", nama, String::from_utf8_lossy(&mati.stderr));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// #1606: pemboyongan yang sama di program bergoroutine dan ber-`tangkap`: tiap arena (bersama atau wilayah pribadi) punya rantai
+/// kotaknya sendiri, dan yang masih dipakai korutin lain tidak ikut dipangkas. `datar`: harus melewati batas tanpa pemboyongan.
+#[test]
+fn loop_closure_penulis_di_korutin_diboyong() {
+    if lewati_tanpa_clang("loop_closure_penulis_di_korutin_diboyong") { return; }
+    if std::env::var("JRGC_BATAS_MEMORI").is_ok_and(|v| v.trim().is_empty()) {
+        eprintln!("lewati: tanpa batas memori (sapuan sanitizer)");
+        return;
+    }
+    let dir = dir_uji("sel_korutin");
+    let z = "str::repeat(\"z\", 60)";
+    let mut gagal: Vec<String> = Vec::new();
+    for (nama, datar, badan) in [
+        ("latar_menunggu", true, "let henti = make_chan(int, 0)\n let beres = make_chan(int, 0)\n spawn { let x = <-henti\n beres <- x + 1 }\n var s = \"\"\n let f = |x: int| { s = Z + str(x) }\n for i in 0..1200000 { panggil(f, i) }\n henti <- 4\n wok(s, <-beres)"),
+        ("di_goroutine", true, "let hasil = make_chan(string, 0)\n spawn { var s = \"\"\n let f = |x: int| { s = Z + str(x) }\n for i in 0..1200000 { panggil(f, i) }\n hasil <- s }\n wok(<-hasil)"),
+        // Yang bergiliran tiap putaran masih menahan isi lamanya (antrean-fase.md), jadi dua ini cuma memeriksa jawabannya.
+        ("bergantian", false, "let maju = make_chan(int, 0)\n let balik = make_chan(int, 0)\n spawn { var xs: []string = []\n let g = |x: int| { xs = xs + [str::repeat(\"y\", 400) + str(x)]\n if len(xs) > 5 { xs = xs[4:] } }\n for i in 0..20000 { let x = <-maju\n balik <- x\n panggil(g, x) }\n balik <- len(xs[0]) }\n var s = \"\"\n var n = 0\n let f = |x: int| { s = str::repeat(\"z\", 400) + str(x) }\n for i in 0..20000 { maju <- i\n n += <-balik\n panggil(f, i) }\n wok(s, n, <-balik)"),
+        ("kotak_bersama", false, "let maju = make_chan(int, 0)\n let balik = make_chan(int, 0)\n var s = \"\"\n let f = |x: int| { s = str::repeat(\"z\", 400) + str(x) }\n spawn { for i in 0..20000 { let x = <-maju\n panggil(f, x * 2)\n balik <- x } }\n var n = 0\n for i in 0..20000 { maju <- i\n n += <-balik\n if len(s) < 401 { wok(\"salah\", s) }\n panggil(f, i) }\n wok(s, n)"),
+        ("tangkap", true, "var s = \"\"\n var gagal = 0\n let f = |x: int| { s = str::repeat(\"z\", 600) + str(x)\n if x % 5 == 2 { panik(\"p\") } }\n for i in 0..200000 { let r = tangkap(|| panggil(f, i))\n if r.is_err() { gagal += 1 } }\n wok(s, gagal)"),
+        ("tangkap_lalu_loop", false, "var s = \"\"\n let f = |x: int| { s = Z + str(x) }\n let r = tangkap(|| { for i in 0..1200000 { panggil(f, i) }\n s + \"!\" })\n wok(r, s)"),
+        ("tugas", true, "var s = \"\"\n let f = |x: int| { s = str::repeat(\"z\", 600) + str(x) }\n for i in 0..200000 { let t = Future::new(|| { panggil(f, i)\n i })\n if future::await(t) != i || len(s) < 601 { wok(\"salah\", i) } }\n wok(s)"),
+        // Kotak lahir di wilayah pribadi: yang dikembalikan dari tengah putaran harus tetap terboyong sesudahnya.
+        ("lolos_dari_wilayah", false, "let hasil = make_chan(string, 0)\n spawn { let g = cari(9)\n var s = \"\"\n let f = |x: int| { s = g(x) + str(x) }\n for i in 0..60000 { panggil(f, i)\n let t = kotak_sendiri(i % 10)\n if len(t) != 61 || len(g(i)) > 9 { wok(\"salah\", i) } }\n hasil <- s + g(3) }\n wok(<-hasil)"),
+        // Enam saja: `--vm` memakai satu thread OS per goroutine, dan 20 sekaligus ditolak sistem saat suite ramai.
+        ("banyak_goroutine", false, "let hasil = make_chan(string, 0)\n for k in 0..6 { spawn { var s = \"k\"\n let f = |x: int| { s = s + str(x)\n if len(s) > 90 { s = s[60:] } }\n for i in 0..3000 { panggil(f, i)\n let t = kotak_sendiri(i % 10)\n if len(t) != 61 { wok(\"salah\", t) }\n if i % 100 == k { time::sleep_ms(0) } }\n hasil <- s } }\n var n = 0\n for k in 0..6 { let r = <-hasil\n n += len(r) }\n wok(n)"),
+    ] {
+        let file = dir.join(format!("{}.jrg", nama));
+        std::fs::write(&file, format!("package main\nfn panggil(f: fn(int), x: int) {{ f(x) }}\n\
+            fn kotak_sendiri(x: int) -> string {{ var t = \"\"\n let g = |y: int| {{ t = {} + str(y) }}\n panggil(g, x)\n return t }}\n\
+            fn cari(n: int) -> fn(int) -> string {{ for i in 0..n {{ var t = \"b\" + str(i)\n let g = |x: int| {{ t = t[0:2] + str(x)\n t }}\n\
+            if i == 5 {{ return g }} }}\n return |x: int| str(x) }}\n\
+            pub fn main() {{\n {}\n}}\n", z, badan.replace('Z', z))).unwrap();
+        let jalan = |tanpa: bool| {
+            let mut c = Command::new(jrgc());
+            c.arg(&file).arg("--emit-llvm").arg("-o").arg(dir.join(format!("{}{}.bin", nama, tanpa)))
+                .env("JRG_SOPAN", "1").env("JRGC_BATAS_MEMORI", "64").env("JRG_ARENA_RACUN", "1");
+            if tanpa { c.env("JRGC_TANPA_BOYONG_SEL", "1"); }
+            c.output().unwrap()
+        };
+        let baru = jalan(false);
+        if !baru.status.success() { gagal.push(format!("{}: harus muat 64 MiB:\n{}", nama, String::from_utf8_lossy(&baru.stderr))); continue; }
+        let vm = Command::new(jrgc()).arg(&file).arg("--vm").env("JRG_SOPAN", "1").output().unwrap();
+        assert!(vm.status.success(), "{}:\n{}", nama, String::from_utf8_lossy(&vm.stderr));
+        if baru.stdout != vm.stdout {
+            gagal.push(format!("{}: {} lawan {}", nama, String::from_utf8_lossy(&baru.stdout), String::from_utf8_lossy(&vm.stdout)));
+        }
+        if !datar { continue; }
+        let mati = jalan(true);
+        if mati.status.success() || !String::from_utf8_lossy(&mati.stderr).contains("memori habis") {
+            gagal.push(format!("{}: tanpa pemboyongan seharusnya melewati 64 MiB:\n{}", nama, String::from_utf8_lossy(&mati.stderr)));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(gagal.is_empty(), "{}", gagal.join("\n"));
+}
+
+/// #1597: closure yang jadi nilai dan menulis tangkapan BUKAN skalar menitipkan penunjuk arena, jadi dugaan skalar penjaga wajib
+/// dibatalkan. Tiap kasus satu program, karena satu closure begitu mengubah aturan seluruh program.
+#[test]
+fn dugaan_skalar_penjaga_dibatalkan() {
+    if lewati_tanpa_clang("dugaan_skalar_penjaga_dibatalkan") { return; }
+    let dir = dir_uji("duga_skalar_arena");
+    for (nama, atas, badan) in [
+        ("dioper", "", "var s = \"\"\n let f = |x: int| { s = \"isi\" + str(x) }\n for i in 0..9 { panggil(f, i)\n let z = str::repeat(\"q\", 9)\n wok(s, z) }\n wok(s)"),
+        ("pindah", "", "var s = \"\"\n let f = move |x: int| { s = s + str(x)\n s }\n for i in 0..9 { wok(f(i), str::repeat(\"q\", 9)) }\n wok(f(9))"),
+        ("ganti_jenis", "", "var s = 0\n let f = |x: int| { s = \"isi\" + str(x) }\n for i in 0..9 { panggil(f, i)\n let z = str::repeat(\"q\", 9)\n wok(s, z) }\n wok(s)"),
+        ("bersarang", "", "var s = \"\"\n let f = |x: int| { let g = |y: int| { s = \"isi\" + str(y) }\n panggil(g, x + 1) }\n for i in 0..9 { panggil(f, i)\n let z = str::repeat(\"q\", 9)\n wok(s, z) }\n wok(s)"),
+        ("senama_var_modul", "var s = 0", "wok(s)\n var s = \"\"\n let f = |x: int| { s = \"isi\" + str(x) }\n for i in 0..9 { panggil(f, i)\n let z = str::repeat(\"q\", 9)\n wok(s, z) }\n wok(s)"),
+        // Closure yang disimpan melewati putaran membatalkan pemboyongan; kotaknya tetap harus hidup.
+        ("disimpan", "fn buat(i: int) -> fn(int) -> string { var t = \"b\" + str(i)\n return |x: int| { t = t[0:2] + str(x)\n t } }", "var fs: []fn(int) -> string = []\n var s = \"\"\n let f = |x: int| { s = str::repeat(\"z\", 90) + str(x) }\n for i in 0..60000 { panggil(f, i)\n if i % 20000 == 5 { fs = fs + [buat(i)] }\n for _, g in fs { let r = g(i)\n if len(r) > 9 { wok(\"salah\", r) } } }\n for _, g in fs { wok(g(7)) }\n wok(s)"),
+        ("ditulis_pemilik", "", "var s = \"\"\n let f = |x: int| { s = s + str(x)\n if len(s) > 300 { s = \"\" } }\n for i in 0..60000 { panggil(f, i)\n let lama = s\n s = s + \"p\"\n panggil(f, i)\n if len(lama) > 400 || len(str::repeat(\"q\", 200)) != 200 { wok(\"salah\", lama) } }\n wok(s)"),
+        // Pembawa kosong yang kapasitasnya tercatat sebelum pemboyongan.
+        ("larik_kosong", "", "var a: []int = []\n var b: []int = []\n var salah = 0\n for i in 0..60000 { a = arr::push(a, i)\n a = arr::push(a, i + 1)\n let t = str::repeat(\"x\", 200)\n while len(a) > 0 { a = arr::pop(a)[0] }\n b = [7, 7, 7, 7]\n a = arr::push(a, 1)\n a = arr::push(a, 2)\n if b[0] != 7 || b[1] != 7 || len(t) != 200 { salah += 1 }\n while len(a) > 0 { a = arr::pop(a)[0] } }\n wok(salah, len(a), b)"),
+        ("elemen", "", "var xs = [\"a\", \"b\"]\n let f = |x: int| { xs[x % 2] = \"isi\" + str(x) }\n for i in 0..9 { panggil(f, i)\n let z = str::repeat(\"q\", 9)\n wok(xs, z) }\n wok(xs)"),
+    ] {
+        let file = dir.join(format!("{}.jrg", nama));
+        std::fs::write(&file, format!("package main\n{}\nfn panggil(f: fn(int), x: int) {{ f(x) }}\npub fn main() {{\n {}\n}}\n", atas, badan)).unwrap();
+        let llvm = Command::new(jrgc()).arg(&file).arg("--emit-llvm").arg("-o").arg(dir.join(format!("{}.bin", nama)))
+            .env("JRG_SOPAN", "1").env("JRG_ARENA_RACUN", "1").output().unwrap();
+        let vm = Command::new(jrgc()).arg(&file).arg("--vm").env("JRG_SOPAN", "1").output().unwrap();
+        assert!(vm.status.success() && llvm.status.success(), "{}:\n{}{}", nama,
+            String::from_utf8_lossy(&vm.stderr), String::from_utf8_lossy(&llvm.stderr));
+        assert_eq!(String::from_utf8_lossy(&llvm.stdout), String::from_utf8_lossy(&vm.stdout), "{}", nama);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// #1596: bentuk yang TIDAK boleh dipulihkan, atau yang keadaannya menyeberang putaran. Dijalankan di bawah racun arena.
+#[test]
+fn closure_penulis_yang_lolos_tidak_dipulihkan() {
+    if lewati_tanpa_clang("closure_penulis_yang_lolos_tidak_dipulihkan") { return; }
+    let src = r#"package main
+fn terap(f: fn() -> string) -> string { f() }
+pub fn main() {
+    var simpan: []fn() -> string = []
+    var teks = ""
+    for i in 0..5 { let f = || { teks = teks + str(i)
+            return "f" + teks }
+        simpan = simpan + [f]
+        teks = teks + str::repeat("a", i) }
+    for _, f in simpan { wok(terap(f)) }
+    var ambil: []fn() -> string = []
+    for i in 0..4 { ambil = ambil + [|| "i" + str(i * 10)] }
+    for _, f in ambil { wok(f()) }
+    var xs: []string = []
+    for i in 0..60000 { let r = tangkap(|| { xs = xs + ["x" + str(i)]
+            if len(xs) > 40 { xs = xs[30:] }
+            if i % 7 == 3 { panik("p" + xs[0]) }
+            return xs[len(xs) - 1] + "!" })
+        if i > 59990 { match r { Ok(v) => { wok(v) } Err(g) => { wok(g.pesan) } } } }
+    wok(xs)
+    var a = ""
+    for i := 0; i < 30; a = a + str(i) { i += 1
+        if i % 3 == 0 { continue }
+        let a = "dalam" + str(i)
+        if len(a) > 99 { break } }
+    wok(a)
+    for i in 0..3 { let tulis = |s: string| { a = s + str(i) }
+        tulis("luar")
+        let a = "bayang"
+        wok(a, i) }
+    wok(a)
+    for i in 0..6 { i += 2
+        let g = || i
+        wok(g()) }
+}
+"#;
+    let dir = dir_uji("penulis_lolos_arena");
+    let file = dir.join("uji.jrg");
+    std::fs::write(&file, src).unwrap();
+    let vm = Command::new(jrgc()).arg(&file).arg("--vm").env("JRG_SOPAN", "1").output().unwrap();
+    assert!(vm.status.success(), "{}", String::from_utf8_lossy(&vm.stderr));
+    let llvm = Command::new(jrgc()).arg(&file).arg("--emit-llvm").arg("-o").arg(dir.join("uji.bin"))
+        .env("JRG_SOPAN", "1").env("JRG_ARENA_RACUN", "1").output().unwrap();
+    assert!(llvm.status.success(), "{}", String::from_utf8_lossy(&llvm.stderr));
+    assert_eq!(String::from_utf8_lossy(&llvm.stdout), String::from_utf8_lossy(&vm.stdout));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// E4 (#1381): pembawa berisi nilai bertag — larik campur (teks, bilangan, larik, struct buram) dan dict bertag — dievakuasi
 /// lewat `jrg_evak_any`; tipe ber-hook yang bersih (`add`, `to_string`) tidak lagi menolak `dict::`/operator di badan.
 /// Sejuta putaran muat 64 MiB di bawah `JRG_ARENA_RACUN=1`; tanpa evakuasi pembawa kehabisan.
@@ -3926,6 +4517,22 @@ fn handler_yang_menulis_var_modul_tidak_menumpuk_memori() {
     assert_eq!(jawab, "16000/m22200:41s47");
     assert!(tumbuh < 4000, "handler yang menulis `var` modul menumpuk {} KB untuk 2000 permintaan", tumbuh);
     let (tumbuh_mati, _) = ukur_server("serve_modul_mati", src, &[("JRGC_TANPA_BOYONG_MODUL", "1")], &[]);
+    assert!(tumbuh_mati > 16000, "tanpa pemboyongan handler ini seharusnya menumpuk ±32 MB, terukur {} KB — instrumennya tidak membuktikan apa-apa", tumbuh_mati);
+}
+
+/// #1607: yang sama untuk handler yang menulis variabel TANGKAPANNYA, langsung dan lewat closure lain. Dengan arena racun.
+#[test]
+fn handler_yang_menulis_tangkapan_tidak_menumpuk_memori() {
+    if lewati_tanpa_clang("handler_yang_menulis_tangkapan_tidak_menumpuk_memori") { return; }
+    if std::env::var("JRGC_BATAS_MEMORI").is_ok_and(|v| v.trim().is_empty()) {
+        eprintln!("lewati: karantina ASan menahan memori yang sudah dilepas (sapuan sanitizer)");
+        return;
+    }
+    let src = "package main\nstruct Sesi { pub nama: string, pub kali: int }\npub fn main() {\n    let r = dok::router_new()\n    var log = \"awal\"\n    var kas = {\"a\": \"0\"}\n    var sesi = [Sesi { nama: \"x\", kali: 0 }]\n    var hit = 0\n    let catat = |p: string| {\n        kas[\"k\" + str(hit % 40)] = str::repeat(\"v\", hit % 60)\n        sesi[0] = Sesi { nama: p + str(hit), kali: sesi[0].kali + 1 }\n        if len(sesi) < 5 { sesi = arr::push(sesi, Sesi { nama: \"s\" + str(hit), kali: hit }) }\n    }\n    dok::router_get(r, \"/m\", |req| {\n        let s = str::repeat(\"x\", 16000)\n        hit += 1\n        log = req.path + str(hit) + str::repeat(\"l\", 400)\n        catat(req.path)\n        dok::text(str(len(s)) + log[0:3] + str(sesi[0].kali) + \":\" + str(len(kas)) + sesi[len(sesi) - 1].nama + str(len(kas[\"k7\"])))\n    })\n    dok::serve(r, {PORT}, \"127.0.0.1\")\n}\n";
+    let (tumbuh, jawab) = ukur_server("serve_sel", src, &[], &[("JRG_ARENA_RACUN", "1")]);
+    assert_eq!(jawab, "16000/m22200:41s47");
+    assert!(tumbuh < 4000, "handler yang menulis tangkapannya menumpuk {} KB untuk 2000 permintaan", tumbuh);
+    let (tumbuh_mati, _) = ukur_server("serve_sel_mati", src, &[("JRGC_TANPA_BOYONG_SEL", "1")], &[]);
     assert!(tumbuh_mati > 16000, "tanpa pemboyongan handler ini seharusnya menumpuk ±32 MB, terukur {} KB — instrumennya tidak membuktikan apa-apa", tumbuh_mati);
 }
 

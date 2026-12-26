@@ -196,6 +196,7 @@ impl Codegen {
     }
 
     pub fn codegen_block_expr(&mut self, block: &Block, expected: Option<&JrgType>) -> Result<Val, String> {
+        self.catat_blok(block.span);
         self.push_scope();
         // Fungsi bernama di blok diangkat seperti di badan fungsi (`codegen_stmt_block`).
         self.hoist_fn_bersarang(block);
@@ -468,6 +469,18 @@ impl Codegen {
             && self.peek_expr_type(x).is_some_and(|t| t.is_int() && t.is_signed_int()))
     }
 
+    /// Apakah literal larik `e` punya panjang elemen yang diminta `t`? Yang tak terbaca dianggap pas.
+    fn panjang_isi_pas(&self, e: &Expr, t: &JrgType) -> bool {
+        let (Expr::Array { elems, .. }, JrgType::Array(el, _) | JrgType::Slice(el)) = (e, t) else { return true };
+        elems.iter().all(|x| match (x, &**el) {
+            (Expr::Array { elems: isi, .. }, JrgType::Array(_, n)) if isi.len() as u64 != *n => false,
+            (Expr::Array { .. }, _) => self.panjang_isi_pas(x, el),
+            (_, JrgType::Array(..)) => !matches!(self.peek_expr_type(x), Some(JrgType::Array(..) | JrgType::Slice(_)))
+                || self.peek_expr_type(x).as_ref() == Some(&**el),
+            _ => true,
+        })
+    }
+
     fn codegen_binary(&mut self, op: &BinaryOp, lhs: &Expr, rhs: &Expr, span: Span) -> Result<Val, String> {
         if matches!(op, BinaryOp::And | BinaryOp::Or) {
             return self.codegen_short_circuit(op, lhs, rhs, span);
@@ -495,6 +508,8 @@ impl Codegen {
             let h = Self::petunjuk_biner(&lv.ty);
             let h = h.filter(|t| !Self::literal_larik_lain(op, rhs, t) && !self.elemen_bertanda_ke_tak_bertanda(op, rhs, t))
                 .and_then(|t| isi_tanpa_lebar_pecahan(&t, rhs)).map(|t| petunjuk_tanpa_panjang(&t, rhs));
+            // `[[1, 2], [3, 4]][0:1] + [[5]]`: panjang elemen kiri tidak dipaksakan ke elemen kanan (#1568).
+            let h = h.map(|t| if *op == BinaryOp::Add && !self.panjang_isi_pas(rhs, &t) { super::codegen_any::luruh(&t) } else { t });
             let rv = self.codegen_expr(rhs, h.as_ref())?;
             let rv = if rhs_malleable {
                 self.koersi_dengan_lawan(op, rhs, rv, &lv.ty, h.is_some())
@@ -795,6 +810,15 @@ impl Codegen {
         }
 
         // ── konkatenasi array ─────────────────────────────────────────────
+        // Elemen yang cuma beda panjang (`[][2]int + [][1]int`): dua sisinya jadi larik berisi larik biasa (#1568).
+        let (lv, rv) = match (&lv.ty, &rv.ty) {
+            (JrgType::Array(a, _) | JrgType::Slice(a), JrgType::Array(b, _) | JrgType::Slice(b))
+                if *op == BinaryOp::Add && a != b && super::codegen_any::luruh(a) == super::codegen_any::luruh(b) => {
+                let t = JrgType::Slice(Box::new(super::codegen_any::luruh(a)));
+                (self.coerce(&lv, &t), self.coerce(&rv, &t))
+            }
+            _ => (lv, rv),
+        };
         // Jenis elemen yang berganti (`[]bertag + []int`): dua sisinya jadi array bertag, seperti
         // dict (#861) — dulu ditolak "tipe elemennya beda".
         let (lv, rv) = match (&lv.ty, &rv.ty) {

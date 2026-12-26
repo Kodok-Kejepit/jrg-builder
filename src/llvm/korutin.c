@@ -83,7 +83,7 @@ typedef struct JrgKo {
     uint64_t giat;           // masa pelayanan terakhir ia jalan dan mungkin masih memegang isi arena (0 = tidak)
     // Lantai arena miliknya dan posisi arena saat ia terakhir pergi (`jrg_arena_lantai_pindah`).
     uintptr_t lantai[4];
-    uintptr_t wil[7];        // wilayah pribadinya selagi ia tidak jalan (`jrg_wil_simpan`/`jrg_wil_muat`)
+    uintptr_t wil[8];        // wilayah pribadinya selagi ia tidak jalan (`jrg_wil_simpan`/`jrg_wil_muat`)
     int tunggu;              // badan `tangkap` yang sedang menunggu channel/kunci/hasil (ada di `jrg_ko_penunggu`)
     int buntu;               // kebuntuan ditemukan selagi ia menunggu: tunggunya jadi galat
     struct JrgKo *tunggu_next;
@@ -141,10 +141,10 @@ static void jrg_ko_wasm_lepas(JrgKo *k);
 #endif
 
 void jrg_arena_lantai_pindah(uintptr_t (*keluar)[4], const uintptr_t (*masuk)[4]);
-void jrg_wil_simpan(uintptr_t (*buf)[7]);
-void jrg_wil_muat(const uintptr_t (*buf)[7]);
+void jrg_wil_simpan(uintptr_t (*buf)[8]);
+void jrg_wil_muat(const uintptr_t (*buf)[8]);
 void jrg_wil_mati(void);
-void jrg_wil_serah(uintptr_t (*buf)[7]);
+void jrg_wil_serah(uintptr_t (*buf)[8]);
 extern int64_t jrg_ko_ramai;
 
 static int jrg_layan_kotor = 1;                  // korutin di luar pelayanan sempat jalan sejak titik pelayanan
@@ -163,7 +163,7 @@ static void jrg_ko_pindah(JrgKo *ke) {
     // Arena dipakai bersama: lantai pemulihan per korutin (`jrg_arena_lantai_pindah`).
     jrg_wil_simpan(&dari->wil);
     jrg_arena_lantai_pindah(&dari->lantai, (const uintptr_t (*)[4])&ke->lantai);
-    jrg_wil_muat((const uintptr_t (*)[7])&ke->wil);
+    jrg_wil_muat((const uintptr_t (*)[8])&ke->wil);
     if (ke->pilih == 0) jrg_ko_jaman++;
     dari->tunda = jrg_tunda_kini;
     jrg_tunda_kini = ke->tunda;
@@ -1026,6 +1026,16 @@ void jrg_evak_selesai(const void *titik, int64_t *ambang);
 void jrg_arena_titik(void *titik);
 void jrg_arena_lantai_ke(const void *titik);
 __attribute__((weak)) void jrg_modul_boyong(int32_t masuk);
+struct JrgSel;
+extern struct JrgSel *jrg_sel;
+void jrg_sel_jelajah(int32_t masuk);
+void jrg_evak_kuras(void);
+// Yang masih dipakai sesudah pelayanan: `var` modul dan isi kotak tangkapan yang ditulis handler (#1607).
+static void jrg_layan_boyong(int32_t masuk) {
+    if (jrg_modul_boyong != 0) jrg_modul_boyong(masuk);
+    jrg_sel_jelajah(masuk);
+    jrg_evak_kuras();
+}
 static uintptr_t jrg_layan_titik[2];
 static int64_t jrg_layan_ambang = 1 << 20, jrg_layan_jalan;
 static int jrg_layan_ada;                        // `dok::serve` sudah mulai melayani
@@ -1058,14 +1068,14 @@ static void jrg_layan_titik_baru(void) {
 }
 // Sampah sejak titik pelayanan dibuang; `var` modul yang lahir sesudahnya diboyong. Cuma tanpa handler yang jalan.
 static void jrg_layan_bereskan(void) {
-    if (jrg_layan_kotor || jrg_layan_giat > 0 || jrg_modul_boyong == 0) return;
+    if (jrg_layan_kotor || jrg_layan_giat > 0 || (jrg_modul_boyong == 0 && jrg_sel == 0)) return;
     // Ada goroutine lain (selain yang ini): titiknya bisa gugur begitu ia jalan, jadi sampahnya dibereskan sebelum itu.
     int64_t ambang = jrg_ko_hidup > 1 ? jrg_evak_ambang_ramai(jrg_layan_ambang) : jrg_layan_ambang;
     if (!jrg_evak_perlu(jrg_layan_titik, &ambang)) return;
     jrg_arena_lantai_ke(jrg_layan_titik);
     jrg_evak_mulai(jrg_layan_titik);
-    jrg_modul_boyong(0);
-    if (jrg_evak_tengah()) { jrg_layan_bersih++; jrg_modul_boyong(1); }
+    jrg_layan_boyong(0);
+    if (jrg_evak_tengah()) { jrg_layan_bersih++; jrg_layan_boyong(1); }
     jrg_evak_selesai(jrg_layan_titik, &jrg_layan_ambang);
 }
 

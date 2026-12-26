@@ -94,7 +94,7 @@ struct Cli {
     #[arg(long = "emit-wasm", conflicts_with_all = ["emit_llvm", "jit", "apk"])]
     emit_wasm: bool,
 
-    /// Kernel tanpa sistem operasi: kompilasi jadi kernel x86_64 multiboot lewat backend LLVM, lalu boot di QEMU
+    /// Bare metal: kompilasi jadi kernel x86_64 tanpa sistem operasi lewat backend LLVM, lalu boot di QEMU
     #[arg(long = "bebas", conflicts_with_all = ["jit", "emit_wasm", "apk", "use_vm"])]
     bebas: bool,
 
@@ -370,6 +370,7 @@ fn run_sumber(nama: &str, src: String, dir: PathBuf, cli: &Cli) -> Result<(), Ve
     }
 
     // 3. Parsing
+    let n_token = tokens.len();
     let (ast, parse_errors) = parse(tokens, cli.recover);
 
     if !parse_errors.is_empty() {
@@ -440,7 +441,12 @@ fn run_sumber(nama: &str, src: String, dir: PathBuf, cli: &Cli) -> Result<(), Ve
             Vec::new()
         })?;
         let ir = llvm::isi_situs(ir, &mut source_map);
-        let ir = if cli.debug { llvm::isi_debug(ir, &mut source_map, effective_opt_level > 0) } else { ir };
+        let ir = if cli.debug { llvm::isi_debug(ir, &mut source_map, effective_opt_level > 0, llvm::sasaran_elf(cli.target.as_deref())) } else { ir };
+        let pilih = jrgc::terjemah::pilih;
+        let pendek = std::path::Path::new(nama).file_name().unwrap_or_default().to_string_lossy();
+        jrgc::putar::catat(pilih("sumber", "source"), format!("{}, {} token{}", pendek, n_token, pilih("", "s")));
+        jrgc::putar::catat("parsing", format!("{} {}", ast.items.len(), pilih("deklarasi", "items")));
+        jrgc::putar::catat("LLVM IR", format!("{} {}", ir.lines().count(), pilih("baris", "lines")));
 
         if cli.emit_wasm {
             // `-o` bawaan (`a.out`) jadi `<nama-sumber>.wasm` di folder kerja.
@@ -643,12 +649,12 @@ fn run_sumber(nama: &str, src: String, dir: PathBuf, cli: &Cli) -> Result<(), Ve
 
 /// Terminal dikembalikan dulu, baru keluar. Dua salinan: biner ini mendeklarasikan ulang
 /// modul pustakanya, sementara REPL berjalan di atas salinan milik pustaka.
-/// `jrgc --jrgm run ...`, atau biner ini dipanggil lewat nama `jrgm` (tautan, `libjrgm.so`): perannya `jrgm`.
-fn sebagai_jrgm(a: Vec<String>) -> Option<Vec<String>> {
+/// `jrgc --jrgm run ...`, atau biner ini dipanggil lewat nama `jrgm` (tautan, `libjrgm.so`): perannya `jrgm`. Sama untuk `jrgi`.
+fn sebagai(peran: &str, a: Vec<String>) -> Option<Vec<String>> {
     let nama = a.first().and_then(|p| std::path::Path::new(p).file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-    if nama == "jrgm" || nama.starts_with("jrgm.") || nama == "libjrgm.so" { return Some(a); }
-    if a.get(1).map(String::as_str) == Some("--jrgm") {
-        return Some(std::iter::once("jrgm".to_string()).chain(a.into_iter().skip(2)).collect());
+    if nama == peran || nama.starts_with(&format!("{}.", peran)) || nama == format!("lib{}.so", peran) { return Some(a); }
+    if a.get(1).and_then(|x| x.strip_prefix("--")) == Some(peran) {
+        return Some(std::iter::once(peran.to_string()).chain(a.into_iter().skip(2)).collect());
     }
     None
 }
@@ -730,7 +736,7 @@ fn main() {
 
 fn utama() {
     crate::term::pasang_pengait_panik_dengan(jrgc::term::pulihkan);
-    if let Some(argumen) = sebagai_jrgm(std::env::args().collect()) {
+    if let Some(argumen) = sebagai("jrgm", std::env::args().collect()) {
         // `jrgm test`/`run --watch` menjalankan jrgc sebagai proses anak: itu biner ini sendiri.
         if std::env::var_os("JRGC_BIN").is_none() {
             if let Ok(saya) = std::env::current_exe() { std::env::set_var("JRGC_BIN", saya); }
@@ -738,6 +744,7 @@ fn utama() {
         jrgm::utama(argumen);
         keluar(0);
     }
+    if let Some(argumen) = sebagai("jrgi", std::env::args().collect()) { jrgc::jrgi::utama(argumen); }
     let mut cli: Cli = jrgc::terjemah::urai_cli(std::env::args().collect());
     if cli.jit {
         cli.use_vm = true;
