@@ -37,9 +37,10 @@ jobs:
           swiftc -o periksa perkakas/uji_ikon_macos.swift
           ./periksa uji/sebelum.jrg
           sh rilis/ikon/pasang.sh "$HOME/.local/lib/jrg"
-          touch uji/halo.jrg uji/Cargo.toml
+          for f in halo.jrg Cargo.toml; do echo 'fn main() {}' > uji/$f; done
           for i in 1 2 3 4 5; do ./periksa uji/halo.jrg uji/Cargo.toml | tee hasil.txt; grep -q '^halo.jrg org.jrg-lang.jrg' hasil.txt && break; sleep 3; done
-          awk '$1 == "halo.jrg" && $2 == "org.jrg-lang.jrg" && $3 > 0.8 { a = 1 } $1 == "Cargo.toml" && $3 < 0.2 { b = 1 } END { exit !(a && b) }' hasil.txt
+          awk '$1 == "halo.jrg" && $2 == "org.jrg-lang.jrg" && $3 > 0.8 && $4 == "logo" && $5 == "TextEdit" { a = 1 } $1 == "Cargo.toml" && $3 < 0.2 { b = 1 } END { exit !(a && b) }' hasil.txt
+          open uji && sleep 6 && screencapture -x uji/finder.png || true
           sh rilis/ikon/pasang.sh --copot "$HOME/.local/lib/jrg" && test ! -e "$HOME/.local/lib/jrg/JRG.app"
       - uses: actions/upload-artifact@v4
         if: always()

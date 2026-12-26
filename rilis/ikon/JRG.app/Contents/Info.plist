@@ -16,7 +16,8 @@
 			<key>UTTypeIdentifier</key><string>org.jrg-lang.jrg</string>
 			<key>UTTypeDescription</key><string>JRG</string>
 			<key>UTTypeIconFile</key><string>jrg</string>
-			<key>UTTypeConformsTo</key><array><string>public.source-code</string></array>
+			<!-- Bukan public.source-code: Finder mengganti ikonnya dengan cuplikan isi berkas. -->
+			<key>UTTypeConformsTo</key><array><string>public.text</string></array>
 			<key>UTTypeTagSpecification</key>
 			<dict><key>public.filename-extension</key><array><string>jrg</string></array></dict>
 		</dict>
