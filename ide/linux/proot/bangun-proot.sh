@@ -1,6 +1,6 @@
 #!/bin/sh
 # proot (termux/proot + patch di patches/) dan loader-nya untuk ABI Android, dengan NDK; hasilnya <abi>/lib*.so di
-# sebelah skrip ini. Berasal dari Woksole (scripts/build-engine.sh). Butuh git, curl, python3, gawk, make;
+# sebelah skrip ini. Butuh git, curl, python3, gawk, make;
 # variabel: ANDROID_NDK_HOME (atau ANDROID_HOME/ndk/<versi>), JOBS, FORCE=1, ABI="arm64-v8a x86_64".
 set -eu
 

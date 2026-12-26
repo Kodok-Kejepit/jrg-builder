@@ -15,6 +15,12 @@ mkdir -p "$d/uji paket" "$d/rumah"
 case "$hasil" in *.zip) powershell -NoProfile -Command "Expand-Archive -LiteralPath '$(cygpath -w "$hasil")' -DestinationPath '$(cygpath -w "$d/uji paket")'" ;; *) tar xzf "$hasil" -C "$d/uji paket" ;; esac
 akar=$(dirname "$(find "$d/uji paket" -type d -name ide | head -1)")
 [ -d "$akar/ide/src" ] || { echo "GAGAL: isi paket $hasil tidak terbongkar"; exit 1; }
+# Biner harus jalan di sistem yang lebih tua dari pembangunnya: glibc wajib paling tinggi 2.35, tanpa runtime Visual C++.
+glibc() { objdump -T "$@" 2>/dev/null | grep -v ' w ' | grep -oE 'GLIBC_[0-9.]+' | sort -uV | tail -1; }
+if [ -n "$win" ]; then cek "$(grep -aqi 'vcruntime140' "$akar"/bin/jrg[cm].exe || echo 1)" "jrgc dan jrgm tidak butuh runtime Visual C++"
+elif [ "$(uname -o 2>/dev/null)" = GNU/Linux ]; then g=$(glibc "$akar/bin/jrgc" "$akar/bin/jrgm")
+  cek "$([ -n "$g" ] && [ "$(printf '%s\n' "$g" GLIBC_2.35 | sort -V | tail -1)" = GLIBC_2.35 ] && echo 1)" "jrgc dan jrgm jalan di glibc 2.35 ke atas (yang wajib: ${g:-tidak terbaca})"
+fi
 port=$((47000 + $$ % 900)); u=http://127.0.0.1:$port
 rumah="$d/rumah"; [ -z "$win" ] || rumah=$(cygpath -w "$rumah")
 # npm tiruan (tanpa internet): memasang `gemini` yang menulis alamat penyedia yang diterimanya. Di Windows node-nya asli.

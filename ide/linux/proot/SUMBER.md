@@ -1,7 +1,6 @@
-# proot untuk JRG IDE Terminal
+# proot untuk JRG IDE++
 
-Biner di `arm64-v8a/` dan `x86_64/` berasal dari mesin Woksole 3.0.0 (pemilik proyek), dibangun
-dengan NDK r27c oleh `bangun-proot.sh` dari:
+Biner di `arm64-v8a/` dan `x86_64/` dibangun dengan NDK r27c oleh `bangun-proot.sh` dari:
 
 - termux/proot `v5.1.107.96` (commit `a179d3e8a4e045aaa1fb8cc3284f23509d96d353`), GPL-2.0,
   https://github.com/termux/proot, ditambah tiga patch di `patches/`:
@@ -18,4 +17,4 @@ dengan NDK r27c oleh `bangun-proot.sh` dari:
 | `libproot-loader.so` | loader ELF untuk program tamu |
 | `libproot-loader32.so` | loader 32 bit (cuma di ABI 64 bit) |
 
-Membangun ulang: `FORCE=1 sh ide/linux/proot/bangun-proot.sh` (sumber diunduh ke `.bangun/`).
+Membangun ulang: `FORCE=1 sh bangun-proot.sh` (sumber diunduh ke `.bangun/`).

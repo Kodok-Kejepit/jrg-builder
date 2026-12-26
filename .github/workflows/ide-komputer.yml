@@ -18,8 +18,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, macos-15-intel, windows-latest]
+        # Ubuntu tertua yang tersedia: biner Linux cuma jalan di glibc yang sama atau lebih baru dari pembangunnya.
+        os: [ubuntu-22.04, macos-latest, macos-15-intel, windows-latest]
     env:
+      # Windows: runtime C ditautkan ke dalam, supaya tidak butuh paket Visual C++.
+      RUSTFLAGS: ${{ matrix.os == 'windows-latest' && '-C target-feature=+crt-static' || '' }}
       CARGO_PROFILE_RELEASE_LTO: "false"
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
     defaults:
@@ -29,6 +32,8 @@ jobs:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.os }}
       - name: Bangun
         run: cargo build --release --bins
       - name: Bungkus dan uji paketnya
