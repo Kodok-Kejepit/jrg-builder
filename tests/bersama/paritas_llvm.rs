@@ -9854,4 +9854,68 @@ pub fn main() {
     wok(dari_literal(), y, len(y[1]), sama(), a)
 }
 "#),
+    ("lokal berganti jenis lalu dikembalikan (#1583)", r#"package main
+struct K { a: int, b: string }
+impl K {
+    fn f(self, x: int) { var s = self.a
+        if x > 0 { s = self.b + str(x) }
+        s }
+}
+fn skalar(x: int) { var s = 1
+    if x > 0 { s = "teks" + str(x) }
+    s }
+fn pulang(x: int) { var s = 1
+    if x > 0 { s = 2.5 }
+    return s }
+fn kamus(x: int) { var d = {"a": 1}
+    if x > 0 { d["b"] = "teks" }
+    d }
+fn larik(x: int) { var a = [1, 2]
+    if x > 0 { a[0] = "teks" }
+    a }
+fn rekursif(x: int) { var s = 0
+    if x > 3 { s = "habis" } else { s = rekursif(x + 1) }
+    s }
+fn ping(x: int) { var s = 0
+    if x > 0 { s = "p" + str(pong(x - 1)) }
+    s }
+fn pong(x: int) { var s = 1
+    if x > 0 { s = "q" + str(ping(x - 1)) }
+    s }
+fn nol() { var s = 7
+    if len("ab") == 2 { s = "nol" }
+    s }
+fn nol_bolak() { var s = 1
+    if len("ab") == 3 { s = [nol_balik()] }
+    s }
+fn nol_balik() { var s = 2
+    if len("ab") == 2 { s = str(nol_bolak()) }
+    s }
+pub fn main() {
+    let k = K { a: 3, b: "t" }
+    wok(k.f(0), k.f(1))
+    wok(skalar(0), skalar(1), typeof(skalar(0)), typeof(skalar(1)))
+    wok(pulang(0), pulang(1), kamus(0), kamus(1), larik(0), larik(1))
+    wok(rekursif(0), rekursif(9), ping(3), pong(2), nol(), nol_bolak(), nol_balik())
+    let g = nol()
+    wok([nol(), "x"], g, typeof(g))
+    let c = |x: int| { var s = 1
+        if x > 0 { s = "teks" }
+        s }
+    let d = |x: int| { var d = {"a": 1}
+        if x > 0 { d["b"] = "teks" }
+        d }
+    wok(c(0), c(1), d(0), d(1))
+}"#),
+    ("larik rune campur angka dan teks (#1608)", r#"package main
+pub fn main() {
+    let c = [['a', 1.5], ['b', 2.5]]
+    wok(c, c[0][1], typeof(c[1][0]))
+    var d = ['x', 2.5]
+    d = d + ['y']
+    wok(d, len(d))
+    let e = [['a', 1], ['b', 2]]
+    let t = ['a', "b", true]
+    wok(e, e[1][0], t, typeof(t[0]), typeof(t[1]))
+}"#),
 ];

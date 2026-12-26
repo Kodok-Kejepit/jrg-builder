@@ -86,7 +86,15 @@ impl Codegen {
 
         // Closure melihat tangkapan dan `var` modul, sama dengan saat badannya diturunkan (`pancarkan_closure`).
         let benih = if decl.name == "$closure" { lokal.clone() } else { Lokal::new() };
-        for (n, t) in self.lokal_yang_tumbuh(decl, subst, benih) {
+        // Yang dikenal penentu lokal berganti sama dengan di `codegen_fungsi`: parameter, dan untuk closure tangkapannya.
+        let mut dikenal = benih.clone();
+        for (i, p) in decl.params.iter().enumerate() {
+            let Some(n) = pola_nama(&p.pattern) else { continue };
+            let t = self.tipe_dari_anotasi(&p.ty, subst).or_else(|| subst.get(&format!("$param{}", i)).cloned());
+            if let Some(t) = t { dikenal.insert(n, t); }
+        }
+        let berganti = self.lokal_berganti_disimpul(body, subst, &dikenal);
+        for (n, t) in self.lokal_yang_tumbuh(decl, subst, benih).into_iter().chain(berganti) {
             lokal.insert(format!("{}{}", AWALAN_TUMBUH, n), t);
         }
         let mut ketemu: Option<JrgType> = None;
@@ -618,8 +626,11 @@ impl Codegen {
                     match self.tipe_ekspresi(e, lokal, subst, nama_diri).or_else(|| varian(e)) {
                         Some(t) if t != et && (buram(&t) || buram(&et)) =>
                             return Some(JrgType::Array(Box::new(JrgType::Any), elems.len() as u64)),
-                        // Teks bersama angka/bool (`[2, "b"]`, `[d, i, k]`) juga bertag — sama dengan penurunnya.
-                        Some(t) if t != et && [&t, &et].iter().any(|x| **x == JrgType::Str)
+                        // Teks dan rune (`['a', "b"]`) juga: dua jenis.
+                        Some(t) if matches!((&t, &et), (JrgType::Str, JrgType::Rune) | (JrgType::Rune, JrgType::Str)) =>
+                            return Some(JrgType::Array(Box::new(JrgType::Any), elems.len() as u64)),
+                        // Teks atau rune bersama angka/bool (`[2, "b"]`, `['a', 1.5]`) juga bertag — sama dengan penurunnya.
+                        Some(t) if t != et && [&t, &et].iter().any(|x| matches!(x, JrgType::Str | JrgType::Rune))
                             && [&t, &et].iter().any(|x| x.is_numeric() || **x == JrgType::Bool) =>
                             return Some(JrgType::Array(Box::new(JrgType::Any), elems.len() as u64)),
                         // Bulat bersama pecahan (`[x as float, kini]`): bulatnya tetap bulat, jadi bertag.
@@ -974,7 +985,9 @@ impl Codegen {
                     if let FnBody::Block(b) = &*f.body {
                         let batas = format!("\u{0}{}", f.name);
                         let mut ketemu: Option<JrgType> = None;
-                        self.telusuri_blok(b, &mut Lokal::new(), &TypeSubst::new(), &mut ketemu, &batas);
+                        let mut dalam: Lokal = self.lokal_berganti_disimpul(b, &TypeSubst::new(), &Lokal::new()).into_iter()
+                            .map(|(n, t)| (format!("{}{}", AWALAN_TUMBUH, n), t)).collect();
+                        self.telusuri_blok(b, &mut dalam, &TypeSubst::new(), &mut ketemu, &batas);
                         return ketemu.filter(|t| *t != JrgType::Never);
                     }
                 }

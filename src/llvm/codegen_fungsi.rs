@@ -125,6 +125,8 @@ impl Codegen {
             // Closure yang sedang diduga: tangkapannya ikut dikenal, seperti di `pancarkan_closure`.
             let mut dikenal = benih;
             dikenal.extend(lokal_param.iter().map(|(n, t)| (n.clone(), t.clone())));
+            // `var s = self.a` lalu `s = "x"`: tanpa tipe `self`, pergantiannya tak terlihat (#1583).
+            if let Some(t) = &self_ty { dikenal.insert("self".to_string(), t.clone()); }
             self.tandai_lokal_berganti(b, subst, &dikenal);
         }
         let arg_lama = std::mem::replace(&mut self.tipe_argumen, arg_kini);

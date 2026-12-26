@@ -39,8 +39,27 @@ impl Codegen {
 
     /// Lokal skalar yang berganti jenis dan dict yang ditulisi jenis lain masuk `lokal_tumbuh` (fungsi dan closure).
     pub(crate) fn tandai_lokal_berganti(&mut self, b: &Block, subst: &TypeSubst, awal: &Lokal) {
-        for n in lokal_skalar_bentrok(self, b, subst, awal) { self.lokal_tumbuh.insert(n, JrgType::Any); }
-        for (n, t) in dict_ditulis_jenis_lain(self, b, subst) { self.lokal_tumbuh.insert(n, t); }
+        for (n, t) in self.lokal_berganti(b, subst, awal) { self.lokal_tumbuh.insert(n, t); }
+    }
+
+    /// Satu jawaban untuk penurun badan dan penyimpul kembaliannya: dulu yang kedua membaca `var s = 1; s = "x"; s`
+    /// sebagai `int`, jadi nilainya ditolak di `return` (#1583).
+    pub(crate) fn lokal_berganti(&self, b: &Block, subst: &TypeSubst, awal: &Lokal) -> Vec<(String, JrgType)> {
+        let mut hasil: Vec<(String, JrgType)> =
+            lokal_skalar_bentrok(self, b, subst, awal).into_iter().map(|n| (n, JrgType::Any)).collect();
+        hasil.extend(dict_ditulis_jenis_lain(self, b, subst));
+        hasil
+    }
+
+    /// `lokal_berganti` untuk penyimpul. Yang dipanggil DARI penentu itu sendiri menjawab kosong: `g` memanggil `h`
+    /// yang memanggil `g` akan menyimpulkan tanpa henti.
+    pub(crate) fn lokal_berganti_disimpul(&self, b: &Block, subst: &TypeSubst, awal: &Lokal) -> Vec<(String, JrgType)> {
+        thread_local!(static SEDANG: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+        if SEDANG.with(|s| s.get()) || !format!("{:?}", b).contains("AssignStmt") { return Vec::new(); }
+        SEDANG.with(|s| s.set(true));
+        let hasil = self.lokal_berganti(b, subst, awal);
+        SEDANG.with(|s| s.set(false));
+        hasil
     }
 
     /// Isi `lokal_yang_tumbuh` untuk satu badan; badan closure memanggilnya langsung (#1569).
