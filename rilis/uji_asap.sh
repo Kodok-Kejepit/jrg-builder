@@ -19,7 +19,8 @@ case "$v" in *"$versi"*) echo "  ok: $v" ;; *) echo "  GAGAL: jrgm --version '$v
 
 echo "== yang dibutuhkan biner dari sistem pemakai =="
 # Batas glibc yang dijanjikan (Ubuntu 22.04, Debian 12). Simbol lemah boleh tidak ada, jadi tidak dihitung.
-GLIBC_BATAS=2.35
+# `JRG_GLIBC_BATAS` cuma untuk biner yang tidak dibagikan (`uji.yml`, dibangun di Ubuntu terbaru).
+GLIBC_BATAS=${JRG_GLIBC_BATAS:-2.35}
 for b in "$jrgc" "$jrgm" "$dir/libjrgjembatan.so"; do
   [ -f "$b" ] || continue
   if [ -n "$ext" ]; then

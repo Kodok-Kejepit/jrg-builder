@@ -137,4 +137,7 @@ jobs:
         run: cp runtime/target/release/libjrgrt.a jembatan/target/release/libjrgjembatan.so target/release/
 
       - name: Uji asap
+        env:
+          # Biner job ini tidak dibagikan; batas glibc untuk pemakai dijaga `rilis.yml`.
+          JRG_GLIBC_BATAS: "99"
         run: sh rilis/uji_asap.sh target/release "$(grep -m1 '^version' Cargo.toml | sed 's/.*"\(.*\)".*/\1/')"
